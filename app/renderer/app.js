@@ -2015,15 +2015,6 @@ async function loadHost(statusOnly = false) {
   $('#resume-hosting').classList.toggle('hidden', !paused);
   $('#new-device-perm').value = s.newDevicePerm || 'controller';
 
-  const ts = $('#tailscale-state');
-  if (s.tailscale) {
-    ts.textContent = `${s.tailscale.name} · ${s.tailscale.ip}`;
-    ts.className = 'value ok';
-  } else {
-    ts.textContent = s.tailscaleInstalled ? 'Not signed in' : 'Not installed';
-    ts.className = 'value warn';
-  }
-
   $('#login-panel').classList.toggle('hidden', !s.loginNeeded);
   $('#audio-panel').classList.toggle('hidden', !s.audio);
   $('#open-webui').disabled = !serviceRunning || s.loginNeeded;

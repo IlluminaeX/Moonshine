@@ -34,7 +34,7 @@ if ($LASTEXITCODE -ne 0) { throw 'rcedit failed' }
 
 $appOut = Join-Path $moonshine 'resources\app'
 New-Item -ItemType Directory -Force $appOut | Out-Null
-foreach ($item in 'package.json', 'package-lock.json', 'main.js', 'preload.js', 'prompt-preload.js', 'lib', 'renderer', 'assets') {
+foreach ($item in 'package.json', 'package-lock.json', 'main.js', 'preload.js', 'prompt-preload.js', 'partybar-preload.js', 'sound-preload.js', 'lib', 'renderer', 'assets') {
     Copy-Item -Recurse (Join-Path $root "app\$item") $appOut
 }
 # Runtime dependencies only (Electron itself is the runtime, so it's left out).

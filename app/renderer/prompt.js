@@ -10,8 +10,11 @@ window.moonshinePrompt.onShow((s) => {
     return p;
   }));
   $('#prompt-accept').textContent = s.accept;
-  $('#prompt-decline').textContent = s.decline;
-  $('#prompt-decline').className = s.danger ? 'danger' : 'secondary';
+  $('#prompt-decline').textContent = s.decline || '';
+  $('#prompt-decline').classList.toggle('hidden', !s.decline);
+  document.body.classList.toggle('compact', Boolean(s.timeoutMs));
+  $('#prompt-decline').classList.toggle('danger', Boolean(s.danger));
+  $('#prompt-decline').classList.toggle('secondary', !s.danger);
   $('#prompt-check-row').classList.toggle('hidden', !s.checkbox);
   $('#prompt-check-label').textContent = s.checkbox || '';
   $('#prompt-pin').classList.toggle('hidden', !s.pin);
@@ -21,7 +24,6 @@ window.moonshinePrompt.onShow((s) => {
     bar.style.animationDuration = `${s.timeoutMs}ms`;
     bar.classList.add('running');
   }
-  if (s.sound && s.sound !== 'none') window.MoonshineSounds.play(s.sound);
   if (s.pin) {
     $('#pin').required = true;
     $('#device-name').value = s.name || '';

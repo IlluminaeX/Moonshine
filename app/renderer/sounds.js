@@ -74,21 +74,24 @@
     osc.stop(t + dur + 0.05);
   }
 
+  /** The notes of a phrase in playing order: backwards for the "someone left" version. */
+  const seq = (rev, notes) => (rev ? notes.slice().reverse() : notes);
+
   const SOUNDS = [
     { id: 'aurora', name: 'Aurora', desc: 'A soft rising arpeggio',
-      play: (c, o) => [['C5', 0], ['E5', 0.11], ['G5', 0.22], ['C6', 0.33]].forEach(([n, at], i) => tone(c, o, { freq: NOTE[n], at, dur: i === 3 ? 1.5 : 0.9, gain: 0.17 })) },
+      play: (c, o, rev) => seq(rev, ['C5', 'E5', 'G5', 'C6']).forEach((n, i) => tone(c, o, { freq: NOTE[n], at: i * 0.11, dur: i === 3 ? 1.5 : 0.9, gain: 0.17 })) },
     { id: 'glass', name: 'Glass', desc: 'Two clear bell notes',
-      play: (c, o) => { bell(c, o, { freq: NOTE.E6, at: 0 }); bell(c, o, { freq: NOTE.B6, at: 0.17, gain: 0.13, dur: 1.9 }); } },
+      play: (c, o, rev) => { const [a, b] = seq(rev, ['E6', 'B6']); bell(c, o, { freq: NOTE[a], at: 0 }); bell(c, o, { freq: NOTE[b], at: 0.17, gain: 0.13, dur: 1.9 }); } },
     { id: 'harp', name: 'Harp', desc: 'A gentle plucked run',
-      play: (c, o) => ['G5', 'A5', 'C6', 'D6', 'G6'].forEach((n, i) => pluck(c, o, { freq: NOTE[n], at: i * 0.075, gain: 0.15, dur: i === 4 ? 1.4 : 0.9 })) },
+      play: (c, o, rev) => seq(rev, ['G5', 'A5', 'C6', 'D6', 'G6']).forEach((n, i) => pluck(c, o, { freq: NOTE[n], at: i * 0.075, gain: 0.15, dur: i === 4 ? 1.4 : 0.9 })) },
     { id: 'droplet', name: 'Droplet', desc: 'Two quick water drops',
-      play: (c, o) => { drop(c, o, { from: 700, to: 1500, at: 0 }); drop(c, o, { from: 900, to: 2000, at: 0.2, gain: 0.17, dur: 0.9 }); } },
+      play: (c, o, rev) => { const [a, b] = rev ? [[1500, 700], [2000, 900]] : [[700, 1500], [900, 2000]]; drop(c, o, { from: a[0], to: a[1], at: 0 }); drop(c, o, { from: b[0], to: b[1], at: 0.2, gain: 0.17, dur: 0.9 }); } },
     { id: 'warm', name: 'Warm', desc: 'A calm, full “connected” chord',
-      play: (c, o) => { tone(c, o, { freq: NOTE.A4, at: 0, dur: 1.6, gain: 0.13 }); tone(c, o, { freq: NOTE.E5, at: 0.09, dur: 1.5, gain: 0.12 }); tone(c, o, { freq: NOTE.A5, at: 0.18, dur: 1.7, gain: 0.12 }); tone(c, o, { freq: NOTE.E6, at: 0.3, dur: 1.9, gain: 0.08, overtones: [] }); } },
+      play: (c, o, rev) => { const [a, b, d, e] = seq(rev, ['A4', 'E5', 'A5', 'E6']); tone(c, o, { freq: NOTE[a], at: 0, dur: 1.6, gain: 0.13 }); tone(c, o, { freq: NOTE[b], at: 0.09, dur: 1.5, gain: 0.12 }); tone(c, o, { freq: NOTE[d], at: 0.18, dur: 1.7, gain: 0.12 }); tone(c, o, { freq: NOTE[e], at: 0.3, dur: 1.9, gain: 0.08, overtones: [] }); } },
   ];
 
-  /** Play a sound by id at a gentle volume. */
-  function play(id) {
+  /** Play a sound by id at a gentle volume; `rev` plays the opposite phrase (a descending "left" chime). */
+  function play(id, rev) {
     const sound = SOUNDS.find((s) => s.id === id) || SOUNDS[0];
     try {
       const ctx = new AudioContext();
@@ -112,7 +115,7 @@
       echo.connect(soften).connect(feedback).connect(echo);
       soften.connect(wet).connect(limiter);
       limiter.connect(ctx.destination);
-      sound.play(ctx, master);
+      sound.play(ctx, master, rev);
       setTimeout(() => ctx.close(), 3500);
     } catch {
       // no audio device: the popup still shows

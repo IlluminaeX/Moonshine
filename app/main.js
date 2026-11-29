@@ -865,6 +865,25 @@ const REJOIN_QUIET_MS = 60 * 1000; // a device reconnecting within this long isn
 const letIn = new Map(); // device uuid -> when this PC's user allowed or invited its stream
 let watching = null; // device uuids streaming from this PC (null until the first look)
 const leftAt = new Map(); // device uuid -> when it stopped streaming
+const guestNames = new Map(); // device uuid -> its name, for the notice when it leaves
+
+/** The chosen "someone joined" sound ('none' when sounds are off or do not disturb is on). */
+const noticeSound = () => (isDnd() || store.get('joinSoundOn') === false ? 'none' : store.get('joinSound'));
+
+/** Someone stopped streaming from this PC: the same notice and chime as a join, the other way round. */
+async function noticeLeave(uuid) {
+  if (store.get('joinNotice') === false) return;
+  const who = (store.get('pairedDevices')[uuid] || {}).user;
+  await prompts.ask({
+    key: `left:${uuid}:${Date.now()}`,
+    title: `${guestNames.get(uuid) || 'A device'} left your stream`,
+    details: [who ? `${who.replace(/@.*$/, '')}’s device` : ''],
+    accept: 'Dismiss',
+    sound: noticeSound(),
+    reverseSound: true,
+    timeoutMs: JOIN_NOTICE_MS,
+  });
+}
 
 /** Someone joined a stream on this PC without being asked about: say so, with a Kick button. */
 async function noticeJoin(guest) {
@@ -879,7 +898,7 @@ async function noticeJoin(guest) {
     accept: 'Dismiss',
     decline: 'Kick',
     danger: true,
-    sound: isDnd() || store.get('joinSoundOn') === false ? 'none' : store.get('joinSound'), // heard over a game
+    sound: noticeSound(), // heard over a game
     timeoutMs: JOIN_NOTICE_MS, // counted from when it shows, with a bar running down
   });
   if (!choice.declined) return;
@@ -989,6 +1008,7 @@ async function watchGuests() {
       hostGuests = guests.length;
       updateDiscord();
       const now = new Set(guests.map((g) => g.uuid));
+      for (const g of guests) guestNames.set(g.uuid, g.name);
       if (watching) {
         for (const g of guests) {
           if (watching.has(g.uuid)) continue;
@@ -997,7 +1017,11 @@ async function watchGuests() {
           const quiet = (allowed && Date.now() - allowed < REJOIN_QUIET_MS) || (rejoined && Date.now() - rejoined < REJOIN_QUIET_MS);
           if (!quiet && !isPaused()) noticeJoin(g).catch(() => {});
         }
-        for (const uuid of watching) if (!now.has(uuid)) leftAt.set(uuid, Date.now());
+        for (const uuid of watching) {
+          if (now.has(uuid)) continue;
+          leftAt.set(uuid, Date.now());
+          if (!isPaused()) noticeLeave(uuid).catch(() => {});
+        }
         const changed = now.size !== watching.size || [...now].some((u) => !watching.has(u));
         if (changed) presenceOnce(); // friends see "Hosting · 2 connected" go back to "Free" in seconds
       }

@@ -6,6 +6,25 @@ const { BrowserWindow, ipcMain, screen, shell } = require('electron');
 const WIDTH = 420;
 const MARGIN = 16;
 
+let soundWin = null; // a window nobody sees, kept so sounds play whatever is on screen
+let soundLoaded = null;
+
+/** Play a notice sound (renderer/sounds.js); `reverse` is the "someone left" version of the same chime. */
+function playSound(id, reverse) {
+  if (!id || id === 'none') return;
+  if (!soundWin || soundWin.isDestroyed()) {
+    soundWin = new BrowserWindow({
+      show: false, width: 1, height: 1, skipTaskbar: true,
+      webPreferences: { preload: path.join(__dirname, '..', 'sound-preload.js'), autoplayPolicy: 'no-user-gesture-required', backgroundThrottling: false },
+    });
+    const win = soundWin;
+    soundLoaded = new Promise((resolve) => win.webContents.once('did-finish-load', resolve));
+    win.loadFile(path.join(__dirname, '..', 'renderer', 'sound.html'));
+  }
+  const win = soundWin;
+  soundLoaded.then(() => { if (!win.isDestroyed()) win.webContents.send('sound:play', id, Boolean(reverse)); });
+}
+
 const queue = []; // { spec, resolve }
 let current = null; // { spec, resolve, win }
 
@@ -21,13 +40,17 @@ function finish(result) {
 function showNext() {
   if (current || !queue.length) return;
   const { spec, resolve } = queue.shift();
-  const height = 236 + (spec.checkbox ? 30 : 0) + (spec.pin ? 96 : 0);
+  // A notice that goes away by itself is the compact kind
+  const compact = Boolean(spec.timeoutMs);
+  const width = compact ? 330 : WIDTH;
+  const height = compact ? 150 : 236 + (spec.checkbox ? 30 : 0) + (spec.pin ? 96 : 0);
+  playSound(spec.sound, spec.reverseSound);
   // On the screen being looked at (where the mouse is), so it shows up next to a game on a second monitor
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   const win = new BrowserWindow({
-    width: WIDTH,
+    width,
     height,
-    x: area.x + area.width - WIDTH - MARGIN,
+    x: area.x + area.width - width - MARGIN,
     y: area.y + area.height - height - MARGIN,
     frame: false,
     resizable: false,
@@ -61,7 +84,7 @@ function showNext() {
       win.moveTop();
     }, 1000);
     win.once("closed", () => clearInterval(keepOnTop));
-    if (!spec.sound) shell.beep(); // a prompt with its own sound plays it itself ('none': silent)
+    if (!spec.sound) shell.beep(); // a prompt with its own sound plays it (above); 'none' is silent
     // A notice that goes away by itself: count from when it's on screen, not from when it was queued
     if (spec.timeoutMs) {
       setTimeout(() => {
@@ -83,11 +106,12 @@ ipcMain.handle('prompt:respond', (event, result) => {
  * @param {string} spec.title
  * @param {string[]} spec.details Lines under the title.
  * @param {string} spec.accept Label of the main button.
- * @param {string} spec.decline Label of the other button.
+ * @param {string} [spec.decline] Label of the other button (none: only the main button).
  * @param {string} [spec.checkbox] Label of an optional tick-box.
  * @param {boolean} [spec.pin] Ask for a 4-digit PIN and a device name (`spec.name` is the default).
  * @param {boolean} [spec.danger] Show the second button in red (e.g. Kick).
  * @param {string} [spec.sound] A sound id (renderer/sounds.js) to play instead of the system beep; 'none' for silence.
+ * @param {boolean} [spec.reverseSound] Play that sound backwards (the "left" version).
  * @param {number} [spec.timeoutMs] Close by itself this long after showing (resolves as cancelled).
  * @returns {Promise<{ok: boolean, declined?: boolean, cancelled?: boolean, checked?: boolean, pin?: string, name?: string}>}
  *   declined: the second button was clicked (not just the window closed).
@@ -107,4 +131,4 @@ function cancel(key) {
   if (current && current.spec.key === key) finish({ ok: false, cancelled: true });
 }
 
-module.exports = { ask, cancel };
+module.exports = { ask, cancel, playSound };

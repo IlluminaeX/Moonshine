@@ -1,6 +1,7 @@
 const $ = (sel) => document.querySelector(sel);
 let state = null;
 let confirmLeave = false;
+let seen = 0; // messages read before the bar was minimised
 
 function paintLog(messages) {
   const log = $('#pb-log');
@@ -43,10 +44,19 @@ function paintPeople() {
   }));
 }
 
+function setMinimized(on) {
+  document.body.classList.toggle('pb-min', on);
+  $('#pb-min').textContent = on ? 'Open' : 'Minimize';
+  $('#pb-min').title = on ? 'Show the chat again' : 'Shrink to the title bar';
+}
+
 window.moonshineBar.onState((s) => {
+  const wasMin = document.body.classList.contains('pb-min');
+  if (s.minimized !== wasMin) { setMinimized(s.minimized); seen = (s.messages || []).length; }
   state = s;
+  const unread = s.minimized ? Math.max(0, (s.messages || []).length - seen) : 0;
   $('#pb-title').textContent = s.title || 'Party';
-  $('#pb-sub').textContent = ` · ${s.players}/${s.max}${s.role === 'host' ? ' · you host' : s.hostName ? ` · ${s.hostName}` : ''}`;
+  $('#pb-sub').textContent = ` · ${s.players}/${s.max}${s.role === 'host' ? ' · you host' : s.hostName ? ` · ${s.hostName}` : ''}${unread ? ` · ${unread} new` : ''}`;
   $('#pb-leave').textContent = s.role === 'host' ? 'Close' : 'Leave';
   paintLog(s.messages || []);
   if (!$('#pb-people-list').classList.contains('hidden')) paintPeople();
@@ -60,6 +70,12 @@ $('#pb-people').addEventListener('click', () => {
   box.classList.toggle('hidden');
   if (!box.classList.contains('hidden')) paintPeople();
 });
+$('#pb-min').addEventListener('click', () => {
+  const on = !document.body.classList.contains('pb-min');
+  seen = state ? (state.messages || []).length : 0;
+  setMinimized(on);
+  window.moonshineBar.minimize(on).catch(() => {});
+});
 $('#pb-leave').addEventListener('click', async (e) => {
   if (!confirmLeave) {
     confirmLeave = true;
@@ -72,8 +88,6 @@ $('#pb-leave').addEventListener('click', async (e) => {
 
 const input = $('#pb-input');
 input.addEventListener('focus', () => { document.body.classList.add('pb-awake'); });
-input.addEventListener('mousedown', () => { window.moonshineBar.typing(true); });
-input.addEventListener('blur', () => { window.moonshineBar.typing(false); });
 $('#pb-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = input.value.trim();

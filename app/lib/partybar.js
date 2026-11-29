@@ -1,6 +1,6 @@
 // The party bar: a small chat window kept above the game while you are in an Arcade party, so you can read and
 // answer the chat, and Leave or Report someone, without leaving the game. It never takes the keyboard from
-// the game by itself: it is shown without focus and only takes focus when you click its message box.
+// the game by itself: it is shown without focus, and takes it only when you click it.
 // Shown for a guest while streaming, and for a host while someone else is in the party.
 'use strict';
 
@@ -9,6 +9,7 @@ const { BrowserWindow, ipcMain, screen } = require('electron');
 
 const WIDTH = 340;
 const HEIGHT = 260;
+const MIN_HEIGHT = 44; // minimised: just the title bar
 const MARGIN = 16;
 const CHECK_MS = 1500;
 
@@ -16,6 +17,7 @@ let deps = null; // { arcade, isStreaming }
 let win = null;
 let timer = null;
 let lastSent = '';
+let minimized = false;
 
 function init(d) {
   deps = d;
@@ -44,16 +46,15 @@ function create() {
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   win = new BrowserWindow({
     width: WIDTH,
-    height: HEIGHT,
+    height: minimized ? MIN_HEIGHT : HEIGHT,
     x: area.x + MARGIN,
-    y: area.y + area.height - HEIGHT - MARGIN,
+    y: area.y + area.height - (minimized ? MIN_HEIGHT : HEIGHT) - MARGIN,
     frame: false,
     resizable: false,
     maximizable: false,
     minimizable: false,
     alwaysOnTop: true,
     skipTaskbar: true,
-    focusable: false,
     show: false,
     title: 'Moonshine party',
     backgroundColor: '#19131f',
@@ -78,20 +79,23 @@ function tick() {
   if (!win) create();
   if (win && !win.isDestroyed()) {
     win.moveTop(); // a full-screen game can pull itself back to the front
-    const text = JSON.stringify(snap);
+    const payload = { ...snap, minimized };
+    const text = JSON.stringify(payload);
     if (text !== lastSent && !win.webContents.isLoading()) {
       lastSent = text;
-      win.webContents.send('partybar:state', snap);
+      win.webContents.send('partybar:state', payload);
     }
   }
 }
 
-// Clicking the message box gives it the keyboard; it is given back when the box loses it
-ipcMain.handle('partybar:typing', (event, on) => {
+// Minimised, the bar is only its title bar; it keeps its place at the bottom of the screen
+ipcMain.handle('partybar:minimize', (event, on) => {
   if (!win || event.sender !== win.webContents) return;
-  win.setFocusable(Boolean(on));
-  if (on) win.focus();
-  else win.blur();
+  minimized = Boolean(on);
+  const height = minimized ? MIN_HEIGHT : HEIGHT;
+  const { x, y, height: was } = win.getBounds();
+  win.setBounds({ x, y: y + was - height, width: WIDTH, height });
+  lastSent = '';
 });
 ipcMain.handle('partybar:say', (event, text) => {
   if (!win || event.sender !== win.webContents) return;
