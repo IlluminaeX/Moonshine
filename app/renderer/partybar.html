@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'">
+  <title>Moonshine party</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="partybar">
+  <div class="pb-head">
+    <div class="pb-title"><span id="pb-title">Party</span><span id="pb-sub" class="pb-sub"></span></div>
+    <button type="button" id="pb-people" class="secondary pb-small" title="Who is here">People</button>
+    <button type="button" id="pb-leave" class="danger pb-small">Leave</button>
+  </div>
+  <div id="pb-people-list" class="pb-people hidden"></div>
+  <div id="pb-log" class="pb-log"></div>
+  <form id="pb-form" class="pb-form">
+    <input id="pb-input" maxlength="300" placeholder="Click to chat…" autocomplete="off">
+  </form>
+  <script src="partybar.js"></script>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # Moonshine
 
-Stream games from your PC to your friends, or from theirs to you, in one Windows app (plus an Android app). You sign in with Discord, add friends by username, and click Connect. No port forwarding, no VPN, no PIN typing.
+Stream games from your PC to your friends, or from theirs to you, in one Windows app (plus an Android phone and TV app). You sign in with Discord, add friends by username, and click Connect. No port forwarding, no VPN, no PIN typing.
 
 Under the hood the host is a build of [Apollo](https://github.com/ClassicOldSong/Apollo) and the player is [Moonlight](https://github.com/moonlight-stream/moonlight-qt). Both live inside Moonshine, so there are no extra windows, tray icons or web pages.
 
@@ -12,9 +12,11 @@ Under the hood the host is a build of [Apollo](https://github.com/ClassicOldSong
 
 - **Friends:** add people by username, set nicknames only you see, send quick messages, or invite someone into your game. Do not disturb mutes it all.
 - **Invite links:** "Copy invite link" in your account box gives you a one-time link for someone without an account. It works once and runs out after an hour if nobody uses it.
-- **Send files:** drop files on a friend's PC, or on a friend's phone, and they get a Save / Decline prompt first. Files go straight from PC to PC (or PC to phone), never through a server, and have no size limit.
+- **Send files:** drop files on a friend's PC or phone and they get a Save / Decline prompt first; your own devices skip it. Both sides see the percent and when a transfer is cancelled. Files go straight between devices (PC to PC, PC to phone or TV, phone to phone on the same network), never through a server, with no size limit.
 - **Discord status:** friends see what you're hosting, with a Join button that opens Moonshine on their side.
 - **Wake** a sleeping PC on your network, boost quiet audio up to 10x, auto-reconnect when Wi-Fi blips, and run a speed test to pick a bitrate.
+
+**Arcade** has parties. A host picks one game and opens a party: public (listed for everyone) or private (a code, and it shows to your friends), letting people straight in or asking about everyone. Players get the stream and a controller and nothing else: no app list, no starting or quitting apps, no mouse or keyboard. Each party has a text chat, up to 8 players (more than 4 shows a warning), and the host can kick, block or report people. Players connect directly to the host, so they can see the host's IP address (the party form says so). Phones and TVs can join parties; opening one needs a PC. In a party the chat also sits in a small bar over your game (click its box to type; it never takes the keyboard on its own), hosts can mute, kick or block, and a party can be shared as a link that opens Moonshine on its code. Settings has a "Save player log": what reached your PC during your last stream (frames lost, delay, decoding), with a short reading of where the trouble was. You can also share just one window instead of the whole screen, for a party or an invite: guests see only that window and get a controller only, your own sound keeps playing, and nobody else can join your stream until you stop.
 
 **Host** is where you control your own PC.
 

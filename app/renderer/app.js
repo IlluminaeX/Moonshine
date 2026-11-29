@@ -1,6 +1,15 @@
 const { host, connect } = window.moonshine;
 const $ = (sel) => document.querySelector(sel);
 
+// The native confirm box leaves the page without the keyboard on Windows (text boxes ignore typing until the
+// window loses and regains focus), so the window is handed the keyboard again as soon as it closes.
+const nativeConfirm = window.confirm.bind(window);
+window.confirm = (message) => {
+  const answer = nativeConfirm(message);
+  setTimeout(() => window.moonshine.refocus(), 0);
+  return answer;
+};
+
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
@@ -45,6 +54,7 @@ document.addEventListener('click', (e) => {
 
 const tabLoaders = {
   friends: () => { showHostList(); loadFriends(true); },
+  arcade: () => loadArcade(),
   host: () => loadHost(),
   beta: () => loadBeta(),
   settings: () => showSettingsPane(settingsPane),
@@ -60,6 +70,225 @@ function selectTab(name) {
 document.querySelectorAll('.tab').forEach((tab) => {
   tab.addEventListener('click', () => selectTab(tab.dataset.tab));
 });
+
+// ---- Arcade: parties to join or host --------------------------------------------------------------------
+
+const arcade = window.moonshine.arcade;
+let arcadeState = { signedIn: true, party: null, chat: [] };
+
+function loadArcade() {
+  refreshArcade();
+}
+
+function letterAvatar(name) {
+  const hue = [...String(name || '?')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0);
+  return el('div', { className: 'arcade-letter', textContent: String(name || '?').charAt(0).toUpperCase(), style: `background:hsl(${hue} 55% 42%)` });
+}
+
+async function refreshArcade() {
+  try {
+    arcadeState = await arcade.state();
+  } catch (err) {
+    toast(errorText(err));
+    return;
+  }
+  $('#arcade-signin').classList.toggle('hidden', arcadeState.signedIn);
+  $('#arcade-new').classList.toggle('hidden', !arcadeState.signedIn || Boolean(arcadeState.party));
+  const party = arcadeState.party;
+  $('#arcade-party').classList.toggle('hidden', !party);
+  $('#arcade-browse').classList.toggle('hidden', !arcadeState.signedIn || Boolean(party));
+  if (!arcadeState.signedIn) return;
+  if (party) {
+    $('#arcade-create').classList.add('hidden');
+    renderParty(party);
+  } else {
+    renderBrowse();
+  }
+}
+
+async function renderBrowse() {
+  const box = $('#arcade-list');
+  let data;
+  try {
+    data = await arcade.list();
+  } catch (err) {
+    box.replaceChildren(el('p', { className: 'hint', textContent: errorText(err) }));
+    return;
+  }
+  const rows = [...(data.friends || []), ...(data.parties || [])];
+  if (!rows.length) {
+    box.replaceChildren(el('p', { className: 'hint', textContent: 'No parties are open right now. Open one, or ask a friend for a code.' }));
+    return;
+  }
+  box.replaceChildren(...rows.map((p) => {
+    const join = el('button', { textContent: p.mine === 'pending' ? 'Waiting…' : 'Join', disabled: p.mine === 'pending' });
+    join.addEventListener('click', () => busy(join, 'Joining…', async () => { arcadeState = await arcade.join({ id: p.id }); refreshArcade(); }));
+    return el('div', { className: 'arcade-row' }, letterAvatar(p.host),
+      el('div', { className: 'grow' },
+        el('div', { className: 'name', textContent: p.title }),
+        el('div', { className: 'sub', textContent: `${p.game || 'A game'} · hosted by ${p.host || 'someone'} · ${p.players + 1}/${p.maxPlayers + 1} players${p.askFirst ? ' · asks first' : ''}${p.private ? ' · friends only' : ''}` })),
+      join);
+  }));
+}
+
+function renderParty(party) {
+  const box = $('#arcade-party');
+  const host = party.role === 'host';
+  const pending = party.members.filter((m) => m.status === 'pending');
+  const inParty = party.members.filter((m) => m.status === 'in');
+  const head = el('div', { className: 'row' },
+    el('div', {},
+      el('div', { className: 'arcade-title', textContent: party.title }),
+      el('div', { className: 'sub', textContent: `${party.game || 'A game'} · ${inParty.length + 1}/${party.maxPlayers + 1} players · ${party.visibility === 'private' ? 'private' : 'public'}${party.askFirst ? ' · everyone asks first' : ''}` }),
+      host ? el('div', { className: 'sub' }, 'Code: ', el('span', { className: 'arcade-code-big', textContent: party.code })) : ''),
+    el('div', { className: 'actions' }));
+  const actions = head.querySelector('.actions');
+  if (!host && party.status === 'in') {
+    const play = el('button', { textContent: 'Play' });
+    play.addEventListener('click', () => busy(play, 'Connecting…', () => arcade.play()));
+    actions.append(play);
+  }
+  if (host) {
+    const copy = el('button', { className: 'secondary', textContent: 'Copy code' });
+    copy.addEventListener('click', () => { navigator.clipboard.writeText(party.code).then(() => toast('Code copied.')); });
+    const link = el('button', { className: 'secondary', textContent: 'Copy link' });
+    link.addEventListener('click', () => { navigator.clipboard.writeText(`https://moonshine.moonshine-streaming.workers.dev/p?c=${party.code}`).then(() => toast('Link copied. Anyone who opens it lands on your party’s code.')); });
+    actions.append(copy, link);
+  }
+  const leave = el('button', { className: 'secondary', textContent: host ? 'Close party' : 'Leave' });
+  leave.addEventListener('click', () => busy(leave, '…', async () => { await (host ? arcade.close() : arcade.leave()); refreshArcade(); }));
+  actions.append(leave);
+
+  const people = [];
+  if (host) people.push(memberRow({ username: `${arcadeState.username || 'You'} (you)`, status: 'in' }, party, 'self'));
+  else people.push(memberRow({ username: party.host.user || 'Host', user: party.host.userId, status: 'in' }, party, 'host'));
+  for (const m of pending) people.push(memberRow(m, party));
+  for (const m of inParty) people.push(memberRow(m, party));
+
+  const children = [head];
+  if (!host && party.status === 'pending') children.push(el('p', { className: 'hint', textContent: 'Waiting for the host to let you in…' }));
+  children.push(...people);
+  if (party.status === 'in') children.push(chatBox());
+  box.replaceChildren(...children);
+  paintChat();
+}
+
+/** One person in the party. `kind`: 'self' (the host's own row), 'host' (the host, seen by a guest) or nothing. */
+function memberRow(m, party, kind = '') {
+  const host = party.role === 'host';
+  const row = el('div', { className: 'arcade-row' }, letterAvatar(m.username),
+    el('div', { className: 'grow' }, el('div', { className: 'name', textContent: m.username }),
+      el('div', { className: 'sub', textContent: m.status === 'pending' ? 'Wants to join' : kind === 'host' || kind === 'self' ? 'Host' : '' })));
+  const btn = (label, fn, secondary = true) => {
+    const b = el('button', { className: secondary ? 'secondary' : '', textContent: label });
+    b.addEventListener('click', () => busy(b, '…', async () => { await fn(); refreshArcade(); }));
+    return b;
+  };
+  if (kind === 'self') return row;
+  if (host && m.status === 'pending') {
+    row.append(btn('Let in', () => arcade.answer(m.user, true), false), btn('No', () => arcade.answer(m.user, false)));
+  } else if (host) {
+    row.append(btn(m.muted ? 'Unmute' : 'Mute', () => arcade.mute(m.user, !m.muted)),
+      btn('Kick', () => arcade.kick(m.user, false)),
+      btn('Block', () => { if (confirm(`Block ${m.username}? They are removed and can’t join your parties again.`)) return arcade.kick(m.user, true); }),
+      btn('Report', () => reportPerson(m)));
+  } else {
+    row.append(btn('Report', () => reportPerson(m)));
+  }
+  return row;
+}
+
+async function reportPerson(m) {
+  if (!confirm(`Report ${m.username} to Moonshine? The party’s recent chat is sent with the report.`)) return;
+  await arcade.report(m.user, '');
+  toast('Reported. Thank you.');
+}
+
+function chatBox() {
+  const log = el('div', { className: 'arcade-log', id: 'arcade-log' });
+  const input = el('input', { id: 'arcade-say', maxLength: 300, placeholder: 'Say something…' });
+  const send = el('button', { textContent: 'Send' });
+  const go = async () => {
+    const text = input.value;
+    if (text.trim() && await arcade.say(text)) input.value = '';
+  };
+  send.addEventListener('click', go);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  return el('div', { className: 'arcade-chat' }, log, el('div', { className: 'arcade-say' }, input, send));
+}
+
+function chatLine(m) {
+  if (!m.name) return el('div', { className: 'notice', textContent: m.text });
+  return el('div', {}, el('b', { textContent: m.name }), m.host ? el('span', { className: 'host-tag', textContent: 'host' }) : '', `: ${m.text}`);
+}
+
+function paintChat() {
+  const log = $('#arcade-log');
+  if (!log) return;
+  log.replaceChildren(...(arcadeState.chat || []).map(chatLine));
+  log.scrollTop = log.scrollHeight;
+}
+
+arcade.onChat((m) => {
+  if (m.type === 'history') arcadeState.chat = m.messages || [];
+  else if (m.type === 'slow') { toast('Slow down a little.'); return; } else if (m.type === 'muted') { toast(m.muted ? 'The host muted you in the chat.' : 'You can chat again.'); return; } else arcadeState.chat = [...(arcadeState.chat || []), m].slice(-100);
+  paintChat();
+});
+arcade.onCode((code) => { $('#arcade-code').value = code; });
+arcade.onChanged(() => { if ($('#tab-arcade').classList.contains('active')) refreshArcade(); });
+
+/** Ask what an invited friend gets to see. Resolves to a window handle, 0 for the whole PC, null if cancelled. */
+function pickInviteWindow(name, windows) {
+  return new Promise((resolve) => {
+    const dialog = $('#invite-dialog');
+    $('#invite-who').textContent = name;
+    $('#invite-window').replaceChildren(el('option', { value: '0', textContent: 'My whole PC' }),
+      ...windows.map((w) => el('option', { value: String(w.hwnd), textContent: `${w.title.slice(0, 50)} (${w.process})` })));
+    const done = (value) => { dialog.classList.add('hidden'); resolve(value); };
+    $('#invite-send').onclick = () => done(Number($('#invite-window').value));
+    $('#invite-cancel').onclick = () => done(null);
+    dialog.classList.remove('hidden');
+  });
+}
+
+// Opening a party
+async function showArcadeCreate() {
+  const apps = ((await window.moonshine.apollo.getApps().catch(() => ({ apps: [] }))) || {}).apps || [];
+  const windows = await window.moonshine.windows.list().catch(() => []);
+  const groups = [el('optgroup', { label: 'Games and apps' }, ...apps.map((a) => el('option', { value: a.uuid, textContent: a.name })))];
+  if (windows.length) {
+    groups.push(el('optgroup', { label: 'Just one window (guests see only it, controller only)' },
+      ...windows.map((w) => el('option', { value: 'win:' + w.hwnd, textContent: `${w.title.slice(0, 50)} (${w.process})` }))));
+  }
+  $('#arcade-app').replaceChildren(...groups);
+  const players = $('#arcade-players');
+  players.replaceChildren(...[2, 3, 4, 5, 6, 7, 8].map((n) => el('option', { value: String(n), textContent: String(n) })));
+  players.value = '4';
+  $('#arcade-players-warning').classList.add('hidden');
+  $('#arcade-create').classList.remove('hidden');
+}
+$('#arcade-new').addEventListener('click', () => showArcadeCreate().catch((err) => toast(errorText(err))));
+$('#arcade-create-cancel').addEventListener('click', () => $('#arcade-create').classList.add('hidden'));
+$('#arcade-players').addEventListener('change', () => $('#arcade-players-warning').classList.toggle('hidden', Number($('#arcade-players').value) <= 4));
+$('#arcade-open').addEventListener('click', (e) => busy(e.currentTarget, 'Opening…', async () => {
+  const picked = $('#arcade-app').value;
+  const hwnd = picked.startsWith('win:') ? Number(picked.slice(4)) : 0;
+  const appUuid = hwnd ? '' : picked;
+  if (!appUuid && !hwnd) throw new Error('Choose the game or app to play. Add one in Settings → Applications first.');
+  arcadeState = await arcade.open({
+    appUuid, hwnd, title: $('#arcade-title').value, maxPlayers: Number($('#arcade-players').value) - 1,
+    visibility: $('#arcade-visibility').value, askFirst: $('#arcade-ask').value === '1',
+  });
+  $('#arcade-create').classList.add('hidden');
+  refreshArcade();
+}));
+$('#arcade-join-code').addEventListener('click', (e) => busy(e.currentTarget, 'Joining…', async () => {
+  const code = $('#arcade-code').value.trim();
+  if (!code) throw new Error('Type the party’s code.');
+  arcadeState = await arcade.join({ code });
+  $('#arcade-code').value = '';
+  refreshArcade();
+}));
 
 // ---- Settings ---------------------------------------------------------------------------
 // One tab: Moonshine's own settings, streaming, and the host's settings (host, applications, commands,
@@ -914,6 +1143,7 @@ const TRANSFER_STATES = {
   saving: (t) => `Saving from ${t.pc}…`,
   done: (t) => (t.dir === 'in' ? `From ${t.pc}` : `Sent to ${t.pc}`),
   failed: (t) => t.error || 'Didn’t work',
+  cancelled: (t) => t.error || 'Cancelled',
 };
 
 async function renderTransfers() {
@@ -923,8 +1153,8 @@ async function renderTransfers() {
     const pct = percent(t.sent, t.size);
     const row = el('div', { className: `transfer ${t.state}` },
       el('div', { className: 'transfer-name', textContent: `${t.dir === 'in' ? '↓' : '↑'} ${t.name}`, title: t.name }),
-      el('div', { className: 'transfer-state', textContent: TRANSFER_STATES[t.state](t) + (t.state === 'sending' ? ` · ${pct}%` : '') }));
-    if (t.state === 'sending' || t.state === 'asking') {
+      el('div', { className: 'transfer-state', textContent: TRANSFER_STATES[t.state](t) + (['sending', 'receiving', 'saving'].includes(t.state) && t.size ? ` · ${pct}%` : '') }));
+    if (['sending', 'receiving', 'asking'].includes(t.state)) {
       const bar = el('div', { className: 'transfer-bar' }, el('span'));
       bar.firstChild.style.width = `${pct}%`;
       row.append(bar);
@@ -997,13 +1227,14 @@ function personName(user) {
  * A round picture: the first letter on a colour from `seed`. `photo` ({ user, version }) swaps in that
  * person's profile picture (from their Discord sign-in) once it has loaded; without one, the letter stays.
  */
-function avatarFor(seed, text, photo = null, status = '') {
+function avatarFor(seed, text, photo = null, status = '', dotted = false) {
   const hue = [...seed].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
   const a = el('div', { className: 'avatar', textContent: (text.trim()[0] || '?').toUpperCase() });
   a.style.background = `linear-gradient(135deg, hsl(${hue} 70% 55%), hsl(${(hue + 40) % 360} 75% 35%))`;
-  if (status) { // a ring: green online, grey offline, red do not disturb
+  if (status) { // a ring: green online, red do not disturb, dotted when only on a phone, grey offline, red do not disturb
     a.classList.add('ring', `ring-${status}`);
-    a.title = status === 'dnd' ? 'Do not disturb' : status === 'online' ? 'Online' : 'Offline';
+    if (dotted) a.classList.add('ring-dotted'); // online on a phone only
+    a.title = status === 'dnd' ? (dotted ? 'Do not disturb on their phone' : 'Do not disturb') : status === 'online' ? (dotted ? 'Online on their phone' : 'Online') : 'Offline';
   }
   if (photo) {
     const load = (triesLeft) => window.moonshine.friends.avatar(photo.user, photo.version).then((url) => {
@@ -1147,7 +1378,14 @@ function friendPcRow(pc) {
     const inviteButton = el('button', { className: 'secondary invite', textContent: 'Invite' });
     inviteButton.title = `Ask ${pc.user || pc.name} to join a stream on this PC`;
     inviteButton.addEventListener('click', () => busy(inviteButton, 'Inviting…', async () => {
-      const { app } = await window.moonshine.friends.invite({ name: pc.name, address: pc.address, user: pc.account ? pc.user : '', direct: pc.direct });
+      // A friend with an account can be shown just one window instead of the whole PC
+      let hwnd = 0;
+      if (pc.account && pc.user) {
+        const windows = await window.moonshine.windows.list().catch(() => []);
+        if (windows.length) hwnd = await pickInviteWindow(pc.name, windows);
+        if (hwnd === null) return;
+      }
+      const { app } = await window.moonshine.friends.invite({ name: pc.name, address: pc.address, user: pc.account ? pc.user : '', direct: pc.direct }, hwnd);
       toast(`Invited ${pc.name} to ${app}. They get a popup in Moonshine.`);
     }));
     row.append(inviteButton);
@@ -1399,7 +1637,7 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
     const photo = isAccount && account.avatar ? { user: key, version: account.avatar }
       : key === 'me' && service && service.avatar ? { user: service.username, version: service.avatar } : null;
     const head = el('div', { className: 'friend-head' },
-      avatarFor(key, title, photo, isAccount ? (account.dnd && account.online ? 'dnd' : account.online ? 'online' : 'offline') : ''),
+      avatarFor(key, title, photo, isAccount ? (account.dnd && account.online ? 'dnd' : account.online ? 'online' : 'offline') : '', isAccount && Boolean(account.mobileOnly)),
       el('div', { className: 'friend-head-text' },
         name,
         el('div', { className: 'friend-summary', textContent: list.length || !isAccount ? summary : (account.online ? 'Online' : 'Offline'), title: key.includes('@') ? key : '' })));
@@ -1426,22 +1664,27 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
     }
     // A phone with Moonshine (Android) can be sent files too: drop them on the card, or use the button
     const phones = key === 'me' ? (service && service.myPhones) || [] : isAccount ? account.phones || [] : [];
-    const phoneTarget = phones.length ? {
-      name: key === 'me' ? phones[0].name || 'your phone' : `${title}’s phone`,
-      sendPaths: (paths) => window.moonshine.files.sendToPhone(key, phones[0].device, key === 'me' ? phones[0].name : `${title}’s phone`, paths).catch((err) => toast(err.message)),
-    } : null;
-    if (phoneTarget) {
+    // A phone or a TV with Moonshine (Android): drop files on the card, or use its button
+    const phoneTargets = phones.map((p) => {
+      const kind = p.kind === 'tv' ? 'TV' : 'phone';
+      const name = key === 'me' ? p.name || `your ${kind}` : `${title}’s ${kind}`;
+      return { name, sendPaths: (paths) => window.moonshine.files.sendToPhone(key, p.device, name, paths).catch((err) => toast(err.message)) };
+    });
+    const phoneTarget = phoneTargets[0] || null;
+    const sendButtons = [];
+    for (const target of phoneTargets) {
       const pick = el('input', { type: 'file', multiple: true, className: 'hidden' });
       pick.addEventListener('change', () => {
         const paths = window.moonshine.files.pathsOf(pick.files);
         pick.value = '';
-        if (paths.length) phoneTarget.sendPaths(paths);
+        if (paths.length) target.sendPaths(paths);
       });
-      const sendButton = el('button', { className: 'secondary', textContent: 'Send file' });
-      sendButton.title = `Send a file to ${phoneTarget.name}. They get to say yes or no first.`;
+      const sendButton = el('button', { className: 'secondary', textContent: phoneTargets.length > 1 ? `Send to ${target.name}` : 'Send file' });
+      sendButton.title = `Send a file to ${target.name}. They get to say yes or no first.`;
       sendButton.addEventListener('click', () => pick.click());
-      actions.prepend(sendButton, pick);
+      sendButtons.push(sendButton, pick);
     }
+    if (sendButtons.length) actions.prepend(...sendButtons);
     const card = el('div', { className: `friend${online ? '' : ' away'}` },
       head,
       ...(actions.children.length ? [actions] : []),
@@ -1894,8 +2137,32 @@ function deviceDetails(c) {
     return el('label', { className: 'check' }, box, label);
   };
 
+  // "Only this app": the device sees, starts and joins just that app (the host enforces it), whatever else is allowed
+  const only = el('select', {}, el('option', { value: '', textContent: 'Any app' }));
+  const fillOnly = (apps) => {
+    for (const a of apps) only.append(el('option', { value: a.uuid, textContent: a.name }));
+    // A saved app that was since deleted still shows, so it can be changed back
+    if (c.only_app && !apps.some((a) => a.uuid === c.only_app)) only.append(el('option', { value: c.only_app, textContent: 'An app that is no longer listed' }));
+    only.value = c.only_app || '';
+  };
+  fillOnly(apolloApps.apps.filter((a) => a.uuid));
+  if (!apolloApps.apps.length) {
+    apollo.getApps().then((res) => {
+      if (!apolloReachable(res)) return;
+      apolloApps = res.data;
+      fillOnly(apolloApps.apps.filter((a) => a.uuid));
+    }).catch(() => {});
+  }
+  only.addEventListener('change', async () => {
+    const before = c.only_app || '';
+    const ok = await updateDevice(c, { only_app: only.value },
+      only.value ? `${c.name} can only open ${only.selectedOptions[0].textContent}.` : `${c.name} can open any app it’s allowed to.`);
+    if (!ok) only.value = before;
+  });
+
   return el('div', { className: 'device-details' },
     el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'Name' }), name, rename),
+    el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'Only this app' }), only),
     el('div', { className: 'perm-grid' }, ...groups),
     el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'Resolution' }), mode, applyMode),
     el('div', { className: 'perm-group' },
@@ -2102,6 +2369,11 @@ $('#save-support-log').addEventListener('click', (e) => busy(e.target, 'Saving�
   const res = await window.moonshine.saveSupportLog();
   if (res.ok) toast('Log saved. Send that file when you ask for help.');
 }));
+$('#save-player-log').addEventListener('click', (e) => busy(e.target, 'Saving…', async () => {
+  const res = await window.moonshine.savePlayerLog();
+  if (res.ok) toast('Player log saved. Send it together with the host’s log.');
+  else if (res.empty) toast('Watch a stream first, then save the log.');
+}));
 // ---- Host: guests streaming right now, with live input and ping --------------------
 
 const ACTIVE_INPUT_MS = 350; // an icon lights up for this long after the input is used
@@ -2144,7 +2416,7 @@ function guestNode(g) {
     pollGuests();
   }));
   // Switches for what this guest may use. Apollo applies them to the running stream at once.
-  const node = { icons, ping, name, perm: null };
+  const node = { icons, ping, name, perm: null, avatar, photo: '' };
   const toggles = GUEST_INPUTS.map(([kind, bit, label]) => {
     const button = el('button', { className: 'perm-toggle', type: 'button' }, inputIcon(kind), el('span', { textContent: label }));
     button.addEventListener('click', async () => {
@@ -2256,6 +2528,19 @@ function renderGuests(list) {
       box.append(node.root);
     }
     node.name.textContent = g.name || 'Unnamed device';
+    // Their profile picture replaces the letter once it has loaded (and again if they change it)
+    const photoKey = g.user && g.avatar ? `${g.user}|${g.avatar}` : '';
+    if (photoKey && node.photo !== photoKey) {
+      node.photo = photoKey;
+      window.moonshine.friends.avatar(g.user, g.avatar).then((url) => {
+        if (url && node.photo === photoKey) {
+          node.avatar.textContent = '';
+          node.avatar.style.background = `center / cover no-repeat url(${url})`;
+        } else if (!url && node.photo === photoKey) {
+          node.photo = ''; // not available yet: the next refresh asks again (the main process rate-limits retries)
+        }
+      }).catch(() => { node.photo = ''; /* the letter stays; tried again on the next refresh */ });
+    }
     const mbps = g.bitrate > 0 ? `${(g.bitrate / 1000).toFixed(g.bitrate < 10000 ? 1 : 0)} Mbps` : '';
     node.ping.textContent = [g.ping ? `${g.ping} ms` : '', mbps].filter(Boolean).join(' · ');
     node.ping.className = `guest-ping ${pingClass(g.ping)}`;

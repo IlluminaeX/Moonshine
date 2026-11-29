@@ -16,8 +16,21 @@ After that Moonshine updates itself: it checks when it opens and then on the sch
 Tap a PC's **...** to rename it, wake it, send it files, change its stream settings, or run a speed test. The small badge says how you're connected and the delay.
 
 ## Files
-- **Phone to PC:** pick "Send files" on a PC you're paired with. The PC's owner has to accept each file.
-- **PC to phone:** when someone sends you a file, Moonshine asks "Save / Decline" every time, and a saved file goes to Downloads/Moonshine. Do not disturb declines for you. Receiving works while the app is running; Android TV never receives files.
+- **Send:** "Send files" on a PC you're paired with, on one of your other phones or TVs, or on a friend's phone. Sending runs in the background: you keep using the app, and a notification shows the progress with a Cancel button.
+- **Phone to phone or TV:** the file goes straight from your phone, so both devices need to be on the same Wi-Fi (or on Tailscale), and your phone has to stay on while it sends.
+- **Receive:** a friend gets asked "Save / Decline" every time, your own devices just save. Files go to Downloads/Moonshine. Do not disturb and paused hosting turn friends away, never your own devices. Moonshine has to be open to receive.
+- **Transfers:** the account sheet and the banner on Computers and Friends open the Transfers screen. It shows the percent for every file, who cancelled, and Open for finished ones. Both sides see the same.
+
+## Android TV
+The same app. On a TV you sign in by scanning a QR code with your phone (or typing the short code at the address shown), and everything works with the remote. A TV receives files but can't send them.
+
+- **Home screen:** big tiles for your PCs and, after you pick one, big game tiles, all made for a remote or controller.
+- **Stay available when idle:** on by default on a TV. A small notification keeps Moonshine reachable (also after the TV restarts), so files arrive while it's closed. Turn it off in the account menu.
+- **Play on TV:** on your phone, open a PC's menu (or a game's) and choose "Play on TV". The TV counts down 5 seconds, then starts the stream. If Moonshine isn't on screen, the TV shows a notification to tap instead, because Android often blocks apps from opening themselves.
+- The TV's screen stays on while you stream, so the screensaver doesn't start.
+
+## Arcade
+The Arcade tab lists open parties (and your friends' private ones). Tap Join, or type a six-letter code. If the host asks about everyone, wait for their yes; Moonshine then connects and starts the game by itself. In a party you get a controller only. The chat sits under the player list; on a TV there are quick phrases (gg, nice!, ready?, brb) because typing is slow. Report or Block a player from their row. Phones and TVs can't open parties. While you stream, the Quick Menu has "Party chat". A party link (https://moonshine.moonshine-streaming.workers.dev/p?c=CODE) opens Moonshine and asks whether to join. If the host shares just one window, you only see that window. If you try to join their stream by hand while they host a room, Moonshine tells you to join the room instead.
 
 ## Invite links
 Someone without an account can send you an invite link. Open it, tap Join, and you're connected to their PC as a guest. It works once, and Leave ends it.

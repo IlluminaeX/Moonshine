@@ -232,6 +232,7 @@ async function updateClient(client, changes) {
     allow_client_commands: c.allow_client_commands,
     always_use_virtual_display: c.always_use_virtual_display,
     require_approval: c.require_approval,
+    only_app: c.only_app, // the app uuid this device is limited to, '' for any; left out by an older host
   });
 }
 
@@ -281,6 +282,16 @@ async function fileTaken(id) {
 /** Give exactly these controllers ([{uuid, index}]) the player numbers, in this order. */
 async function setPadOrder(pads) {
   return api('POST', '/api/moonshine/pad-order', { pads });
+}
+
+/** The windows that can be shared, and the one shared now (hwnd, 0: none). */
+async function windows() {
+  return api('GET', '/api/moonshine/windows');
+}
+
+/** Stream only this window (0: the whole screen again). */
+async function setWindowShare(hwnd) {
+  return api('POST', '/api/moonshine/window-share', { hwnd: Number(hwnd) || 0 });
 }
 
 /** Give these devices' controllers the first player numbers, in this order. */
@@ -377,6 +388,8 @@ module.exports = {
   fileTaken,
   setPlayerOrder,
   setPadOrder,
+  windows,
+  setWindowShare,
   unpairAll,
   resetDisplay,
   setWebLogin,

@@ -1087,6 +1087,7 @@ button.friend-pc-name:hover { background: none; color: var(--accent-bright); tex
 .transfer-state { grid-column: 1; font-size: 12px; color: var(--muted); }
 .transfer.failed .transfer-state { color: #f0a0a0; }
 .transfer.done .transfer-state { color: #8fd6a8; }
+.transfer.cancelled .transfer-state { color: #e0c27a; }
 .transfer > button { grid-column: 2; grid-row: 1 / span 2; }
 .transfer-bar { grid-column: 1; height: 4px; border-radius: 2px; background: rgb(255 255 255 / 0.08); overflow: hidden; }
 .transfer-bar > span { display: block; height: 100%; background: var(--accent); transition: width 0.2s; }
@@ -1113,6 +1114,7 @@ button.friend-pc-name:hover { background: none; color: var(--accent-bright); tex
 /* A ring around a friend's picture shows whether they are online (green), offline (grey) or on do not disturb (red) */
 .avatar.ring { outline: 2.5px solid transparent; outline-offset: 2px; box-shadow: none; }
 .avatar.ring-online { outline-color: #4ade80; }
+.avatar.ring-dotted { outline-style: dotted; }
 .avatar.ring-offline { outline-color: #6e6076; }
 .avatar.ring-dnd { outline-color: #ff6b6b; }
 
@@ -1161,3 +1163,39 @@ body:not(.prompt) > .gate { position: fixed; z-index: 40; }
 
 .invite-links { display: flex; flex-direction: column; gap: 8px; }
 .invite-links .friend-pc { background: rgb(255 255 255 / 0.03); }
+
+/* Arcade */
+.arcade-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 14px; margin: 10px 0; }
+.arcade-form label { display: grid; gap: 4px; font-size: 12px; color: var(--muted, #b6a6bd); }
+.arcade-code { width: 110px; text-transform: uppercase; letter-spacing: 2px; text-align: center; }
+.hint.warn { color: #f5b85a; }
+.arcade-row { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-top: 1px solid rgb(255 255 255 / 0.06); }
+.arcade-row:first-child { border-top: 0; }
+.arcade-row .grow { flex: 1; min-width: 0; }
+.arcade-row .name { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arcade-row .sub { font-size: 12px; color: var(--muted, #b6a6bd); }
+.arcade-letter { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 750; color: #fff; background: var(--accent, #d6405f); flex-shrink: 0; }
+.arcade-title { font-size: 18px; font-weight: 700; }
+.arcade-code-big { font-family: ui-monospace, Consolas, monospace; letter-spacing: 3px; font-weight: 700; }
+.arcade-chat { display: flex; flex-direction: column; height: 260px; margin-top: 12px; border: 1px solid rgb(255 255 255 / 0.08); border-radius: 10px; overflow: hidden; }
+.arcade-log { flex: 1; overflow-y: auto; padding: 8px 10px; font-size: 13px; display: flex; flex-direction: column; gap: 3px; }
+.arcade-log .notice { color: var(--muted, #b6a6bd); font-style: italic; }
+.arcade-log .host-tag { color: #f5b85a; font-size: 11px; margin-left: 4px; }
+.arcade-say { display: flex; gap: 6px; padding: 6px; border-top: 1px solid rgb(255 255 255 / 0.08); }
+.arcade-say input { flex: 1; }
+
+/* ---- Party bar: the small chat window over a game ---- */
+body.partybar { margin: 0; display: flex; flex-direction: column; height: 100vh; background: rgb(25 19 31 / 0.94); border: 1px solid var(--border-strong); border-radius: 12px; overflow: hidden; opacity: 0.45; transition: opacity 0.25s; user-select: none; }
+body.partybar.pb-awake, body.partybar:hover { opacity: 1; }
+.pb-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--border); -webkit-app-region: drag; }
+.pb-head button { -webkit-app-region: no-drag; }
+.pb-title { flex: 1; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pb-sub { font-weight: 400; color: var(--muted, #b6a6bd); }
+.pb-small { padding: 4px 10px; font-size: 12px; }
+.pb-log { flex: 1; overflow-y: auto; padding: 8px 10px; font-size: 13px; line-height: 1.35; user-select: text; }
+.pb-msg b { color: var(--accent, #f0708c); }
+.pb-note { color: var(--muted, #b6a6bd); font-style: italic; }
+.pb-people { padding: 6px 10px; border-bottom: 1px solid var(--border); max-height: 90px; overflow-y: auto; font-size: 12px; }
+.pb-person { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0; }
+.pb-form { padding: 8px 10px; border-top: 1px solid var(--border); }
+.pb-form input { width: 100%; box-sizing: border-box; }

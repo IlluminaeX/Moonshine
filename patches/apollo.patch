@@ -83,7 +83,7 @@ index bec1ac95..a42d7a78 100644
      bool enable_pairing;
      bool enable_discovery;
 diff --git a/src/confighttp.cpp b/src/confighttp.cpp
-index e270dd76..7db84b99 100644
+index e270dd76..1c650a6f 100644
 --- a/src/confighttp.cpp
 +++ b/src/confighttp.cpp
 @@ -34,6 +34,12 @@
@@ -131,25 +131,31 @@ index e270dd76..7db84b99 100644
      // If credentials not set, redirect to welcome.
      if (config::sunshine.username.empty()) {
        send_redirect(response, request, "/welcome");
-@@ -911,6 +935,7 @@ namespace confighttp {
+@@ -911,6 +935,12 @@ namespace confighttp {
        bool enable_legacy_ordering = input_tree.value("enable_legacy_ordering", true);
        bool allow_client_commands = input_tree.value("allow_client_commands", true);
        bool always_use_virtual_display = input_tree.value("always_use_virtual_display", false);
 +      bool require_approval = input_tree.value("require_approval", true);
++      // Moonshine: only touched when the caller names it, so older callers don't clear it.
++      std::optional<std::string> only_app;
++      if (input_tree.contains("only_app") && input_tree["only_app"].is_string()) {
++        only_app = input_tree["only_app"].get<std::string>();
++      }
        auto do_cmds = nvhttp::extract_command_entries(input_tree, "do");
        auto undo_cmds = nvhttp::extract_command_entries(input_tree, "undo");
        auto perm = static_cast<crypto::PERM>(input_tree.value("perm", static_cast<uint32_t>(crypto::PERM::_no)) & static_cast<uint32_t>(crypto::PERM::_all));
-@@ -923,7 +948,8 @@ namespace confighttp {
+@@ -923,7 +953,9 @@ namespace confighttp {
          perm,
          enable_legacy_ordering,
          allow_client_commands,
 -        always_use_virtual_display
 +        always_use_virtual_display,
-+        require_approval
++        require_approval,
++        only_app
        );
        send_response(response, output_tree);
      } catch (std::exception &e) {
-@@ -1005,6 +1031,7 @@ namespace confighttp {
+@@ -1005,6 +1037,7 @@ namespace confighttp {
      output_tree["platform"] = SUNSHINE_PLATFORM;
      output_tree["version"] = PROJECT_VERSION;
  #ifdef _WIN32
@@ -157,7 +163,7 @@ index e270dd76..7db84b99 100644
      output_tree["vdisplayStatus"] = (int)proc::vDisplayDriverStatus;
  #endif
      auto vars = config::parse_config(file_handler::read_file(config::sunshine.config_file.c_str()));
-@@ -1192,7 +1219,7 @@ namespace confighttp {
+@@ -1192,7 +1225,7 @@ namespace confighttp {
          errors.push_back("Invalid Username");
        } else {
          auto hash = util::hex(crypto::hash(password + config::sunshine.salt)).to_string();
@@ -166,7 +172,7 @@ index e270dd76..7db84b99 100644
              (boost::iequals(username, config::sunshine.username) && hash == config::sunshine.password)) {
            if (newPassword.empty() || newPassword != confirmPassword)
              errors.push_back("Password Mismatch");
-@@ -1289,7 +1316,8 @@ namespace confighttp {
+@@ -1289,7 +1322,8 @@ namespace confighttp {
        nlohmann::json output_tree;
        std::string pin = input_tree.value("pin", "");
        std::string name = input_tree.value("name", "");
@@ -176,7 +182,7 @@ index e270dd76..7db84b99 100644
        send_response(response, output_tree);
      } catch (std::exception &e) {
        BOOST_LOG(warning) << "SavePin: "sv << e.what();
-@@ -1297,6 +1325,323 @@ namespace confighttp {
+@@ -1297,6 +1331,381 @@ namespace confighttp {
      }
    }
  
@@ -448,6 +454,64 @@ index e270dd76..7db84b99 100644
 +  }
 +
 +  /**
++   * @brief Moonshine: the windows that can be shared, and the one being shared now (0: the whole screen).
++   *
++   * @api_examples{/api/moonshine/windows| GET| null}
++   */
++  void getWindows(resp_https_t response, req_https_t request) {
++    if (!authenticate(response, request)) {
++      return;
++    }
++
++    nlohmann::json output_tree;
++    auto windows = nlohmann::json::array();
++    for (const auto &w : platf::list_shareable_windows()) {
++      windows.push_back({{"hwnd", w.hwnd}, {"title", w.title}, {"process", w.process}});
++    }
++    output_tree["windows"] = windows;
++    output_tree["share"] = platf::window_share_get();
++    send_response(response, output_tree);
++  }
++
++  /**
++   * @brief Moonshine: stream only this window (0: the whole screen again). Guests then get a controller only,
++   * the host keeps its sound, and only devices limited to one app may join.
++   *
++   * @api_examples{/api/moonshine/window-share| POST| {"hwnd":0}}
++   */
++  void setWindowShare(resp_https_t response, req_https_t request) {
++    if (!validateContentType(response, request, "application/json") || !authenticate(response, request)) {
++      return;
++    }
++
++    try {
++      std::stringstream ss;
++      ss << request->content.rdbuf();
++      nlohmann::json input_tree = nlohmann::json::parse(ss.str());
++      const std::uint64_t hwnd = input_tree.value("hwnd", static_cast<std::uint64_t>(0));
++      bool ok = true;
++      if (hwnd) {
++        ok = false;
++        for (const auto &w : platf::list_shareable_windows()) {
++          ok = ok || w.hwnd == hwnd;
++        }
++      }
++      if (!ok) {
++        bad_request(response, request, "That window can't be shared (it closed, or is hidden or minimised).");
++        return;
++      }
++      platf::window_share_set(hwnd);
++      nlohmann::json output_tree;
++      output_tree["status"] = true;
++      output_tree["share"] = hwnd;
++      send_response(response, output_tree);
++    } catch (std::exception &e) {
++      BOOST_LOG(warning) << "SetWindowShare: "sv << e.what();
++      bad_request(response, request, e.what());
++    }
++  }
++
++  /**
 +   * @brief Moonshine: give these devices' controllers the first player numbers, in this order.
 +   *
 +   * @api_examples{/api/moonshine/player-order| POST| {"uuids":["...","..."]}}
@@ -500,7 +564,7 @@ index e270dd76..7db84b99 100644
    /**
     * @brief Reset the display device persistence.
     * @param response The HTTP response object.
-@@ -1444,6 +1789,8 @@ namespace confighttp {
+@@ -1444,6 +1853,8 @@ namespace confighttp {
        nlohmann::json output_tree;
        nlohmann::json input_tree = nlohmann::json::parse(ss.str());
        std::string uuid = input_tree.value("uuid", "");
@@ -509,7 +573,7 @@ index e270dd76..7db84b99 100644
        output_tree["status"] = nvhttp::find_and_stop_session(uuid, true);
        send_response(response, output_tree);
      } catch (std::exception &e) {
-@@ -1508,6 +1855,14 @@ namespace confighttp {
+@@ -1508,6 +1919,14 @@ namespace confighttp {
      auto port_https = net::map_port(PORT_HTTPS);
      auto address_family = net::af_from_enum_string(config::sunshine.address_family);
      https_server_t server { config::nvhttp.cert, config::nvhttp.pkey };
@@ -524,7 +588,7 @@ index e270dd76..7db84b99 100644
      server.default_resource["DELETE"] = [](resp_https_t response, req_https_t request) {
        bad_request(response, request);
      };
-@@ -1531,6 +1886,20 @@ namespace confighttp {
+@@ -1531,6 +1950,22 @@ namespace confighttp {
      server.resource["^/troubleshooting/?$"]["GET"] = getTroubleshootingPage;
      server.resource["^/api/login"]["POST"] = login;
      server.resource["^/api/pin$"]["POST"] = savePin;
@@ -542,6 +606,8 @@ index e270dd76..7db84b99 100644
 +    server.resource["^/api/moonshine/bandwidth$"]["POST"] = setBandwidth;
 +    server.resource["^/api/moonshine/player-order$"]["POST"] = setPlayerOrder;
 +    server.resource["^/api/moonshine/pad-order$"]["POST"] = setPadOrder;
++    server.resource["^/api/moonshine/windows$"]["GET"] = getWindows;
++    server.resource["^/api/moonshine/window-share$"]["POST"] = setWindowShare;
      server.resource["^/api/otp$"]["POST"] = getOTP;
      server.resource["^/api/apps$"]["GET"] = getApps;
      server.resource["^/api/apps$"]["POST"] = saveApp;
@@ -566,14 +632,15 @@ index 0f7fbe2c..2ccd08d2 100644
        case X509_V_ERR_CERT_HAS_EXPIRED:
          return 1;
 diff --git a/src/crypto.h b/src/crypto.h
-index 350bb5cc..113098e3 100644
+index 350bb5cc..530923b4 100644
 --- a/src/crypto.h
 +++ b/src/crypto.h
-@@ -107,6 +107,7 @@ namespace crypto {
+@@ -107,6 +107,8 @@ namespace crypto {
      bool enable_legacy_ordering;
      bool allow_client_commands;
      bool always_use_virtual_display;
 +    bool require_approval;  ///< Moonshine: the host's user must allow each stream from this device
++    std::string only_app;  ///< Moonshine: uuid of the one app this device may see, start or join; empty = any
    };
  
    using p_named_cert_t = std::shared_ptr<named_cert_t>;
@@ -603,10 +670,18 @@ index 1617b7c6..bcbdfa23 100644
  
  }  // namespace mail
 diff --git a/src/input.cpp b/src/input.cpp
-index 6c03d0d3..c277af27 100644
+index 6c03d0d3..d860fe20 100644
 --- a/src/input.cpp
 +++ b/src/input.cpp
-@@ -144,6 +144,11 @@ namespace input {
+@@ -13,6 +13,7 @@ extern "C" {
+ #include <chrono>
+ #include <cmath>
+ #include <list>
++#include <mutex>
+ #include <thread>
+ #include <unordered_map>
+ 
+@@ -144,6 +145,11 @@ namespace input {
  
      int id;
  
@@ -618,7 +693,7 @@ index 6c03d0d3..c277af27 100644
      // When emulating the HOME button, we may need to artificially release the back button.
      // Afterwards, the gamepad state on sunshine won't match the state on Moonlight.
      // To prevent Sunshine from sending erroneous input data to the active application,
-@@ -844,7 +849,7 @@ namespace input {
+@@ -844,7 +850,7 @@ namespace input {
        return;
      }
  
@@ -627,7 +702,7 @@ index 6c03d0d3..c277af27 100644
        BOOST_LOG(warning) << "ControllerNumber already allocated ["sv << packet->controllerNumber << ']';
        return;
      }
-@@ -854,6 +859,7 @@ namespace input {
+@@ -854,6 +860,7 @@ namespace input {
        util::endian::little(packet->capabilities),
        util::endian::little(packet->supportedButtonFlags),
      };
@@ -635,7 +710,7 @@ index 6c03d0d3..c277af27 100644
  
      auto id = alloc_id(gamepadMask);
      if (id < 0) {
-@@ -1091,6 +1097,11 @@ namespace input {
+@@ -1091,6 +1098,11 @@ namespace input {
  
      auto &gamepad = input->gamepads[packet->controllerNumber];
  
@@ -647,7 +722,126 @@ index 6c03d0d3..c277af27 100644
      // If this is an event for a new gamepad, create the gamepad now. Ideally, the client would
      // send a controller arrival instead of this but it's still supported for legacy clients.
      if ((packet->activeGamepadMask & (1 << packet->controllerNumber)) && gamepad.id < 0) {
-@@ -1571,12 +1582,89 @@ namespace input {
+@@ -1474,6 +1486,59 @@ namespace input {
+     }
+   }
+ 
++  // Moonshine: one mouse, many people. The host always wins at once; guests take turns and a new guest only
++  // takes the mouse after the current one has been idle for 2 seconds.
++  namespace mouse_priority {
++    std::mutex lock;
++    const void *owner = nullptr;
++    std::chrono::steady_clock::time_point last_use {};
++    int held_buttons = 0;  // buttons the current owner is holding
++
++    /**
++     * @brief Decide whether this client's mouse input reaches the PC.
++     * @param who The client's input context.
++     * @param is_button True for a button press/release.
++     * @param release True for a button release.
++     */
++    bool allowed(const void *who, bool is_button, bool release) {
++      using namespace std::chrono;
++      auto now = steady_clock::now();
++      std::lock_guard<std::mutex> lg(lock);
++#ifdef _WIN32
++      // The person at the PC used their mouse after the guest last did: they keep it.
++      if (owner && platf::physical_mouse_time() > last_use) {
++        owner = nullptr;
++        held_buttons = 0;
++      }
++      auto host_active = platf::physical_mouse_time() + milliseconds(300) > now;
++      if (host_active) {
++        // While the host moves their mouse, guests can't push it around.
++        return is_button && release;
++      }
++#endif
++      if (owner == who) {
++        last_use = now;
++        if (is_button) {
++          held_buttons += release ? -1 : 1;
++          if (held_buttons < 0) {
++            held_buttons = 0;
++          }
++        }
++        return true;
++      }
++      if (is_button && release) {
++        return true;  // never leave a button stuck down
++      }
++      if (!owner || (held_buttons == 0 && now - last_use >= seconds(2))) {
++        owner = who;
++        last_use = now;
++        held_buttons = (is_button && !release) ? 1 : 0;
++        return true;
++      }
++      return false;
++    }
++  }  // namespace mouse_priority
++
+   /**
+    * @brief Called on a thread pool thread to process an input message.
+    * @param input The input context pointer.
+@@ -1522,23 +1587,53 @@ namespace input {
+     // Print the final input packet
+     input::print((void *) payload);
+ 
++    // Moonshine: in a shared-window room guests get a controller only (a mouse or keyboard could reach other windows)
++    if (platf::window_share_get()) {
++      switch (util::endian::little(payload->magic)) {
++        case MOUSE_MOVE_REL_MAGIC_GEN5:
++        case MOUSE_MOVE_ABS_MAGIC:
++        case MOUSE_BUTTON_DOWN_EVENT_MAGIC_GEN5:
++        case MOUSE_BUTTON_UP_EVENT_MAGIC_GEN5:
++        case SCROLL_MAGIC_GEN5:
++        case SS_HSCROLL_MAGIC:
++        case KEY_DOWN_EVENT_MAGIC:
++        case KEY_UP_EVENT_MAGIC:
++        case UTF8_TEXT_EVENT_MAGIC:
++        case SS_TOUCH_MAGIC:
++        case SS_PEN_MAGIC:
++          return;
++        default:
++          break;
++      }
++    }
++
+     // Send the batched input to the OS
+     switch (util::endian::little(payload->magic)) {
+       case MOUSE_MOVE_REL_MAGIC_GEN5:
+-        passthrough(input, (PNV_REL_MOUSE_MOVE_PACKET) payload);
++        if (mouse_priority::allowed(input.get(), false, false)) {
++          passthrough(input, (PNV_REL_MOUSE_MOVE_PACKET) payload);
++        }
+         break;
+       case MOUSE_MOVE_ABS_MAGIC:
+-        passthrough(input, (PNV_ABS_MOUSE_MOVE_PACKET) payload);
++        if (mouse_priority::allowed(input.get(), false, false)) {
++          passthrough(input, (PNV_ABS_MOUSE_MOVE_PACKET) payload);
++        }
+         break;
+       case MOUSE_BUTTON_DOWN_EVENT_MAGIC_GEN5:
+       case MOUSE_BUTTON_UP_EVENT_MAGIC_GEN5:
+-        passthrough(input, (PNV_MOUSE_BUTTON_PACKET) payload);
++        if (mouse_priority::allowed(input.get(), true, util::endian::little(payload->magic) == MOUSE_BUTTON_UP_EVENT_MAGIC_GEN5)) {
++          passthrough(input, (PNV_MOUSE_BUTTON_PACKET) payload);
++        }
+         break;
+       case SCROLL_MAGIC_GEN5:
+-        passthrough(input, (PNV_SCROLL_PACKET) payload);
++        if (mouse_priority::allowed(input.get(), false, false)) {
++          passthrough(input, (PNV_SCROLL_PACKET) payload);
++        }
+         break;
+       case SS_HSCROLL_MAGIC:
+-        passthrough(input, (PSS_HSCROLL_PACKET) payload);
++        if (mouse_priority::allowed(input.get(), false, false)) {
++          passthrough(input, (PSS_HSCROLL_PACKET) payload);
++        }
+         break;
+       case KEY_DOWN_EVENT_MAGIC:
+       case KEY_UP_EVENT_MAGIC:
+@@ -1571,12 +1666,89 @@ namespace input {
      }
    }
  
@@ -737,7 +931,7 @@ index 6c03d0d3..c277af27 100644
      // No input permissions at all
      if (!(permission & crypto::PERM::_all_inputs)) {
        return;
-@@ -1643,6 +1731,96 @@ namespace input {
+@@ -1643,6 +1815,96 @@ namespace input {
      task_pool.push(passthrough_next_message, input);
    }
  
@@ -893,7 +1087,7 @@ index 51a59989..9b9d1773 100644
    // Create signal handler after logging has been initialized
 diff --git a/src/moonshine_adaptive.h b/src/moonshine_adaptive.h
 new file mode 100644
-index 00000000..879792cc
+index 00000000..9467b01d
 --- /dev/null
 +++ b/src/moonshine_adaptive.h
 @@ -0,0 +1,162 @@
@@ -906,7 +1100,7 @@ index 00000000..879792cc
 + * well past its usual time (data piling up in a queue, which often happens with hardly any loss).
 + * Either one is "trouble". When it keeps happening the encoder bitrate is lowered a step; after a long
 + * clean stretch it is raised again, but never back to the level that just failed (that bouncing is why
-+ * the player doesn't do this itself). Each change restarts the encoder, so changes are spaced out.
++ * the player doesn't do this itself). On encoders that can't change bitrate live each change restarts them, so changes are spaced out, gentle, and never below half.
 + *
 + * The controller only decides: it answers with a "scale" (a share of the bitrate the viewer picked)
 + * and knows nothing about encoders, so it can be tested with a made-up clock.
@@ -928,14 +1122,14 @@ index 00000000..879792cc
 +    static constexpr double grace_s = 5;  ///< ignore the stream's first seconds: starting up always loses a frame
 +    static constexpr double window_s = 2;  ///< losses this close together count as one bad patch
 +    static constexpr int events_to_drop = 2;  ///< losses within the window that lower the quality
-+    static constexpr double drop_factor = 0.8;
-+    static constexpr double min_between_drops_s = 4;
++    static constexpr double drop_factor = 0.85;
++    static constexpr double min_between_drops_s = 6;
 +    static constexpr double min_after_rise_s = 1;  ///< a rise that fails is undone quickly
-+    static constexpr double clean_before_rise_s = 12;  ///< quiet this long (and since the last change) before going up
-+    static constexpr double rise_factor = 1.12;
++    static constexpr double clean_before_rise_s = 15;  ///< quiet this long (and since the last change) before going up
++    static constexpr double rise_factor = 1.2;
 +    static constexpr double bad_rise_s = 20;  ///< a loss this soon after going up means that level was too high
 +    static constexpr double relax_s = 60;  ///< the "too high" level is forgotten a step at a time after this long quiet
-+    static constexpr double min_scale = 0.25;
++    static constexpr double min_scale = 0.5;
 +    static constexpr double rtt_window_s = 30;  ///< the usual round trip is the lowest seen in this long
 +    static constexpr double rtt_ratio = 1.5;  ///< a round trip this many times the usual is trouble...
 +    static constexpr double rtt_margin_ms = 15;  ///< ...and at least this much above it, so small links don't trip on jitter
@@ -1059,8 +1253,93 @@ index 00000000..879792cc
 +    bool rose_last_ = false;
 +  };
 +}  // namespace moonshine
+diff --git a/src/nvenc/nvenc_base.cpp b/src/nvenc/nvenc_base.cpp
+index bcd12ca1..04eea890 100644
+--- a/src/nvenc/nvenc_base.cpp
++++ b/src/nvenc/nvenc_base.cpp
+@@ -383,6 +383,14 @@ namespace nvenc {
+       return false;
+     }
+ 
++    // Moonshine: kept for set_bitrate()
++    live_config = enc_config;
++    live_init_params = init_params;
++    live_init_params.encodeConfig = &live_config;
++    live_framerate = std::max<uint32_t>(1, client_config.framerate);
++    live_vbv_increase = config.vbv_percentage_increase > 0 ? config.vbv_percentage_increase : 0;
++    live_ready = true;
++
+     if (async_event_handle) {
+       NV_ENC_EVENT_PARAMS event_params = {min_struct_version(NV_ENC_EVENT_PARAMS_VER)};
+       event_params.completionEvent = async_event_handle;
+@@ -568,6 +576,34 @@ namespace nvenc {
+     return encoded_frame;
+   }
+ 
++  bool nvenc_base::set_bitrate(uint32_t kbps) {
++    if (!encoder || !live_ready || !nvenc || !nvenc->nvEncReconfigureEncoder) {
++      return false;
++    }
++
++    auto config = live_config;
++    config.rcParams.averageBitRate = kbps * 1000;
++    if (config.rcParams.vbvBufferSize) {
++      config.rcParams.vbvBufferSize = kbps * 1000 / live_framerate;
++      config.rcParams.vbvBufferSize += config.rcParams.vbvBufferSize * live_vbv_increase / 100;
++    }
++
++    NV_ENC_RECONFIGURE_PARAMS params = {min_struct_version(NV_ENC_RECONFIGURE_PARAMS_VER)};
++    params.reInitEncodeParams = live_init_params;
++    params.reInitEncodeParams.encodeConfig = &config;
++    params.resetEncoder = 0;
++    params.forceIDR = 0;
++
++    if (nvenc_failed(nvenc->nvEncReconfigureEncoder(encoder, &params))) {
++      BOOST_LOG(warning) << "NvEnc: NvEncReconfigureEncoder() failed, restarting the encoder instead: " << last_nvenc_error_string;
++      live_ready = false;  // don't try again on this encoder
++      return false;
++    }
++
++    live_config = config;
++    return true;
++  }
++
+   bool nvenc_base::invalidate_ref_frames(uint64_t first_frame, uint64_t last_frame) {
+     if (!encoder || !encoder_params.rfi) {
+       return false;
+diff --git a/src/nvenc/nvenc_base.h b/src/nvenc/nvenc_base.h
+index a4615a84..109b3e6f 100644
+--- a/src/nvenc/nvenc_base.h
++++ b/src/nvenc/nvenc_base.h
+@@ -69,6 +69,12 @@ namespace nvenc {
+      */
+     bool invalidate_ref_frames(uint64_t first_frame, uint64_t last_frame);
+ 
++    /**
++     * @brief Moonshine: change the average bitrate of the running encoder, with no restart and no keyframe.
++     * @return `false` if the driver can't do it (the caller restarts the encoder instead).
++     */
++    bool set_bitrate(uint32_t kbps);
++
+   protected:
+     /**
+      * @brief Required. Used for loading NvEnc library and setting `nvenc` variable with `NvEncodeAPICreateInstance()`.
+@@ -141,6 +147,13 @@ namespace nvenc {
+                                          ///< Can be set in constructor or `init_library()`, must override `wait_for_async_event()`.
+ 
+   private:
++    // Moonshine: what the encoder was started with, so its bitrate can be changed while it runs
++    NV_ENC_INITIALIZE_PARAMS live_init_params {};
++    NV_ENC_CONFIG live_config {};
++    uint32_t live_framerate = 60;
++    uint32_t live_vbv_increase = 0;
++    bool live_ready = false;
++
+     NV_ENC_OUTPUT_PTR output_bitstream = nullptr;
+     uint32_t minimum_api_version = 0;
+ 
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index e6df1c0b..c2971136 100644
+index e6df1c0b..ae3b0eba 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -6,9 +6,19 @@
@@ -1083,15 +1362,16 @@ index e6df1c0b..c2971136 100644
  #include <string>
  
  // lib includes
-@@ -251,6 +261,7 @@ namespace nvhttp {
+@@ -251,6 +261,8 @@ namespace nvhttp {
          named_cert_node["enable_legacy_ordering"] = named_cert_p->enable_legacy_ordering;
          named_cert_node["allow_client_commands"] = named_cert_p->allow_client_commands;
          named_cert_node["always_use_virtual_display"] = named_cert_p->always_use_virtual_display;
 +        named_cert_node["require_approval"] = named_cert_p->require_approval;
++        named_cert_node["only_app"] = named_cert_p->only_app;
  
          // Add "do" commands if available.
          if (!named_cert_p->do_cmds.empty()) {
-@@ -330,6 +341,7 @@ namespace nvhttp {
+@@ -330,6 +342,7 @@ namespace nvhttp {
              named_cert_p->enable_legacy_ordering = true;
              named_cert_p->allow_client_commands = true;
              named_cert_p->always_use_virtual_display = false;
@@ -1099,15 +1379,26 @@ index e6df1c0b..c2971136 100644
              client.named_devices.emplace_back(named_cert_p);
            }
          }
-@@ -348,6 +360,7 @@ namespace nvhttp {
+@@ -348,6 +361,8 @@ namespace nvhttp {
          named_cert_p->enable_legacy_ordering = el.value("enable_legacy_ordering", true);
          named_cert_p->allow_client_commands = el.value("allow_client_commands", true);
          named_cert_p->always_use_virtual_display = el.value("always_use_virtual_display", false);
 +        named_cert_p->require_approval = el.value("require_approval", true);
++        named_cert_p->only_app = el.value("only_app", "");
          // Load command entries for "do" and "undo" keys.
          named_cert_p->do_cmds = extract_command_entries(el, "do");
          named_cert_p->undo_cmds = extract_command_entries(el, "undo");
-@@ -460,6 +473,7 @@ namespace nvhttp {
+@@ -388,7 +403,8 @@ namespace nvhttp {
+       auto rikey = util::from_hex_vec(get_arg(args, "rikey"), true);
+       std::copy(rikey.cbegin(), rikey.cend(), std::back_inserter(launch_session->gcm_key));
+ 
+-      launch_session->host_audio = host_audio;
++      // Moonshine: in a shared-window room the host keeps hearing their own PC, whatever the client asked for
++      launch_session->host_audio = host_audio || platf::window_share_get() != 0;
+ 
+       // Encrypted RTSP is enabled with client reported corever >= 1
+       auto corever = util::from_view(get_arg(args, "corever", "0"));
+@@ -460,6 +476,7 @@ namespace nvhttp {
      launch_session->enable_hdr = util::from_view(get_arg(args, "hdrMode", "0"));
      launch_session->virtual_display = util::from_view(get_arg(args, "virtualDisplay", "0")) || named_cert_p->always_use_virtual_display;
      launch_session->scale_factor = util::from_view(get_arg(args, "scaleFactor", "100"));
@@ -1115,7 +1406,7 @@ index e6df1c0b..c2971136 100644
  
      launch_session->client_do_cmds = named_cert_p->do_cmds;
      launch_session->client_undo_cmds = named_cert_p->undo_cmds;
-@@ -625,7 +639,12 @@ namespace nvhttp {
+@@ -625,7 +642,12 @@ namespace nvhttp {
        named_cert_p->cert = std::move(client.cert);
        named_cert_p->uuid = uuid_util::uuid_t::generate().string();
        // If the device is the first one paired with the server, assign full permission.
@@ -1129,7 +1420,7 @@ index e6df1c0b..c2971136 100644
          named_cert_p->perm = PERM::_all;
        } else {
          named_cert_p->perm = PERM::_default;
-@@ -634,6 +653,7 @@ namespace nvhttp {
+@@ -634,6 +656,7 @@ namespace nvhttp {
        named_cert_p->enable_legacy_ordering = true;
        named_cert_p->allow_client_commands = true;
        named_cert_p->always_use_virtual_display = false;
@@ -1137,7 +1428,7 @@ index e6df1c0b..c2971136 100644
  
        auto it = map_id_sess.find(client.uniqueID);
        map_id_sess.erase(it);
-@@ -746,9 +766,14 @@ namespace nvhttp {
+@@ -746,9 +769,14 @@ namespace nvhttp {
          sess.client.cert = util::from_hex_vec(get_arg(args, "clientcert"), true);
  
          BOOST_LOG(debug) << sess.client.cert;
@@ -1152,7 +1443,7 @@ index e6df1c0b..c2971136 100644
  
          auto it = args.find("otpauth");
          if (it != std::end(args)) {
-@@ -827,7 +852,7 @@ namespace nvhttp {
+@@ -827,7 +855,7 @@ namespace nvhttp {
      }
    }
  
@@ -1161,7 +1452,7 @@ index e6df1c0b..c2971136 100644
      pt::ptree tree;
      if (map_id_sess.empty()) {
        return false;
-@@ -852,7 +877,34 @@ namespace nvhttp {
+@@ -852,7 +880,34 @@ namespace nvhttp {
        return false;
      }
  
@@ -1197,15 +1488,16 @@ index e6df1c0b..c2971136 100644
      getservercert(sess, tree, pin);
  
      if (!name.empty()) {
-@@ -1025,6 +1077,7 @@ namespace nvhttp {
+@@ -1025,6 +1080,8 @@ namespace nvhttp {
        named_cert_node["enable_legacy_ordering"] = named_cert->enable_legacy_ordering;
        named_cert_node["allow_client_commands"] = named_cert->allow_client_commands;
        named_cert_node["always_use_virtual_display"] = named_cert->always_use_virtual_display;
 +      named_cert_node["require_approval"] = named_cert->require_approval;
++      named_cert_node["only_app"] = named_cert->only_app;
  
        // Add "do" commands if available
        if (!named_cert->do_cmds.empty()) {
-@@ -1065,6 +1118,29 @@ namespace nvhttp {
+@@ -1065,6 +1122,29 @@ namespace nvhttp {
      return named_cert_nodes;
    }
  
@@ -1235,7 +1527,17 @@ index e6df1c0b..c2971136 100644
    void applist(resp_https_t response, req_https_t request) {
      print_req<SunshineHTTPS>(request);
  
-@@ -1147,6 +1223,883 @@ namespace nvhttp {
+@@ -1098,6 +1178,9 @@ namespace nvhttp {
+       for (size_t i = 0; i < app_list.size(); i++) {
+         auto& app = app_list[i];
+         auto appid = util::from_view(app.id);
++        if (!named_cert_p->only_app.empty() && app.uuid != named_cert_p->only_app) {
++          continue;  // Moonshine: this device only sees its one app
++        }
+         if (should_hide_inactive_apps) {
+           if (
+             appid != current_appid
+@@ -1147,6 +1230,888 @@ namespace nvhttp {
  
    }
  
@@ -1503,9 +1805,14 @@ index e6df1c0b..c2971136 100644
 +  bool decide_file(const std::string &id, bool accept) {
 +    std::lock_guard lg {file_box::mtx};
 +    for (auto &f : file_box::files) {
-+      if (f.id == id && f.decision == 0) {
++      // A file that is still arriving can be cancelled by its receiver: the sender's next piece is refused
++      const bool cancel = !accept && f.decision == 1 && !f.done;
++      if (f.id == id && (f.decision == 0 || cancel)) {
 +        f.decision = accept ? 1 : -1;
 +        f.touched = std::chrono::steady_clock::now();
++        if (cancel) {
++          file_box::discard(f);
++        }
 +        if (accept) {
 +          std::error_code ec;
 +          std::filesystem::create_directories(file_box::dir(), ec);
@@ -2119,7 +2426,71 @@ index e6df1c0b..c2971136 100644
    void launch(bool &host_audio, resp_https_t response, req_https_t request) {
      print_req<SunshineHTTPS>(request);
  
-@@ -1380,13 +2333,13 @@ namespace nvhttp {
+@@ -1192,6 +2157,39 @@ namespace nvhttp {
+ 
+       return;
+     }
++
++    // Moonshine: while a window is shared the host is running a room: only devices limited to one app (the
++    // room's guests) may join, and everybody else is told where they are.
++    if (platf::window_share_get() && named_cert_p->only_app.empty() && named_cert_p->uuid != http::unique_id) {
++      tree.put("root.resume", 0);
++      tree.put("root.<xmlattr>.status_code", 403);
++      tree.put("root.<xmlattr>.status_message", "The host is hosting a room right now. Join the room in Moonshine's Arcade tab to play along.");
++
++      return;
++    }
++
++    // Moonshine: a device limited to one app can only start or join that app: not the desktop, input-only
++    // mode, the terminate entry or anything else, however the request names it.
++    if (!named_cert_p->only_app.empty()) {
++      std::string target_uuid = appuuid_str;
++      if (target_uuid.empty() && !is_input_only) {
++        for (const auto &app : proc::proc.get_apps()) {
++          if (app.id == appid_str) {
++            target_uuid = app.uuid;
++            break;
++          }
++        }
++      }
++      if (is_input_only || target_uuid != named_cert_p->only_app) {
++        BOOST_LOG(debug) << "Launch denied for [" << named_cert_p->name << "]: limited to one app";
++
++        tree.put("root.resume", 0);
++        tree.put("root.<xmlattr>.status_code", 403);
++        tree.put("root.<xmlattr>.status_message", "This device can only open one app");
++
++        return;
++      }
++    }
+     if (
+       args.find("rikey"s) == std::end(args) ||
+       args.find("rikeyid"s) == std::end(args) ||
+@@ -1368,6 +2366,23 @@ namespace nvhttp {
+       return;
+     }
+ 
++    if (platf::window_share_get() && named_cert_p->only_app.empty() && named_cert_p->uuid != http::unique_id) {
++      tree.put("root.resume", 0);
++      tree.put("root.<xmlattr>.status_code", 403);
++      tree.put("root.<xmlattr>.status_message", "The host is hosting a room right now. Join the room in Moonshine's Arcade tab to play along.");
++
++      return;
++    }
++
++    // Moonshine: a device limited to one app can only join that app, never whatever else is running.
++    if (!named_cert_p->only_app.empty() && proc::proc.get_running_app_uuid() != named_cert_p->only_app) {
++      tree.put("root.resume", 0);
++      tree.put("root.<xmlattr>.status_code", 403);
++      tree.put("root.<xmlattr>.status_message", "This device can only open one app");
++
++      return;
++    }
++
+     auto args = request->parse_query_string();
+     if (
+       args.find("rikey"s) == std::end(args) ||
+@@ -1380,13 +2395,13 @@ namespace nvhttp {
        return;
      }
  
@@ -2138,7 +2509,23 @@ index e6df1c0b..c2971136 100644
      auto launch_session = make_launch_session(host_audio, false, args, named_cert_p);
  
      if (!proc::proc.allow_client_commands || !named_cert_p->allow_client_commands) {
-@@ -1702,15 +2655,23 @@ namespace nvhttp {
+@@ -1462,6 +2477,15 @@ namespace nvhttp {
+       return;
+     }
+ 
++    // Moonshine: a device limited to one app can only quit that app.
++    if (!named_cert_p->only_app.empty() && proc::proc.running() > 0 && proc::proc.get_running_app_uuid() != named_cert_p->only_app) {
++      tree.put("root.cancel", 0);
++      tree.put("root.<xmlattr>.status_code", 403);
++      tree.put("root.<xmlattr>.status_message", "This device can only open one app");
++
++      return;
++    }
++
+     tree.put("root.cancel", 1);
+     tree.put("root.<xmlattr>.status_code", 200);
+ 
+@@ -1702,15 +2726,23 @@ namespace nvhttp {
      https_server.resource["^/pair$"]["GET"] = pair<SunshineHTTPS>;
      https_server.resource["^/applist$"]["GET"] = applist;
      https_server.resource["^/appasset$"]["GET"] = appasset;
@@ -2166,7 +2553,7 @@ index e6df1c0b..c2971136 100644
  
      https_server.config.reuse_address = true;
      https_server.config.address = net::af_to_any_address_string(address_family);
-@@ -1719,6 +2680,12 @@ namespace nvhttp {
+@@ -1719,6 +2751,12 @@ namespace nvhttp {
      http_server.default_resource["GET"] = not_found<SimpleWeb::HTTP>;
      http_server.resource["^/serverinfo$"]["GET"] = serverinfo<SimpleWeb::HTTP>;
      http_server.resource["^/pair$"]["GET"] = pair<SimpleWeb::HTTP>;
@@ -2179,29 +2566,41 @@ index e6df1c0b..c2971136 100644
  
      http_server.config.reuse_address = true;
      http_server.config.address = net::af_to_any_address_string(address_family);
-@@ -1814,7 +2781,8 @@ namespace nvhttp {
+@@ -1814,7 +2852,9 @@ namespace nvhttp {
      const crypto::PERM newPerm,
      const bool enable_legacy_ordering,
      const bool allow_client_commands,
 -    const bool always_use_virtual_display
 +    const bool always_use_virtual_display,
-+    const bool require_approval
++    const bool require_approval,
++    const std::optional<std::string> &only_app
    ) {
      find_and_udpate_session_info(uuid, name, newPerm);
  
-@@ -1831,6 +2799,7 @@ namespace nvhttp {
+@@ -1831,6 +2871,10 @@ namespace nvhttp {
          named_cert_p->enable_legacy_ordering = enable_legacy_ordering;
          named_cert_p->allow_client_commands = allow_client_commands;
          named_cert_p->always_use_virtual_display = always_use_virtual_display;
 +        named_cert_p->require_approval = require_approval;
++        if (only_app) {
++          named_cert_p->only_app = *only_app;
++        }
          save_state();
          return true;
        }
 diff --git a/src/nvhttp.h b/src/nvhttp.h
-index 6d2c6e06..1cfcfcb6 100644
+index 6d2c6e06..81c48f5f 100644
 --- a/src/nvhttp.h
 +++ b/src/nvhttp.h
-@@ -121,6 +121,10 @@ namespace nvhttp {
+@@ -9,6 +9,7 @@
+ #include <string>
+ #include <chrono>
+ #include <list>
++#include <optional>
+ 
+ // lib includes
+ #include <boost/property_tree/ptree.hpp>
+@@ -121,6 +122,10 @@ namespace nvhttp {
        std::string salt = {};
      } async_insert_pin;
  
@@ -2212,7 +2611,7 @@ index 6d2c6e06..1cfcfcb6 100644
      /**
       * @brief used as a security measure to prevent out of order calls
       */
-@@ -188,12 +192,16 @@ namespace nvhttp {
+@@ -188,12 +193,16 @@ namespace nvhttp {
     * @brief Compare the user supplied pin to the Moonlight pin.
     * @param pin The user supplied pin.
     * @param name The user supplied name.
@@ -2231,13 +2630,14 @@ index 6d2c6e06..1cfcfcb6 100644
  
    std::string request_otp(const std::string& passphrase, const std::string& deviceName);
  
-@@ -280,6 +288,67 @@ namespace nvhttp {
+@@ -280,6 +289,68 @@ namespace nvhttp {
      const crypto::PERM newPerm,
      const bool enable_legacy_ordering,
      const bool allow_client_commands,
 -    const bool always_use_virtual_display
 +    const bool always_use_virtual_display,
-+    const bool require_approval
++    const bool require_approval,
++    const std::optional<std::string> &only_app = std::nullopt  ///< Moonshine: limit to this app uuid ("" = any); nullopt keeps the current value
    );
 +
 +  /**
@@ -2300,8 +2700,68 @@ index 6d2c6e06..1cfcfcb6 100644
 +  /** Moonshine: what is being shared and how far each has been fetched: [{id, state, sent, size}]. */
 +  nlohmann::json shared_files();
  }  // namespace nvhttp
+diff --git a/src/platform/common.h b/src/platform/common.h
+index 2073d593..0ec2f09d 100644
+--- a/src/platform/common.h
++++ b/src/platform/common.h
+@@ -6,6 +6,8 @@
+ 
+ // standard includes
+ #include <bitset>
++#include <atomic>
++#include <chrono>
+ #include <filesystem>
+ #include <functional>
+ #include <mutex>
+@@ -755,6 +757,46 @@ namespace platf {
+    * @examples_end
+    */
+   util::point_t get_mouse_loc(input_t &input);
++#ifdef _WIN32
++  /**
++   * @brief Moonshine: when the person at this PC last used their own mouse (a held button counts as using it).
++   * Mouse input injected by this host does not count. Epoch (never) until it has happened.
++   */
++  std::chrono::steady_clock::time_point physical_mouse_time();
++#endif
++
++  /**
++   * @brief Moonshine: share one window instead of the whole screen (Arcade parties and invites).
++   * 0 = the whole screen. While a window is shared, only that window is captured (letterboxed on black, never
++   * the rest of the screen), guests get controller input only, the host's own sound keeps playing, and only
++   * devices limited to one app may start or join a session. Changing it makes a running capture start over.
++   */
++  inline std::atomic<std::uint64_t> &window_share_target() {
++    static std::atomic<std::uint64_t> target {0};
++    return target;
++  }
++  inline std::atomic<int> &window_share_generation() {
++    static std::atomic<int> generation {0};
++    return generation;
++  }
++  inline std::uint64_t window_share_get() {
++    return window_share_target().load();
++  }
++  inline void window_share_set(std::uint64_t hwnd) {
++    window_share_target() = hwnd;
++    window_share_generation()++;
++  }
++
++  /// A window that can be shared.
++  struct shareable_window_t {
++    std::uint64_t hwnd;
++    std::string title;
++    std::string process;
++  };
++
++  /// The windows a person could share: visible, titled, top-level, not hidden or minimised away.
++  std::vector<shareable_window_t> list_shareable_windows();
++
+   void move_mouse(input_t &input, int deltaX, int deltaY);
+   void abs_mouse(input_t &input, const touch_port_t &touch_port, float x, float y);
+   void button_mouse(input_t &input, int button, bool release);
 diff --git a/src/platform/windows/audio.cpp b/src/platform/windows/audio.cpp
-index b6853e4a..db2e52c8 100644
+index b6853e4a..9cc7444f 100644
 --- a/src/platform/windows/audio.cpp
 +++ b/src/platform/windows/audio.cpp
 @@ -6,11 +6,17 @@
@@ -2479,7 +2939,7 @@ index b6853e4a..db2e52c8 100644
    device_t default_device(device_enum_t &device_enum) {
      device_t device;
      HRESULT status;
-@@ -351,6 +507,203 @@ namespace platf::audio {
+@@ -351,6 +507,211 @@ namespace platf::audio {
      return device;
    }
  
@@ -2608,6 +3068,14 @@ index b6853e4a..db2e52c8 100644
 +
 +    plan_t current() {
 +      plan_t plan;
++      // Moonshine: while one window is shared the guests hear only that window's app (and what it started),
++      // never the rest of the PC. If its app can't be found they hear nothing rather than everything.
++      if (const auto shared = platf::window_share_get()) {
++        DWORD owner = 0;
++        GetWindowThreadProcessId(reinterpret_cast<HWND>(static_cast<std::uintptr_t>(shared)), &owner);
++        plan.pids = {owner ? owner : GetCurrentProcessId()};
++        return plan;
++      }
 +      if (config::audio.capture_mode == "system") {
 +        return plan;
 +      }
@@ -2683,7 +3151,7 @@ index b6853e4a..db2e52c8 100644
    class audio_notification_t: public ::IMMNotificationClient {
    public:
      audio_notification_t() {
-@@ -481,6 +834,12 @@ namespace platf::audio {
+@@ -481,6 +842,12 @@ namespace platf::audio {
          return -1;
        }
  
@@ -2696,13 +3164,18 @@ index b6853e4a..db2e52c8 100644
        for (const auto &format : formats) {
          if (format.channel_count != channels_out) {
            BOOST_LOG(debug) << "Skipping audio format ["sv << format.name << "] with channel count ["sv
-@@ -489,9 +848,19 @@ namespace platf::audio {
+@@ -489,9 +856,24 @@ namespace platf::audio {
          }
  
          BOOST_LOG(debug) << "Trying audio format ["sv << format.name << ']';
 -        audio_client = make_audio_client(device, format);
 +        for (primary = 0; primary < plan.pids.size() && !audio_client; ++primary) {
 +          audio_client = process_loopback::make_audio_client(plan.pids[primary], plan.include, format);
++        }
++        if (!plan.pids.empty() && !audio_client && platf::window_share_get()) {
++          // Moonshine: a shared window must never leak the rest of the PC's sound
++          BOOST_LOG(error) << "Couldn't capture the shared window's audio; the stream will have no sound"sv;
++          return -1;
 +        }
 +        if (!plan.pids.empty() && !audio_client) {
 +          BOOST_LOG(warning) << "Process loopback failed, capturing all system audio"sv;
@@ -2717,7 +3190,7 @@ index b6853e4a..db2e52c8 100644
            BOOST_LOG(debug) << "Found audio format ["sv << format.name << ']';
            channels = channels_out;
            break;
-@@ -503,7 +872,8 @@ namespace platf::audio {
+@@ -503,7 +885,8 @@ namespace platf::audio {
          return -1;
        }
  
@@ -2727,7 +3200,7 @@ index b6853e4a..db2e52c8 100644
        audio_client->GetDevicePeriod(&default_latency, nullptr);
        default_latency_ms = default_latency / 1000;
  
-@@ -548,6 +918,21 @@ namespace platf::audio {
+@@ -548,6 +931,21 @@ namespace platf::audio {
          return -1;
        }
  
@@ -2749,7 +3222,7 @@ index b6853e4a..db2e52c8 100644
        return 0;
      }
  
-@@ -556,6 +941,10 @@ namespace platf::audio {
+@@ -556,6 +954,10 @@ namespace platf::audio {
          device_enum->UnregisterEndpointNotificationCallback(&endpt_notification);
        }
  
@@ -2760,12 +3233,12 @@ index b6853e4a..db2e52c8 100644
        if (audio_client) {
          audio_client->Stop();
        }
-@@ -591,6 +980,22 @@ namespace platf::audio {
+@@ -591,6 +993,22 @@ namespace platf::audio {
          return capture_e::reinit;
        }
  
 +      // Reinitialize if an app to include or exclude started or exited, or another app started playing
-+      if (config::audio.capture_mode != "system") {
++      if (config::audio.capture_mode != "system" || platf::window_share_get() || !plan.pids.empty()) {
 +        auto now = std::chrono::steady_clock::now();
 +        if (now - last_target_check > 2s) {
 +          last_target_check = now;
@@ -2783,7 +3256,7 @@ index b6853e4a..db2e52c8 100644
        status = WaitForSingleObjectEx(audio_event.get(), default_latency_ms, FALSE);
        switch (status) {
          case WAIT_OBJECT_0:
-@@ -673,6 +1078,110 @@ namespace platf::audio {
+@@ -673,6 +1091,110 @@ namespace platf::audio {
  
      REFERENCE_TIME default_latency_ms;
  
@@ -2894,11 +3367,274 @@ index b6853e4a..db2e52c8 100644
      util::buffer_t<float> sample_buf;
      float *sample_buf_pos;
      int channels;
+diff --git a/src/platform/windows/display.h b/src/platform/windows/display.h
+index 74c4be7c..7652e78f 100644
+--- a/src/platform/windows/display.h
++++ b/src/platform/windows/display.h
+@@ -349,6 +349,21 @@ namespace platf::dxgi {
+     SRWLOCK frame_lock = SRWLOCK_INIT;
+     CONDITION_VARIABLE frame_present_cv;
+ 
++    // Moonshine: sharing one window. Its frames are copied onto a black canvas the size of the display, so the
++    // encoder (set up for the display's size) never needs to change and nothing else on the screen is captured.
++    std::uint64_t window = 0;  ///< the shared window (0: capturing the whole display)
++    int share_generation = 0;
++    ID3D11DeviceContext *window_ctx = nullptr;
++    ID3D11Texture2D *canvas = nullptr;
++    ID3D11RenderTargetView *canvas_view = nullptr;
++    UINT canvas_width = 0, canvas_height = 0;
++    int pool_width = 0, pool_height = 0;
++    DXGI_FORMAT pool_format = DXGI_FORMAT_UNKNOWN;
++    winrt::event_token closed_token {};
++    std::atomic<bool> window_closed {false};
++    bool blanked = false;
++    void clear_canvas();
++
+     void on_frame_arrived(winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool const &sender, winrt::Windows::Foundation::IInspectable const &);
+ 
+   public:
+diff --git a/src/platform/windows/display_wgc.cpp b/src/platform/windows/display_wgc.cpp
+index 490f10bf..ca6fbc74 100644
+--- a/src/platform/windows/display_wgc.cpp
++++ b/src/platform/windows/display_wgc.cpp
+@@ -2,6 +2,8 @@
+  * @file src/platform/windows/display_wgc.cpp
+  * @brief Definitions for WinRT Windows.Graphics.Capture API
+  */
++// standard includes
++#include <algorithm>
+ // platform includes
+ #include <dxgi1_2.h>
+ 
+@@ -11,6 +13,7 @@
+ #include <windows.graphics.capture.interop.h>
+ #include <winrt/windows.foundation.h>
+ #include <winrt/windows.foundation.metadata.h>
++#include <dwmapi.h>
+ #include <winrt/windows.graphics.directx.direct3d11.h>
+ 
+ // local includes
+@@ -72,9 +75,26 @@ namespace platf::dxgi {
+     if (frame_pool) {
+       frame_pool.Close();
+     }
++    if (item && closed_token.value) {
++      try {
++        item.Closed(closed_token);
++      } catch (...) {
++      }
++    }
+     item = nullptr;
+     capture_session = nullptr;
+     frame_pool = nullptr;
++    if (canvas_view) canvas_view->Release();
++    if (canvas) canvas->Release();
++    canvas_view = nullptr;
++    canvas = nullptr;
++  }
++
++  void wgc_capture_t::clear_canvas() {
++    if (window_ctx && canvas_view) {
++      const float black[4] = {0.f, 0.f, 0.f, 1.f};
++      window_ctx->ClearRenderTargetView(canvas_view, black);
++    }
+   }
+ 
+   /**
+@@ -108,7 +128,22 @@ namespace platf::dxgi {
+     display->output->GetDesc(&output_desc);
+ 
+     auto monitor_factory = winrt::get_activation_factory<winrt::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
+-    if (monitor_factory == nullptr ||
++    window = ::platf::window_share_get();
++    share_generation = ::platf::window_share_generation().load();
++    if (window) {
++      // Only that window. If it can't be captured the capture fails: it never falls back to the whole screen.
++      HWND hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(window));
++      if (!IsWindow(hwnd) || monitor_factory == nullptr ||
++          FAILED(status = monitor_factory->CreateForWindow(hwnd, winrt::guid_of<winrt::IGraphicsCaptureItem>(), winrt::put_abi(item)))) {
++        BOOST_LOG(error) << "Can't capture the shared window, so nothing is streamed (never the whole screen)"sv;
++        return -1;
++      }
++      window_closed = false;
++      blanked = false;
++      closed_token = item.Closed([this](auto &&, auto &&) {
++        window_closed = true;
++      });
++    } else if (monitor_factory == nullptr ||
+         FAILED(status = monitor_factory->CreateForMonitor(output_desc.Monitor, winrt::guid_of<winrt::IGraphicsCaptureItem>(), winrt::put_abi(item)))) {
+       BOOST_LOG(error) << "Screen capture is not supported on this device for this release of Windows: failed to acquire display: [0x"sv << util::hex(status).to_string_view() << ']';
+       return -1;
+@@ -120,6 +155,30 @@ namespace platf::dxgi {
+       display->capture_format = DXGI_FORMAT_B8G8R8A8_UNORM;
+     }
+ 
++    if (window) {
++      window_ctx = display->device_ctx.get();
++      canvas_width = display->width_before_rotation;
++      canvas_height = display->height_before_rotation;
++      pool_format = display->capture_format;
++      D3D11_TEXTURE2D_DESC t {};
++      t.Width = canvas_width;
++      t.Height = canvas_height;
++      t.MipLevels = 1;
++      t.ArraySize = 1;
++      t.SampleDesc.Count = 1;
++      t.Usage = D3D11_USAGE_DEFAULT;
++      t.Format = display->capture_format;
++      t.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
++      if (FAILED(status = display->device->CreateTexture2D(&t, nullptr, &canvas)) ||
++          FAILED(status = display->device->CreateRenderTargetView(canvas, nullptr, &canvas_view))) {
++        BOOST_LOG(error) << "Failed to create the window share canvas [0x"sv << util::hex(status).to_string_view() << ']';
++        return -1;
++      }
++      clear_canvas();
++      pool_width = item.Size().Width;
++      pool_height = item.Size().Height;
++    }
++
+     try {
+       frame_pool = winrt::Direct3D11CaptureFramePool::CreateFreeThreaded(uwp_device, static_cast<winrt::Windows::Graphics::DirectX::DirectXPixelFormat>(display->capture_format), 2, item.Size());
+       capture_session = frame_pool.CreateCaptureSession(item);
+@@ -193,6 +252,24 @@ namespace platf::dxgi {
+     // this CONSUMER runs in the capture thread
+     release_frame();
+ 
++    // The shared window was changed (or cleared): start over so the new target is captured
++    if (share_generation != ::platf::window_share_generation().load()) {
++      return capture_e::reinit;
++    }
++    if (window && window_closed && !blanked) {
++      // The window was closed: show black from now on (not the screen behind it)
++      clear_canvas();
++      blanked = true;
++      canvas->AddRef();
++      *out = canvas;
++      out_time = qpc_counter();
++      return capture_e::ok;
++    }
++    if (window && window_closed) {
++      Sleep(static_cast<DWORD>(timeout.count()));
++      return capture_e::timeout;
++    }
++
+     AcquireSRWLockExclusive(&frame_lock);
+     if (produced_frame == nullptr && SleepConditionVariableSRW(&frame_present_cv, &frame_lock, timeout.count(), 0) == 0) {
+       ReleaseSRWLockExclusive(&frame_lock);
+@@ -215,6 +292,37 @@ namespace platf::dxgi {
+     if (capture_access == nullptr) {
+       return capture_e::error;
+     }
++    if (window) {
++      // Copy the window's frame to the middle of the black canvas and hand that on
++      ID3D11Texture2D *frame_tex = nullptr;
++      capture_access->GetInterface(IID_ID3D11Texture2D, (void **) &frame_tex);
++      if (!frame_tex) {
++        return capture_e::error;
++      }
++      D3D11_TEXTURE2D_DESC fd;
++      frame_tex->GetDesc(&fd);
++      auto content = consumed_frame.ContentSize();
++      UINT cw = std::min<UINT>(std::min<UINT>(content.Width > 0 ? content.Width : fd.Width, fd.Width), canvas_width);
++      UINT ch = std::min<UINT>(std::min<UINT>(content.Height > 0 ? content.Height : fd.Height, fd.Height), canvas_height);
++      clear_canvas();
++      D3D11_BOX box {0, 0, 0, cw, ch, 1};
++      window_ctx->CopySubresourceRegion(canvas, 0, (canvas_width - cw) / 2, (canvas_height - ch) / 2, 0, frame_tex, 0, &box);
++      frame_tex->Release();
++      // The window was resized: later frames come at its new size
++      if (content.Width > 0 && content.Height > 0 && (content.Width != pool_width || content.Height != pool_height)) {
++        try {
++          frame_pool.Recreate(uwp_device, static_cast<winrt::Windows::Graphics::DirectX::DirectXPixelFormat>(pool_format), 2, content);
++          pool_width = content.Width;
++          pool_height = content.Height;
++        } catch (winrt::hresult_error &) {
++          // keep the old size; the next frame tries again
++        }
++      }
++      canvas->AddRef();
++      *out = canvas;
++      out_time = consumed_frame.SystemRelativeTime().count();
++      return capture_e::ok;
++    }
+     capture_access->GetInterface(IID_ID3D11Texture2D, (void **) out);
+     out_time = consumed_frame.SystemRelativeTime().count();  // raw ticks from query performance counter
+     return capture_e::ok;
+@@ -344,3 +452,59 @@ namespace platf::dxgi {
+     return dup.release_frame();
+   }
+ }  // namespace platf::dxgi
++
++namespace platf {
++  namespace {
++    std::string process_name(HWND hwnd) {
++      DWORD pid = 0;
++      GetWindowThreadProcessId(hwnd, &pid);
++      std::string name;
++      if (HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
++        wchar_t path[MAX_PATH] = {};
++        DWORD n = MAX_PATH;
++        if (QueryFullProcessImageNameW(h, 0, path, &n)) {
++          std::wstring w(path, n);
++          auto slash = w.find_last_of(L"\\/");
++          name = to_utf8(slash == std::wstring::npos ? w : w.substr(slash + 1));
++        }
++        CloseHandle(h);
++      }
++      return name;
++    }
++
++    BOOL CALLBACK collect_window(HWND hwnd, LPARAM lparam) {
++      auto *out = reinterpret_cast<std::vector<shareable_window_t> *>(lparam);
++      if (!IsWindowVisible(hwnd) || IsIconic(hwnd) || GetWindow(hwnd, GW_OWNER) != nullptr) {
++        return TRUE;
++      }
++      if (GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) {
++        return TRUE;
++      }
++      BOOL cloaked = FALSE;
++      if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) {
++        return TRUE;
++      }
++      RECT r;
++      if (!GetWindowRect(hwnd, &r) || r.right - r.left < 50 || r.bottom - r.top < 50) {
++        return TRUE;
++      }
++      int len = GetWindowTextLengthW(hwnd);
++      if (len <= 0) {
++        return TRUE;
++      }
++      std::wstring title(len + 1, L'\0');
++      title.resize(GetWindowTextW(hwnd, title.data(), len + 1));
++      if (title.empty() || title == L"Program Manager") {
++        return TRUE;
++      }
++      out->push_back({static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(hwnd)), to_utf8(title), process_name(hwnd)});
++      return TRUE;
++    }
++  }  // namespace
++
++  std::vector<shareable_window_t> list_shareable_windows() {
++    std::vector<shareable_window_t> out;
++    EnumWindows(collect_window, reinterpret_cast<LPARAM>(&out));
++    return out;
++  }
++}  // namespace platf
 diff --git a/src/platform/windows/input.cpp b/src/platform/windows/input.cpp
-index 9d182c7f..6694cd4d 100644
+index 9d182c7f..d6f088d5 100644
 --- a/src/platform/windows/input.cpp
 +++ b/src/platform/windows/input.cpp
-@@ -22,7 +22,8 @@
+@@ -8,7 +8,10 @@
+ #include <windows.h>
+ 
+ // standard includes
++#include <atomic>
++#include <chrono>
+ #include <cmath>
++#include <mutex>
+ #include <thread>
+ 
+ // lib includes
+@@ -22,7 +25,8 @@
  #include "src/logging.h"
  #include "src/platform/common.h"
  
@@ -2908,6 +3644,75 @@ index 9d182c7f..6694cd4d 100644
  DECLARE_HANDLE(HSYNTHETICPOINTERDEVICE);
  WINUSERAPI HSYNTHETICPOINTERDEVICE WINAPI CreateSyntheticPointerDevice(POINTER_INPUT_TYPE pointerType, ULONG maxCount, POINTER_FEEDBACK_MODE mode);
  WINUSERAPI BOOL WINAPI InjectSyntheticPointerInput(HSYNTHETICPOINTERDEVICE device, CONST POINTER_TYPE_INFO *pointerInfo, UINT32 count);
+@@ -470,6 +474,68 @@ namespace platf {
+     return result;
+   }
+ 
++  // ---- Moonshine: is the person at this PC using their own mouse? ---------------------------------
++  // A low-level mouse hook on a thread of its own sees every mouse event. Ones this host injects (SendInput)
++  // carry the "injected" flag and are ignored, so only the real mouse counts. The hook only stamps a time:
++  // it has to return at once or Windows drops it.
++  namespace {
++    std::atomic<std::int64_t> physical_mouse_last {0};  ///< steady_clock ticks of the last real mouse event
++    std::atomic<int> physical_buttons_down {0};
++
++    std::int64_t steady_ticks() {
++      return std::chrono::steady_clock::now().time_since_epoch().count();
++    }
++
++    LRESULT CALLBACK physical_mouse_hook(int code, WPARAM wParam, LPARAM lParam) {
++      if (code == HC_ACTION) {
++        auto *event = reinterpret_cast<MSLLHOOKSTRUCT *>(lParam);
++        if (!(event->flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED))) {
++          switch (wParam) {
++            case WM_LBUTTONDOWN:
++            case WM_RBUTTONDOWN:
++            case WM_MBUTTONDOWN:
++            case WM_XBUTTONDOWN:
++              physical_buttons_down++;
++              break;
++            case WM_LBUTTONUP:
++            case WM_RBUTTONUP:
++            case WM_MBUTTONUP:
++            case WM_XBUTTONUP:
++              if (physical_buttons_down > 0) {
++                physical_buttons_down--;
++              }
++              break;
++            default:
++              break;
++          }
++          physical_mouse_last = steady_ticks();
++        }
++      }
++      return CallNextHookEx(nullptr, code, wParam, lParam);
++    }
++  }  // namespace
++
++  std::chrono::steady_clock::time_point physical_mouse_time() {
++    static std::once_flag started;
++    std::call_once(started, []() {
++      std::thread([]() {
++        if (!SetWindowsHookExW(WH_MOUSE_LL, physical_mouse_hook, GetModuleHandleW(nullptr), 0)) {
++          BOOST_LOG(warning) << "Couldn't watch the local mouse, so the host can't take it back from guests: "sv << GetLastError();
++          return;
++        }
++        MSG msg;
++        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
++          TranslateMessage(&msg);
++          DispatchMessageW(&msg);
++        }
++      }).detach();
++    });
++    if (physical_buttons_down > 0) {
++      return std::chrono::steady_clock::now();  // a held button is use
++    }
++    return std::chrono::steady_clock::time_point {std::chrono::steady_clock::duration {physical_mouse_last.load()}};
++  }
++
+   /**
+    * @brief Calls SendInput() and switches input desktops if required.
+    * @param i The `INPUT` struct to send.
 diff --git a/src/rtsp.cpp b/src/rtsp.cpp
 index c81687de..2a970aa0 100644
 --- a/src/rtsp.cpp
@@ -3468,10 +4273,21 @@ index 1aa08f42..8c423cdc 100644
    }  // namespace session
  }  // namespace stream
 diff --git a/src/video.cpp b/src/video.cpp
-index 6893137c..48d7e379 100644
+index 6893137c..bb093cf7 100644
 --- a/src/video.cpp
 +++ b/src/video.cpp
-@@ -1935,6 +1935,7 @@ namespace video {
+@@ -414,6 +414,10 @@ namespace video {
+       }
+     }
+ 
++    bool set_bitrate(int kbps) override {
++      return device && device->nvenc && device->nvenc->set_bitrate((uint32_t) kbps);
++    }
++
+     nvenc::nvenc_encoded_frame encode_frame(uint64_t frame_index) {
+       if (!device || !device->nvenc) {
+         return {};
+@@ -1935,6 +1939,7 @@ namespace video {
      auto packets = mail::man->queue<packet_t>(mail::video_packets);
      auto idr_events = mail->event<bool>(mail::idr);
      auto invalidate_ref_frames_events = mail->event<std::pair<int64_t, int64_t>>(mail::invalidate_ref_frames);
@@ -3479,20 +4295,29 @@ index 6893137c..48d7e379 100644
  
      {
        // Load a dummy image into the AVFrame to ensure we have something to encode
-@@ -1979,6 +1980,12 @@ namespace video {
+@@ -1979,6 +1984,21 @@ namespace video {
          break;
        }
  
 +      // Moonshine: the host's upload limit gave this stream a new bitrate
 +      if (bitrate_events->peek()) {
-+        BOOST_LOG(info) << "Restarting the encoder for a new bitrate"sv;
-+        break;
++        const auto kbps = bitrate_events->pop();
++        if (kbps && session->set_bitrate(*kbps)) {
++          // Changed on the running encoder: no restart, no keyframe, no hiccup
++          BOOST_LOG(info) << "Encoding at "sv << *kbps << " kbps (changed live)"sv;
++        } else {
++          if (kbps) {
++            bitrate_events->raise(*kbps);  // the stream setup below picks it up
++          }
++          BOOST_LOG(info) << "Restarting the encoder for a new bitrate"sv;
++          break;
++        }
 +      }
 +
        bool requested_idr_frame = false;
  
        while (invalidate_ref_frames_events->peek()) {
-@@ -2363,6 +2370,7 @@ namespace video {
+@@ -2363,6 +2383,7 @@ namespace video {
  
      auto touch_port_event = mail->event<input::touch_port_t>(mail::touch_port);
      auto hdr_event = mail->event<hdr_info_t>(mail::hdr);
@@ -3500,7 +4325,7 @@ index 6893137c..48d7e379 100644
  
      // Encoding takes place on this thread
      platf::adjust_thread_priority(platf::thread_priority_e::high);
-@@ -2386,6 +2394,14 @@ namespace video {
+@@ -2386,6 +2407,14 @@ namespace video {
  
        auto &encoder = *chosen_encoder;
  
@@ -3515,6 +4340,22 @@ index 6893137c..48d7e379 100644
        auto encode_device = make_encode_device(*display, encoder, config);
        if (!encode_device) {
          return;
+diff --git a/src/video.h b/src/video.h
+index ced37114..1f2e7d2d 100644
+--- a/src/video.h
++++ b/src/video.h
+@@ -213,6 +213,11 @@ namespace video {
+     virtual void request_normal_frame() = 0;
+ 
+     virtual void invalidate_ref_frames(int64_t first_frame, int64_t last_frame) = 0;
++
++    /** Moonshine: change the bitrate of the running encoder if it can be done live (false: restart it). */
++    virtual bool set_bitrate(int kbps) {
++      return false;
++    }
+   };
+ 
+   // encoders
 diff --git a/src_assets/windows/misc/autostart/autostart-service.bat b/src_assets/windows/misc/autostart/autostart-service.bat
 index 0f40c9db..970f89e4 100644
 --- a/src_assets/windows/misc/autostart/autostart-service.bat

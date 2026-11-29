@@ -54,10 +54,11 @@ async function signIn() {
   const attempt = { session: crypto.randomBytes(24).toString('base64url'), cancelled: false };
   loginAttempt = attempt;
   await shell.openExternal(`${SERVICE_URL}/auth/discord/start?session=${attempt.session}`);
-  const deadline = Date.now() + LOGIN_WAIT_MS;
+  const started = Date.now();
+  const deadline = started + LOGIN_WAIT_MS;
   try {
     while (Date.now() < deadline && !attempt.cancelled) {
-      await new Promise((r) => setTimeout(r, 1500));
+      await new Promise((r) => setTimeout(r, Date.now() - started < 20000 ? 1500 : 5000));
       let res;
       try {
         res = await call('GET', `/auth/poll?session=${attempt.session}`);
@@ -146,6 +147,19 @@ const endInvite = (id, asToken) => call('POST', '/invites/end', { id }, asToken)
 /** A guest opens a link: no login needed. Resolves { token, invite, host: { device, uuid, port, name, user } }. */
 const redeemInvite = (token, name) => call('POST', '/invites/redeem', { token, name });
 
+// Arcade parties (see arcade.js)
+const openParty = (p) => call('POST', '/party', p);
+const beatParty = () => call('POST', '/party/beat', {});
+const closeParty = () => call('POST', '/party/close', {});
+const parties = () => call('GET', '/parties');
+const myParty = () => call('GET', '/party');
+const joinParty = (sel) => call('POST', '/party/join', sel);
+const leaveParty = () => call('POST', '/party/leave', {});
+const answerParty = (p) => call('POST', '/party/answer', p);
+const kickParty = (p) => call('POST', '/party/kick', p);
+const muteParty = (p) => call('POST', '/party/mute', p);
+const reportParty = (p) => call('POST', '/party/report', p);
+
 /** A profile picture (this account's or an accepted friend's) as { type, buf }, or null if there isn't one. */
 async function avatar(username) {
   const res = await fetch(`${SERVICE_URL}/friends/avatar?username=${encodeURIComponent(username)}`, {
@@ -163,5 +177,6 @@ module.exports = {
   setNickname, sendMessage, sendPlayInvite, answerPlayInvite, sendFileOffer, avatar,
   hubTicket, tunnelOffer, tunnelAnswer, tunnelRelay, turnCredentials, SERVICE_URL,
   createInvite, listInvites, revokeInvite, endInvite, redeemInvite,
+  openParty, beatParty, closeParty, parties, myParty, joinParty, leaveParty, answerParty, kickParty, muteParty, reportParty,
   username: () => store.get('serviceUsername') || '',
 };

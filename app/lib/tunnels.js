@@ -29,6 +29,7 @@ let hooks = {
   inUse: () => false, // is the player using this address right now?
   friendPc: () => null, // host uuid -> { device, port, name, username, guest? } from the friends list (guest: { token, link } for an invite)
   inviteOk: async () => false, // may a guest of this invite connect? (this PC made the link and it is still open)
+  partyOk: async () => false, // is this user an approved member of the party this PC hosts?
   log: () => {},
 };
 
@@ -58,6 +59,7 @@ function remember(hostUuid, rec) {
 function friendlyError(code, name) {
   switch (code) {
     case 'not-hosting': return `${name} isn’t hosting right now.`;
+    case 'not-in-party': return `${name} hasn’t let you into the party (any more).`;
     case 'not-invited': return `${name} didn’t accept the invite. Ask for a new link.`;
     case 'busy': return `${name} has too many connections open. Try again in a minute.`;
     case 'offline': return `Moonshine on ${name} isn’t connected right now. Ask your friend to open Moonshine.`;
@@ -257,11 +259,17 @@ async function onOffer(msg) {
     await answer({ error: 'not-invited' });
     return;
   }
+  // A party member (a stranger the service vouches for) gets in only if this PC's own party says so too
+  const party = Number(msg.from.party) || 0;
+  if (party && !(await hooks.partyOk(party, Number(msg.from.user)).catch(() => false))) {
+    await answer({ error: 'not-in-party' });
+    return;
+  }
   const id = newId();
   const srcIp = newSourceIp();
-  const who = { srcIp, username: msg.from.username || '', name: msg.from.name || '', session: msg.session, device: msg.from.device, invite: msg.from.guest ? Number(msg.from.invite) || 0 : 0 };
+  const who = { srcIp, username: msg.from.username || '', name: msg.from.name || '', session: msg.session, device: msg.from.device, invite: msg.from.guest ? Number(msg.from.invite) || 0 : 0, party, partyUser: party ? Number(msg.from.user) : 0 };
   hosts.set(id, who);
-  sources.set(srcIp, { username: who.username, name: who.name, invite: who.invite, until: Infinity });
+  sources.set(srcIp, { username: who.username, name: who.name, invite: who.invite, party, partyUser: who.partyUser, until: Infinity });
   try {
     const prep = await tunnel.call('prepare', { id, role: 'host', options: { hostBase: host.port, srcIp } });
     // Start punching before answering, so this side is already sending when the other side starts
@@ -305,7 +313,7 @@ function friendForSource(address) {
     sources.delete(address);
     return null;
   }
-  return { username: s.username, name: s.name, invite: s.invite || 0 };
+  return { username: s.username, name: s.name, invite: s.invite || 0, party: s.party || 0, partyUser: s.partyUser || 0 };
 }
 
 const isTunnelSource = (address) => typeof address === 'string' && address.startsWith(SOURCE_PREFIX);

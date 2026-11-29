@@ -128,7 +128,17 @@ async function send(pc, file, onUpdate, signal = {}) {
         if (signal.cancelled) { await cancel(); throw new SendError('Cancelled.'); }
         const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, size - sent), sent);
         if (!bytesRead) throw new SendError('The file changed while it was being sent.');
-        const r = await conn.call('POST', `/moonshine/file/chunk?id=${id}&offset=${sent}`, buf.subarray(0, bytesRead));
+        let r;
+        try {
+          r = await conn.call('POST', `/moonshine/file/chunk?id=${id}&offset=${sent}`, buf.subarray(0, bytesRead));
+        } catch (err) {
+          if (err.code === 'declined' || err.code === 'unknown') { // the PC's user cancelled it while it was arriving
+            const gone = new SendError(`${pc.name} cancelled the transfer.`);
+            gone.code = 'cancelled';
+            throw gone;
+          }
+          throw err;
+        }
         sent = r.received;
         onUpdate({ state: 'sending', sent, size });
       }

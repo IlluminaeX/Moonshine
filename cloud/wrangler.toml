@@ -6,6 +6,7 @@
 #   (one made before nicknames and messages: npx wrangler d1 execute moonshine --remote --file=migrations/0002_social.sql)
 #   (one made before the relay: npx wrangler d1 execute moonshine --remote --file=migrations/0003_relay.sql)
 #   (one made before invite links: npx wrangler d1 execute moonshine --remote --file=migrations/0004_invites.sql)
+#   (one made before Arcade parties: npx wrangler d1 execute moonshine --remote --file=migrations/0009_parties.sql)
 #   Relay (Cloudflare TURN): create a TURN key in the dashboard (Realtime > TURN), then
 #   npx wrangler secret put TURN_KEY_ID        (the key's ID)
 #   npx wrangler secret put TURN_API_TOKEN     (the key's API token)
@@ -29,6 +30,18 @@ database_id = "355ed8cd-5dec-4008-9d49-2ca71725602d"
 name = "HUB"
 class_name = "Hub"
 
+[[durable_objects.bindings]]
+name = "PARTY"
+class_name = "PartyRoom"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Hub"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["PartyRoom"]
+
+# Closes parties whose host went quiet and forgets expired rows
+[triggers]
+crons = ["*/2 * * * *"]

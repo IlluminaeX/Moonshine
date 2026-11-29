@@ -4723,7 +4723,7 @@ index 1faf3c45..4f3e28d7 100644
  
              m_OverlayRects[type].w = newSurface->w;
 diff --git a/app/streaming/video/ffmpeg.cpp b/app/streaming/video/ffmpeg.cpp
-index c20d3126..5d54c139 100644
+index c20d3126..19ed7dfa 100644
 --- a/app/streaming/video/ffmpeg.cpp
 +++ b/app/streaming/video/ffmpeg.cpp
 @@ -976,6 +976,98 @@ void FFmpegVideoDecoder::stringifyVideoStats(VIDEO_STATS& stats, char* output, i
@@ -4825,7 +4825,7 @@ index c20d3126..5d54c139 100644
  void FFmpegVideoDecoder::logVideoStats(VIDEO_STATS& stats, const char* title)
  {
      if (stats.renderedFps > 0 || stats.renderedFrames != 0) {
-@@ -2126,7 +2218,7 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
+@@ -2126,12 +2218,39 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
              addVideoStats(m_LastWndVideoStats, lastTwoWndStats);
              addVideoStats(m_ActiveWndVideoStats, lastTwoWndStats);
  
@@ -4834,6 +4834,38 @@ index c20d3126..5d54c139 100644
                                  Session::get()->getOverlayManager().getOverlayText(Overlay::OverlayDebug),
                                  Session::get()->getOverlayManager().getOverlayMaxTextLength());
              Session::get()->getOverlayManager().setOverlayTextUpdated(Overlay::OverlayDebug);
+         }
+ 
++        // Moonshine: one line per second for the "Save player log" file (MOONSHINE_STATS_FILE)
++        {
++            static QByteArray statsPath = qEnvironmentVariable("MOONSHINE_STATS_FILE").toUtf8();
++            if (!statsPath.isEmpty()) {
++                const VIDEO_STATS& w = m_ActiveWndVideoStats;
++                double secs = (double)(LiGetMicroseconds() - w.measurementStartUs) / 1000000.0;
++                if (secs <= 0) secs = 1;
++                uint32_t rtt = 0, rttVar = 0;
++                if (!LiGetEstimatedRttInfo(&rtt, &rttVar)) {
++                    rtt = 0;
++                    rttVar = 0;
++                }
++                double hostMs = w.framesWithHostProcessingLatency > 0 ?
++                    (double)w.totalHostProcessingLatency / 10 / w.framesWithHostProcessingLatency : -1;
++                double decodeMs = w.decodedFrames > 0 ? (double)w.totalDecodeTimeUs / 1000.0 / w.decodedFrames : -1;
++                double lossPct = w.totalFrames > 0 ? (double)w.networkDroppedFrames / w.totalFrames * 100 : 0;
++                FILE* sf = fopen(statsPath.constData(), "ab");
++                if (sf != nullptr) {
++                    fprintf(sf, "%llu,%.1f,%.1f,%u,%u,%.1f,%u,%u,%.1f,%.1f\n",
++                            (unsigned long long)(LiGetMicroseconds() / 1000),
++                            w.renderedFrames / secs, w.receivedFrames / secs, w.networkDroppedFrames, w.pacerDroppedFrames,
++                            lossPct, rtt, rttVar, hostMs, decodeMs);
++                    fclose(sf);
++                }
++            }
++        }
++
+         // Accumulate these values into the global stats
+         addVideoStats(m_ActiveWndVideoStats, m_GlobalVideoStats);
+ 
 diff --git a/app/streaming/video/ffmpeg.h b/app/streaming/video/ffmpeg.h
 index 1e9e9d18..eb645738 100644
 --- a/app/streaming/video/ffmpeg.h

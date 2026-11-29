@@ -28,6 +28,10 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="m10 8.5 4 2-4 2z" fill="currentColor"/></svg>
       <span>Connect</span>
     </button>
+    <button class="tab" data-tab="arcade">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="8" width="20" height="11" rx="4"/><path d="M7 11v5M4.5 13.5h5"/><circle cx="15.5" cy="12.5" r="1" fill="currentColor"/><circle cx="18" cy="15" r="1" fill="currentColor"/></svg>
+      <span>Arcade</span>
+    </button>
     <button class="tab" data-tab="host">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/><path d="M2 9a14.5 14.5 0 0 1 20 0"/></svg>
       <span>Host</span>
@@ -204,6 +208,13 @@
             <div class="hint">A text file with the same info plus the host's recent log. Addresses and file paths are scrubbed.</div>
           </div>
           <button type="button" id="save-support-log" class="secondary">Save</button>
+        </div>
+        <div class="diagnostics-row">
+          <div>
+            <div class="diagnostics-title">Save player log</div>
+            <div class="hint">What reached this PC during your last stream: frames lost, delay and decoding, second by second, with a short reading of where the trouble was. Send it with the host's log.</div>
+          </div>
+          <button type="button" id="save-player-log" class="secondary">Save</button>
         </div>
       </div>
       <h2 class="settings-heading">Notifications</h2>
@@ -479,6 +490,40 @@
       <div id="beta-list" class="panel beta-list"></div>
     </section>
 
+    <!-- Arcade: parties to join or host -->
+    <section id="tab-arcade" class="page">
+      <header>
+        <h1>Arcade</h1>
+        <div class="actions">
+          <button id="arcade-new" class="secondary">Open a party</button>
+        </div>
+      </header>
+      <div id="arcade-signin" class="panel hidden"><p class="hint">Sign in on the Connect tab to use the Arcade.</p></div>
+      <div id="arcade-create" class="panel hidden">
+        <div class="label">Open a party</div>
+        <p class="hint">Players join your stream of one game. They get a controller and can’t do anything else on your PC. They connect directly to your PC, so they can see your IP address.</p>
+        <div class="arcade-form">
+          <label>Name <input id="arcade-title" maxlength="40" placeholder="Co-op night"></label>
+          <label>Game <select id="arcade-app"></select></label>
+          <label>Players (including you) <select id="arcade-players"></select></label>
+          <label>Who can see it <select id="arcade-visibility"><option value="public">Anyone (listed)</option><option value="private">Only with the code, and your friends</option></select></label>
+          <label>Joining <select id="arcade-ask"><option value="0">Let people in straight away</option><option value="1">Ask me about everyone</option></select></label>
+        </div>
+        <p id="arcade-players-warning" class="hint warn hidden">More than 4 players splits your upload and graphics card between everyone. Quality may drop a lot or stop working, depending on your PC and internet.</p>
+        <div class="actions"><button id="arcade-open">Open party</button><button id="arcade-create-cancel" class="secondary">Cancel</button></div>
+      </div>
+      <div id="arcade-party" class="panel hidden"></div>
+      <div id="arcade-browse" class="hidden">
+        <div class="panel">
+          <div class="row">
+            <div><div class="label">Join with a code</div></div>
+            <div class="actions"><input id="arcade-code" maxlength="8" placeholder="ABC123" class="arcade-code"><button id="arcade-join-code">Join</button></div>
+          </div>
+        </div>
+        <div id="arcade-list" class="panel arcade-list"></div>
+      </div>
+    </section>
+
     <!-- Host -->
     <section id="tab-host" class="page">
       <header>
@@ -669,5 +714,13 @@
   <script src="apollo-schema.js"></script>
   <script src="sounds.js"></script>
   <script src="app.js"></script>
+<div id="invite-dialog" class="overlay hidden">
+  <div class="dialog">
+    <h2>Invite <span id="invite-who"></span></h2>
+    <p class="hint">Show them your whole PC, or just one window. With one window they only get a controller, and nobody else can join your stream until you stop.</p>
+    <label>What they see <select id="invite-window"></select></label>
+    <div class="actions"><button id="invite-send">Invite</button><button id="invite-cancel" class="secondary">Cancel</button></div>
+  </div>
+</div>
 </body>
 </html>

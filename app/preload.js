@@ -4,6 +4,7 @@ const invoke = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
 const listen = (channel) => (cb) => ipcRenderer.on(channel, (_e, payload) => cb(payload));
 
 contextBridge.exposeInMainWorld('moonshine', {
+  refocus: () => ipcRenderer.send('app:refocus'),
   host: {
     status: invoke('host:status'),
     setService: invoke('host:setService'),
@@ -73,6 +74,23 @@ contextBridge.exposeInMainWorld('moonshine', {
     get: invoke('notify:get'),
     set: invoke('notify:set'),
   },
+  arcade: {
+    state: invoke('arcade:state'),
+    list: invoke('arcade:list'),
+    open: invoke('arcade:open'),
+    close: invoke('arcade:close'),
+    answer: invoke('arcade:answer'),
+    kick: invoke('arcade:kick'),
+    mute: invoke('arcade:mute'),
+    join: invoke('arcade:join'),
+    leave: invoke('arcade:leave'),
+    play: invoke('arcade:play'),
+    report: invoke('arcade:report'),
+    say: invoke('arcade:say'),
+    onChanged: listen('arcade:changed'),
+    onCode: listen('arcade:code'),
+    onChat: listen('arcade:chat'),
+  },
   invites: {
     list: invoke('invites:list'),
     create: invoke('invites:create'),
@@ -81,6 +99,7 @@ contextBridge.exposeInMainWorld('moonshine', {
     leave: invoke('invites:leave'),
     onChanged: listen('invites:changed'),
   },
+  windows: { list: invoke('windows:list') },
   friends: {
     status: invoke('friends:status'),
     invite: invoke('friends:invite'),
@@ -118,6 +137,7 @@ contextBridge.exposeInMainWorld('moonshine', {
   setStartAtLogin: invoke('app:setStartAtLogin'),
   copyDiagnostics: invoke('app:copyDiagnostics'),
   saveSupportLog: invoke('app:saveSupportLog'),
+  savePlayerLog: invoke('app:savePlayerLog'),
   wakePc: invoke('pc:wake'),
   files: {
     list: invoke('files:list'),

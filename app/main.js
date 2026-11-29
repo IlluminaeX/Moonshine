@@ -25,10 +25,12 @@ const streamSettings = require('./lib/stream-settings');
 const tailscale = require('./lib/tailscale');
 const invite = require('./lib/invite');
 const prompts = require('./lib/prompts');
+const partyBar = require('./lib/partybar');
 const localApi = require('./lib/local-api');
 const service = require('./lib/friends-service');
 const hub = require('./lib/hub');
 const tunnels = require('./lib/tunnels');
+const arcade = require('./lib/arcade');
 const updater = require('./lib/updater');
 const speedtest = require('./lib/speedtest');
 
@@ -62,8 +64,10 @@ function createWindow() {
     backgroundColor: '#0e0a14',
     // Moonshine draws its own title bar; Windows still supplies the minimize, maximize and close buttons
     // (so snap layouts keep working), painted in the app's colours. No menu bar, so Alt does nothing.
+    // The buttons are one pixel shorter than our 38px bar so the divider line under it (the bar's last row) runs
+    // the full width instead of vanishing under them.
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#0e0a14', symbolColor: '#f7f1f3', height: 38 },
+    titleBarOverlay: { color: '#0e0a14', symbolColor: '#f7f1f3', height: 37 },
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
   mainWindow.removeMenu();
@@ -72,6 +76,15 @@ function createWindow() {
     if (url.startsWith('https://')) shell.openExternal(url);
     return { action: 'deny' };
   });
+  // Windows sometimes brings the window forward without giving its page the keyboard (after a popup or a
+  // native confirm closes, or on restoring from minimised), so text boxes ignore typing until you click
+  // away and back. Hand the keyboard to the page whenever the window gains focus.
+  const giveKeyboard = () => {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) mainWindow.webContents.focus();
+  };
+  mainWindow.on('focus', giveKeyboard);
+  mainWindow.on('show', giveKeyboard);
+  mainWindow.on('restore', giveKeyboard);
   // Closing hides to the tray so friends can still connect.
   mainWindow.on('close', (event) => {
     if (!quitting) {
@@ -85,7 +98,17 @@ function showWindow() {
   if (!mainWindow) createWindow();
   mainWindow.show();
   mainWindow.focus();
+  mainWindow.webContents.focus();
 }
+
+// A native confirm() (Remove, Delete…) leaves the page without the keyboard on Windows: the window has to
+// lose and regain focus before text boxes take typing again. The page asks for that right after it closes.
+ipcMain.on('app:refocus', () => {
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isFocused()) return;
+  mainWindow.blur();
+  mainWindow.focus();
+  mainWindow.webContents.focus();
+});
 
 function notifyRenderer(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
@@ -244,7 +267,12 @@ async function promptForOffer(offer) {
     const device = await tailnetDevice(offer.address);
     const name = (device && device.name) || offer.name;
     const friend = friendAddresses.get(offer.address) || (src || {}).username;
-    const choice = wasInvited(offer.address) || friend ? { ok: true, checked: false } : await prompts.ask({
+    const partyMember = Boolean(src && src.party && arcade.live(src.party));
+    if (src && src.party && !partyMember) { // a party that closed can't pair any more
+      await apollo.decidePair(offer.id, false);
+      return;
+    }
+    const choice = wasInvited(offer.address) || friend || partyMember ? { ok: true, checked: false } : await prompts.ask({
       key: `offer:${offer.id}`,
       title: `${name} wants to pair with this PC`,
       details: [fromLine(offer.address, device), 'Once paired, it can ask to stream from this PC.'],
@@ -270,6 +298,13 @@ async function promptForOffer(offer) {
       rememberUser(added.uuid, friend || (device && device.user));
       const asGuest = Boolean(src && src.invite);
       if (asGuest) attachInviteDevice(src.invite, added.uuid);
+      if (partyMember) {
+        arcade.rememberDevice(added.uuid, src.party, src.partyUser);
+        await setUpNewDevice(added, arcade.memberSettings(P));
+        await apollo.decidePair(offer.id, true);
+        notifyRenderer('host:changed');
+        return;
+      }
       // A phone or PC on your own account is yours: it streams without asking each time
       const ownDevice = Boolean(friend) && friend === service.username();
       await setUpNewDevice(added, choice.checked || asGuest || ownDevice ? { require_approval: false } : {});
@@ -316,6 +351,12 @@ async function promptForStream(request) {
   const src = tunnels.friendForSource(request.address);
   if (src && src.invite) { // an invite guest: the link was the yes, for as long as it lasts
     const ok = inviteLive(src.invite) && !isPaused();
+    if (ok) letIn.set(request.uuid, Date.now());
+    await apollo.decideStream(request.id, ok);
+    return;
+  }
+  if (src && src.party) { // a party member: being let into the party was the yes
+    const ok = arcade.live(src.party) && !isPaused();
     if (ok) letIn.set(request.uuid, Date.now());
     await apollo.decideStream(request.id, ok);
     return;
@@ -378,8 +419,9 @@ function setTransfer(t) {
   // Keep at most 20: the oldest finished ones go first
   for (const [id, old] of transfers) {
     if (transfers.size <= 20) break;
-    if (old.state === 'done' || old.state === 'failed') transfers.delete(id);
+    if (old.state === 'done' || old.state === 'failed' || old.state === 'cancelled') transfers.delete(id);
   }
+  transfers.get(t.id).at = Date.now();
   notifyRenderer('files:changed');
 }
 
@@ -398,10 +440,22 @@ function markDownloaded(file) {
   try { fs.writeFileSync(`${file}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n'); } catch { /* not NTFS */ }
 }
 
+/** True when a paired device is on this PC's own account (your phone), which needs no asking to send a file. */
+function isOwnDevice(uuid) {
+  const me = service.username();
+  const owner = ((store.get('pairedDevices') || {})[uuid] || {}).user;
+  return Boolean(me && owner && owner.toLowerCase() === me.toLowerCase());
+}
+
 /** A paired device wants to send this PC's user a file. */
 async function promptForFile(f) {
   const name = cleanFileName(f.name);
   const ext = path.extname(name);
+  if (isOwnDevice(f.uuid)) { // your own phone: no need to ask yourself
+    await apollo.decideFile(f.id, true).catch(() => {});
+    setTransfer({ id: `in:${f.id}`, dir: 'in', name, pc: f.from, size: f.size, sent: 0, state: 'receiving' });
+    return;
+  }
   const choice = await prompts.ask({
     key: `file:${f.id}`,
     title: `${f.from} wants to send you a file`,
@@ -468,8 +522,11 @@ async function sendFiles(pc, paths) {
     setTransfer({ id, dir: 'out', name, pc: pc.name, size: 0, sent: 0, state: 'asking' });
     files.send({ ...pc, address }, file, ({ state, sent, size }) => setTransfer({ id, state, sent, size }), signal)
       .catch((err) => {
-        setTransfer({ id, state: 'failed', error: err.message });
-        if (err.code !== 'declined' && !signal.cancelled) notifyRenderer('app:toast', err.message);
+        const mine = signal.cancelled || err.message === 'Cancelled.';
+        if (mine || err.code === 'cancelled') setTransfer({ id, state: 'cancelled', error: mine ? 'You cancelled it.' : err.message });
+        else setTransfer({ id, state: 'failed', error: err.message });
+        if (err.code === 'cancelled') notifyRenderer('app:toast', err.message);
+        else if (err.code !== 'declined' && !mine) notifyRenderer('app:toast', err.message);
       })
       .finally(() => sendSignals.delete(id));
   }
@@ -484,7 +541,8 @@ const phoneOffers = new Map(); // offer id -> { transfer id, name, pc, device, s
 
 async function sendToPhone(user, device, phoneName, paths) {
   if (!hub.isConnected()) throw new Error('Moonshine isn’t connected to its service right now.');
-  if (isPaused()) throw new Error('Hosting is off or paused, so files can’t be sent from this PC. Turn hosting on in the Host tab.');
+  const ownPhone = user === 'me' || (Boolean(user) && Boolean(service.username()) && user.toLowerCase() === service.username().toLowerCase()); // 'me' is your own card
+  if (isPaused() && !ownPhone) throw new Error('Hosting is off or paused, so files can’t be sent from this PC. Turn hosting on in the Host tab.');
   if ((await apollo.serviceState()) !== 'running') throw new Error('Turn on hosting in the Host tab first. Phones get files from this PC’s host.');
   const cfg = await apollo.getConfig().catch(() => ({}));
   const port = Number(cfg.port) || library.DEFAULT_PORT;
@@ -530,7 +588,7 @@ async function watchPhoneOffer(offerId) {
       phoneOffers.delete(offerId);
       sendSignals.delete(offer.id);
     };
-    if (offer.signal.cancelled) return end('failed', 'Cancelled.');
+    if (offer.signal.cancelled) return end('cancelled', 'You cancelled it.');
     let share;
     try { share = (await apollo.shares()).find((s) => s.id === offerId); } catch { continue; }
     if (!share) return end(offer.accepted ? 'done' : 'failed', offer.accepted ? undefined : 'No answer.');
@@ -553,11 +611,16 @@ function onFileAnswer(msg) {
   if (msg.status === 'accepted') {
     offer.accepted = true;
     setTransfer({ id: offer.id, state: 'sending' });
-  } else if (msg.status === 'declined' || msg.status === 'failed') {
+  } else if (msg.status === 'declined' || msg.status === 'failed' || msg.status === 'cancelled') {
     const id = String(msg.id);
     apollo.unshareFile(id).catch(() => {});
     phoneOffers.delete(id);
     sendSignals.delete(offer.id);
+    if (msg.status === 'cancelled') {
+      setTransfer({ id: offer.id, state: 'cancelled', error: `${offer.who} cancelled the download.` });
+      notifyRenderer('app:toast', `${offer.who} cancelled the download.`);
+      return;
+    }
     const declined = msg.status === 'declined';
     setTransfer({ id: offer.id, state: 'failed', error: declined ? `${offer.who} declined the file.` : `${offer.who} couldn’t get the file.` });
     if (!declined) notifyRenderer('app:toast', `${offer.who} couldn’t get the file.`);
@@ -573,16 +636,22 @@ ipcMain.handle('files:pick', async (_e, pc) => {
   if (!res.canceled && res.filePaths.length) await sendFiles(pc, res.filePaths);
   return !res.canceled;
 });
-ipcMain.handle('files:cancel', (_e, id) => {
+ipcMain.handle('files:cancel', async (_e, id) => {
+  id = String(id || '');
   const s = sendSignals.get(id);
   if (s) s.cancelled = true;
+  const t = transfers.get(id);
+  if (id.startsWith('in:') && t && t.state === 'receiving') { // a file arriving here: the sender's next piece is refused
+    await apollo.decideFile(id.slice(3), false).catch(() => {});
+    setTransfer({ id, state: 'cancelled', error: 'You cancelled it.' });
+  }
 });
 ipcMain.handle('files:show', (_e, id) => {
   const t = transfers.get(id);
   if (t && t.path) shell.showItemInFolder(t.path);
 });
 ipcMain.handle('files:clear', () => {
-  for (const [id, t] of transfers) if (t.state === 'done' || t.state === 'failed') transfers.delete(id);
+  for (const [id, t] of transfers) if (t.state === 'done' || t.state === 'failed' || t.state === 'cancelled') transfers.delete(id);
   notifyRenderer('files:changed');
 });
 
@@ -664,7 +733,7 @@ async function replaceStaleDevice(added, user) {
   if (!stale.length) return;
   const old = stale[0];
   const settings = Object.fromEntries(['perm', 'display_mode', 'do', 'undo', 'require_approval', 'always_use_virtual_display',
-    'allow_client_commands', 'enable_legacy_ordering'].filter((k) => old[k] !== undefined).map((k) => [k, old[k]]));
+    'allow_client_commands', 'enable_legacy_ordering', 'only_app'].filter((k) => old[k] !== undefined).map((k) => [k, old[k]]));
   await apollo.updateClient(added, settings);
   Object.assign(added, settings);
   for (const c of stale) {
@@ -861,21 +930,23 @@ function updateDiscord() {
   discord.setActivity(discordActivity());
 }
 
-/** Someone pressed Join on a friend's Discord status (the link opens moonshine://play?h=&u=&a=). Ask first, then join. */
+/**
+ * Someone pressed Join on a friend's Discord status (the link opens moonshine://play?h=&u=&a=). No question:
+ * pressing Join was the question. This only joins a friend's PC that is online and hosting right now, and the
+ * host's own "ask first" setting still decides whether it lets this PC in.
+ */
+const joinAsked = new Map(); // "host|app" -> when it was last handled
 async function offerJoin(hostUuid, username, appName) {
   if (!/^[\w-]{8,64}$/.test(hostUuid) || !/^[\w.-]{1,40}$/.test(username || '')) return;
   if (username.toLowerCase() === String(service.username()).toLowerCase()) return;
+  // The link can arrive twice (the page opens it by itself, and Discord can send it too): join once
+  const handled = `${hostUuid}|${appName || ''}`;
+  if (Date.now() - (joinAsked.get(handled) || 0) < 20000) return;
+  joinAsked.set(handled, Date.now());
   if (!service.signedIn()) { showWindow(); notifyRenderer('app:toast', 'Sign in to Moonshine with Discord first, then press Join again.'); return; }
   if (isDnd()) { notifyRenderer('app:toast', 'Do not disturb is on, so Join was ignored.'); return; }
   const who = friendLabel(username);
-  const choice = await prompts.ask({
-    key: `discord-join:${username}`,
-    title: `Join ${who}’s stream?`,
-    details: [appName && !isDesktop(appName) ? `${appName} on ${who}’s PC` : `${who}’s PC`, 'From their Discord status'],
-    accept: 'Join',
-    decline: 'Cancel',
-  });
-  if (choice.cancelled || !choice.ok) return;
+  notifyRenderer('app:toast', `Joining ${who}’s stream…`);
   joinFriendGame(username, hostUuid, `${who}’s PC`, appName || 'Desktop').catch((err) => notifyRenderer('app:toast', err.message));
 }
 
@@ -932,6 +1003,7 @@ async function watchGuests() {
       }
       watching = now;
       inviteTick(now).catch(() => {});
+      inviteShareTick(clients, guests).catch(() => {});
       grantFilePerms().catch(() => {});
     } else {
       inviteTick(new Set()).catch(() => {});
@@ -961,8 +1033,13 @@ async function pollHostRequests() {
     for (const f of incoming) {
       const key = `file:${f.id}`;
       if (f.state === 'done') { takeFile(f); continue; }
+      if (f.state === 'receiving') {
+        const t = transfers.get(`in:${f.id}`);
+        if (t && t.state === 'receiving' && t.sent !== f.received) setTransfer({ id: t.id, sent: f.received, size: f.size });
+        continue;
+      }
       if (f.state !== 'waiting') continue;
-      if (isPaused() || isDnd()) {
+      if (!isOwnDevice(f.uuid) && (isPaused() || isDnd())) { // your own devices always get through, even paused or on do not disturb
         if (!prompted.has(key)) {
           prompted.add(key);
           apollo.decideFile(f.id, false).catch(() => {});
@@ -975,6 +1052,13 @@ async function pollHostRequests() {
     }
     for (const id of taking) {
       if (!incoming.some((f) => f.id === id)) taking.delete(id); // the host has let it go
+    }
+    // A file that was arriving and is gone from the host: its sender cancelled it (or stopped answering)
+    for (const [tid, t] of transfers) {
+      if (t.dir === 'in' && t.state === 'receiving' && Date.now() - (t.at || 0) > 4000 && !incoming.some((f) => `in:${f.id}` === tid)) {
+        setTransfer({ id: tid, state: 'cancelled', error: `${t.pc} cancelled the transfer.` });
+        notifyRenderer('app:toast', `${t.pc} cancelled sending ${t.name}.`);
+      }
     }
     if (!managedChecked) {
       managedChecked = true;
@@ -1172,7 +1256,7 @@ ipcMain.handle('host:processes', () => new Promise((resolve) => {
 // ---- IPC: Devices ------------------------------------------------------------
 
 const CLIENT_SETTINGS = ['name', 'perm', 'display_mode', 'require_approval', 'always_use_virtual_display',
-  'allow_client_commands', 'enable_legacy_ordering'];
+  'allow_client_commands', 'enable_legacy_ordering', 'only_app'];
 
 ipcMain.handle('host:clients', async () => {
   const users = store.get('pairedDevices');
@@ -1207,7 +1291,10 @@ ipcMain.handle('host:guests', async () => {
   const users = store.get('pairedDevices');
   return (await apollo.guests().catch(() => [])).map((g) => {
     const user = ((users[g.uuid] || {}).user || '').replace(/@.*$/, '');
-    return user ? { ...g, name: friendLabel(user), device: g.name } : g;
+    if (!user) return g;
+    // Their Discord profile picture, when they're an account friend (the version tells the card when it changed)
+    const friend = ((friendsCache.data && friendsCache.data.friends) || []).find((x) => x.username === user);
+    return { ...g, name: friendLabel(user), device: g.name, user, avatar: (friend && friend.avatar) || '' };
   });
 });
 
@@ -1574,6 +1661,79 @@ function setVolume(key, value) {
 // Files dropped onto the stream window: the player appends each path to this file, and they're
 // sent to the PC being streamed (the stream itself carries no files).
 const dropFile = () => path.join(app.getPath('userData'), 'stream-drops.txt');
+
+// ---- The player's own log: what reached this PC while watching (for "Save player log") ----------------------
+// The player writes one line of numbers a second to statsFile; its messages are kept here (scrubbed).
+const statsFile = () => path.join(app.getPath('userData'), 'player-stats.csv');
+const PLAYER_LOG_LINES = 400;
+const PLAYER_LOG_KEEP_MS = 2 * 60 * 1000; // a reconnect within this joins the same log
+let playerLog = { lines: [], host: '', app: '', started: 0, ended: 0 };
+
+function playerLogStart(host, appName) {
+  const t = Date.now();
+  if (playerLog.ended && t - playerLog.ended < PLAYER_LOG_KEEP_MS && playerLog.host === host) {
+    playerLog.lines.push('---- reconnected ' + new Date(t).toISOString() + ' ----');
+  } else {
+    playerLog = { lines: [], host, app: appName, started: t, ended: 0 };
+    try { fs.writeFileSync(statsFile(), ''); } catch { /* the log just stays empty */ }
+  }
+  playerLog.ended = 0;
+}
+
+function playerLogAdd(chunk) {
+  for (const line of String(chunk).split(/\r?\n/)) {
+    if (!line.trim() || /MOONSHINE_DROPPED/.test(line)) continue;
+    playerLog.lines.push(redact(line));
+  }
+  if (playerLog.lines.length > PLAYER_LOG_LINES) playerLog.lines.splice(0, playerLog.lines.length - PLAYER_LOG_LINES);
+}
+
+/** Totals over the per-second lines: time_ms, fps, received fps, lost frames, late frames, loss %, rtt, rtt variance, host ms, decode ms. */
+function summarizePlayerStats(csv) {
+  const rows = csv.split(/\r?\n/).filter(Boolean).map((l) => l.split(',').map(Number)).filter((r) => r.length >= 10 && r.every((n) => !Number.isNaN(n)));
+  if (!rows.length) return 'No video statistics were recorded (the stream may not have started).';
+  const col = (i) => rows.map((r) => r[i]);
+  const avg = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
+  const valid = (i) => col(i).filter((x) => x >= 0);
+  const f = (n, d = 1) => n.toFixed(d);
+  const bad = rows.filter((r) => r[3] > 0).length;
+  const topFps = Math.max(...col(1));
+  const slow = rows.filter((r) => r[1] < 0.85 * topFps).length;
+  const reading = bad > rows.length * 0.1 ? 'Reading: many seconds lost frames on the way, so the connection (or the host\u2019s upload or Wi-Fi) is the likely cause.'
+    : avg(valid(8)) > 25 ? 'Reading: the host spent long on each frame, so the host PC is struggling to encode.'
+      : avg(valid(9)) > 12 ? 'Reading: this PC is slow to decode. Try another codec or a lower resolution.'
+        : 'Reading: nothing stands out.';
+  return [
+    'Seconds recorded: ' + rows.length,
+    'Frames per second shown: average ' + f(avg(col(1))) + ', lowest ' + f(Math.min(...col(1))),
+    'Frames lost on the way: ' + col(3).reduce((s, x) => s + x, 0) + ' in total, ' + bad + ' seconds had losses, worst second ' + f(Math.max(...col(5))) + '% lost',
+    'Frames dropped by this PC (too late to show): ' + col(4).reduce((s, x) => s + x, 0),
+    'Round trip to the host: average ' + f(avg(col(6).filter((x) => x > 0))) + ' ms, worst ' + Math.max(...col(6)) + ' ms',
+    'Time the host took per frame: average ' + f(avg(valid(8))) + ' ms, worst second ' + f(Math.max(0, ...valid(8))) + ' ms',
+    'Decoding time on this PC: average ' + f(avg(valid(9)), 2) + ' ms, worst second ' + f(Math.max(0, ...valid(9)), 2) + ' ms',
+    'Seconds with the frame rate clearly below its usual: ' + slow,
+    reading,
+  ].join('\n');
+}
+
+ipcMain.handle('app:savePlayerLog', async () => {
+  let csv = '';
+  try { csv = fs.readFileSync(statsFile(), 'utf8'); } catch { /* nothing yet */ }
+  if (!playerLog.started && !csv) return { ok: false, empty: true };
+  const res = await dialog.showSaveDialog(mainWindow, {
+    title: 'Save player log',
+    defaultPath: path.join(app.getPath('documents'), 'moonshine-player-log-' + new Date().toISOString().slice(0, 10) + '.txt'),
+    filters: [{ name: 'Text', extensions: ['txt'] }],
+  });
+  if (res.canceled || !res.filePath) return { ok: false };
+  const head = [
+    'Moonshine ' + app.getVersion() + ' player log',
+    'Watching: ' + (playerLog.app || '?') + (playerLog.started ? ' (started ' + new Date(playerLog.started).toISOString() + ')' : ''),
+    'Columns of the per-second lines: time(ms), fps shown, fps received, frames lost, frames late, loss %, rtt ms, rtt variance ms, host ms per frame (-1: unknown), decode ms (-1: unknown)',
+  ].join('\n');
+  fs.writeFileSync(res.filePath, head + '\n\n' + summarizePlayerStats(csv) + '\n\n---- Player messages ----\n' + (playerLog.lines.join('\n') || '(none)') + '\n\n---- Every second ----\n' + (csv.trim() || '(none)') + '\n');
+  return { ok: true, path: res.filePath };
+});
 let dropTarget = null;
 let dropRead = 0;
 function watchDropFile(pc) {
@@ -1699,8 +1859,9 @@ async function startStream(host, appName, { resumed = false } = {}) {
   // This PC's own settings (if it has any) over the defaults. A direct connection's address is
   // local, so the PC is told apart by the uuid it was asked for with.
   const forThisPc = streamSettings.getFor(requested.uuid ? requested : host);
+  playerLogStart(host.address, appName);
   streamProcess = moonlight.stream(host.address, appName, streamSettings.toArgs(forThisPc), {
-    ...streamSettings.toEnv(forThisPc), MOONSHINE_VOLUME_FILE: volumeFile(), MOONSHINE_DROP_FILE: dropFile(), ...(reconnects ? { MOONSHINE_RECONNECT: '1' } : {}),
+    ...streamSettings.toEnv(forThisPc), MOONSHINE_STATS_FILE: statsFile(), MOONSHINE_VOLUME_FILE: volumeFile(), MOONSHINE_DROP_FILE: dropFile(), ...(reconnects ? { MOONSHINE_RECONNECT: '1' } : {}),
   });
   watchVolumeFile(true);
   holdWifi(true);
@@ -1712,9 +1873,13 @@ async function startStream(host, appName, { resumed = false } = {}) {
   updateDiscord();
   streamProcess.stderr.on('data', (chunk) => {
     errorOutput = (errorOutput + chunk).slice(-4000); // only the end is needed, for the error message
+    playerLogAdd(chunk);
   });
+  if (streamProcess.stdout) streamProcess.stdout.on('data', playerLogAdd);
   streamProcess.on('exit', (code) => {
     streamProcess = null;
+    playerLog.ended = Date.now();
+    playerLogAdd('Player closed (code ' + code + ')');
     watchVolumeFile(false);
     holdWifi(false);
     watchDropFile(null);
@@ -1976,9 +2141,10 @@ async function accountFriends(fresh = false) {
   const unread = store.get('unread');
   state.friends = data.friends.filter((f) => f.status === 'accepted').map((f) => ({
     username: f.username, nickname: f.nickname || '', avatar: f.avatar || '', online: f.online, unread: unread[f.username] || 0,
-    phones: (f.phones || []).filter((p) => p.device && updater.compareVersions(p.version, '0.8.0') >= 0).map((p) => ({ device: p.device, name: p.name })),
+    mobileOnly: Boolean(f.online && !(f.pcs || []).some((p) => p.online) && (f.phones || []).length), // online on a phone only
+    phones: (f.phones || []).filter((p) => p.device && updater.compareVersions(p.version, '0.8.0') >= 0).map((p) => ({ device: p.device, name: p.name, kind: p.kind === 'tv' ? 'tv' : 'phone' })),
   }));
-  state.myPhones = (data.minePhones || []).filter((p) => p.device && updater.compareVersions(p.version, '0.8.0') >= 0).map((p) => ({ device: p.device, name: p.name }));
+  state.myPhones = (data.minePhones || []).filter((p) => p.device && updater.compareVersions(p.version, '0.8.0') >= 0).map((p) => ({ device: p.device, name: p.name, kind: p.kind === 'tv' ? 'tv' : 'phone' }));
   const names = store.get('pcNames');
   const pcs = [];
   // Your own other PCs first (the service lists them as `mine`), then each friend's
@@ -2371,16 +2537,96 @@ function onPlayAnswer(msg) {
   notifyRenderer('app:toast', msg.status === 'joined' ? `${out.name} is joining.` : `${out.name} said not now.`);
 }
 
+// ---- Sharing one window with invited friends ------------------------------------------------------------
+// While a window is shared the host only lets in devices limited to one app, so each invited friend's devices
+// are limited to the Desktop entry (controller only) for the share, and get their old settings back after.
+let invShare = null; // { hwnd, appUuid, users: Set, saved: Map(uuid -> { perm, only_app }), started, hadGuest, idleSince }
+const INVITE_SHARE_IDLE_MS = 20 * 1000;
+
+const windowShareBusy = () => Boolean(invShare);
+
+async function limitInvitedDevices(clients) {
+  for (const c of clients) {
+    const who = (store.get('pairedDevices')[c.uuid] || {}).user;
+    if (!who || !invShare.users.has(who) || c.only_app === invShare.appUuid) continue;
+    invShare.saved.set(c.uuid, { perm: c.perm, only_app: c.only_app || '' });
+    await apollo.updateClient(c, { perm: (P.list | P.view | P.controller) >>> 0, only_app: invShare.appUuid, require_approval: false }).catch(() => {});
+  }
+}
+
+async function endInviteShare(reason) {
+  if (!invShare) return;
+  const share = invShare;
+  invShare = null;
+  await apollo.setWindowShare(0).catch(() => {});
+  const clients = await apollo.listClients().catch(() => []);
+  for (const [uuid, old] of share.saved) {
+    const c = clients.find((x) => x.uuid === uuid);
+    if (!c) continue;
+    await apollo.disconnectClient(uuid).catch(() => {});
+    await apollo.updateClient(c, { perm: old.perm, only_app: old.only_app }).catch(() => {});
+  }
+  if (reason) say(reason);
+  notifyRenderer('host:changed');
+}
+
+async function inviteShareTick(clients, guests) {
+  if (!invShare) return;
+  const res = await apollo.windows().catch(() => null);
+  if (!res) return;
+  if (res.share !== invShare.hwnd || !(res.windows || []).some((w) => w.hwnd === invShare.hwnd)) {
+    return endInviteShare('The shared window closed, so sharing stopped.');
+  }
+  await limitInvitedDevices(clients);
+  const mine = guests.filter((g) => {
+    const who = (store.get('pairedDevices')[g.uuid] || {}).user;
+    return who && invShare.users.has(who);
+  });
+  const now = Date.now();
+  if (mine.length) { invShare.hadGuest = true; invShare.idleSince = 0; return; }
+  if (invShare.hadGuest) {
+    if (!invShare.idleSince) invShare.idleSince = now;
+    else if (now - invShare.idleSince > INVITE_SHARE_IDLE_MS) await endInviteShare('Your friend left, so window sharing stopped.');
+  } else if (now - invShare.started > INVITE_VALID_MS + 60 * 1000) {
+    await endInviteShare('Nobody joined, so window sharing stopped.');
+  }
+}
+
+/** Start (or add a friend to) sharing one window with invited friends. */
+async function startInviteShare(hwnd, user) {
+  if (arcade.hostedParty()) throw new Error('Close your Arcade party first: only one window can be shared at a time.');
+  if (invShare && invShare.hwnd !== Number(hwnd)) throw new Error('You are already sharing another window. Stop that first.');
+  const apps = await apollo.getApps();
+  const desktop = (apps.apps || []).find((a) => /^desktop$/i.test(a.name));
+  if (!desktop) throw new Error('This PC has no Desktop app entry to share a window with.');
+  const win = ((await apollo.windows()).windows || []).find((w) => w.hwnd === Number(hwnd));
+  if (!win) throw new Error('That window closed. Choose another.');
+  if (apps.current_app !== desktop.uuid) await apollo.launchApp(desktop.uuid);
+  await apollo.setWindowShare(win.hwnd);
+  if (!invShare) invShare = { hwnd: win.hwnd, appUuid: desktop.uuid, users: new Set(), saved: new Map(), started: Date.now(), hadGuest: false, idleSince: 0 };
+  invShare.users.add(user);
+  invShare.started = Date.now();
+  return win.title;
+}
+
 /** Invite a friend to join a stream on this PC. */
 /** `game`: a title to show on the friend's invite instead of the app name (a helper that knows what's being played). */
-async function inviteFriend(pc, game = '') {
+async function inviteFriend(pc, game = '', hwnd = 0) {
   if ((await apollo.serviceState()) !== 'running') throw new Error('Turn on hosting in the Host tab first.');
+  if (hwnd) {
+    if (!pc.user) throw new Error('Sharing one window works with friends who have a Moonshine account.');
+    game = await startInviteShare(hwnd, pc.user);
+  }
   const cfg = await apollo.getConfig().catch(() => ({}));
   const apps = await apollo.getApps().catch(() => ({ apps: [] }));
   const list = apps.apps || [];
   const running = list.find((a) => a.uuid && a.uuid === apps.current_app);
   const desktop = list.find((a) => /^desktop$/i.test(a.name)) || list[0];
-  const app = (running || desktop || { name: 'Desktop' }).name;
+  // A friend whose device is limited to one app can only join that one, so the invite names it
+  const users = store.get('pairedDevices');
+  const limited = pc.user && (await apollo.listClients().catch(() => [])).find((c) => c.only_app && (users[c.uuid] || {}).user === pc.user);
+  const limitedApp = limited && list.find((a) => a.uuid === limited.only_app);
+  const app = (limitedApp || running || desktop || { name: 'Desktop' }).name;
   const name = cfg.sunshine_name || os.hostname();
   const port = Number(cfg.port) || library.DEFAULT_PORT;
   // A friend with a Moonshine account: through the friends service, so it works over direct
@@ -2422,7 +2668,18 @@ async function inviteFriend(pc, game = '') {
   });
   return { app };
 }
-ipcMain.handle('friends:invite', (_e, pc) => inviteFriend(pc));
+ipcMain.handle('friends:invite', async (_e, pc, hwnd) => {
+  try {
+    return await inviteFriend(pc, '', Number(hwnd) || 0);
+  } catch (err) {
+    if (invShare && invShare.users.size === 0) await endInviteShare('');
+    throw err;
+  }
+});
+ipcMain.handle('windows:list', async () => {
+  if ((await apollo.serviceState().catch(() => '')) !== 'running') throw new Error('Turn on hosting in the Host tab first.');
+  return (await apollo.windows()).windows || [];
+});
 
 const INVITE_MAX_FRIENDS = 4;
 
@@ -2838,6 +3095,20 @@ ipcMain.handle('invites:copy', (_e, id) => {
 });
 ipcMain.handle('invites:revoke', (_e, id) => endInvite(Number(id), 'revoked'));
 
+// ---- Arcade parties (lib/arcade.js) ----------------------------------------------------------------
+ipcMain.handle('arcade:state', () => arcade.state());
+ipcMain.handle('arcade:list', () => arcade.parties());
+ipcMain.handle('arcade:open', (_e, opts) => arcade.open(opts || {}));
+ipcMain.handle('arcade:close', () => arcade.close());
+ipcMain.handle('arcade:answer', (_e, user, allow) => arcade.answer(user, allow));
+ipcMain.handle('arcade:kick', (_e, user, block) => arcade.kick(user, block));
+ipcMain.handle('arcade:mute', (_e, user, muted) => arcade.mute(user, muted));
+ipcMain.handle('arcade:join', (_e, sel) => arcade.join(sel || {}));
+ipcMain.handle('arcade:leave', () => arcade.leave());
+ipcMain.handle('arcade:play', () => arcade.play());
+ipcMain.handle('arcade:report', (_e, user, reason) => arcade.report(user, reason));
+ipcMain.handle('arcade:say', (_e, text) => arcade.say(text));
+
 // ---- Guest: joined by an invite link ----------------------------------------------------------
 
 let guestLink = null;
@@ -2949,6 +3220,16 @@ function handleInviteArgs(argv) {
       offerJoin(url.searchParams.get('h') || '', url.searchParams.get('u') || '', (url.searchParams.get('a') || '').slice(0, 100)).catch((err) => say(err.message));
       return;
     }
+    if (url.protocol === 'moonshine:' && url.hostname === 'party') {
+      const code = (url.searchParams.get('c') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+      if (code) {
+        showWindow();
+        notifyRenderer('app:selectTab', 'arcade');
+        notifyRenderer('arcade:code', code);
+        say('Press Join in the Arcade tab to enter the party.');
+      }
+      return;
+    }
     if (url.protocol === 'moonshine:' && url.hostname === 'stream') {
       const names = (url.searchParams.get('friend') || '').split(',').map((s) => s.trim()).filter(Boolean);
       streamLink(names).catch((err) => say(err.message));
@@ -3022,6 +3303,8 @@ app.whenReady().then(() => {
     if (message) mainWindow.webContents.once('did-finish-load', () => notifyRenderer('app:toast', message));
   }
 
+  arcade.init({ say, windowShareBusy, apollo, hub, store, tunnels, moonlight, notifyRenderer, showWindow, reachCache, pairWith: (t, o) => pairWith(t, o), startStream: (t, a) => startStream(t, a) });
+  partyBar.init({ arcade, isStreaming: () => Boolean(streamProcess) });
   watchGuests();
   startInvites();
   startLocalApi();
@@ -3038,6 +3321,7 @@ app.whenReady().then(() => {
       return pc && pc.device ? { device: pc.device, port: pc.port, name: store.get('pcNames')[uuid] || pc.name, guest: pc.guest } : null;
     },
     inviteOk: async (id, device) => inviteAllowed(id, device),
+    partyOk: (party, user) => arcade.memberOk(party, user),
     log: (line) => console.log(line),
   });
   // Tell friends straight away when this PC can (or can no longer) take direct connections
@@ -3050,6 +3334,7 @@ app.whenReady().then(() => {
     if (msg.type === 'invite-claimed') onInviteClaimed(msg);
     else if (msg.type === 'invite-ended') endInvite(Number(msg.invite), msg.reason, { tell: false }).catch(() => {});
     else if (msg.type === 'friends-changed') onFriendsChanged();
+    else if (msg.type === 'party') arcade.onMessage(msg).catch(() => {});
     else if (msg.type === 'message') onMessage(msg);
     else if (msg.type === 'play-invite') onPlayInvite(msg).catch(() => {});
     else if (msg.type === 'play-answer') onPlayAnswer(msg);
@@ -3077,7 +3362,10 @@ app.on('before-quit', (event) => {
   if (!saidBye && hub.isConnected()) {
     saidBye = true;
     event.preventDefault();
-    hub.stop({ bye: true }).finally(() => app.quit());
+    // A party this PC hosts is closed first (a few seconds at most), so nobody waits on one that's gone
+    partyBar.shutdown();
+    Promise.race([Promise.all([arcade.shutdown(), endInviteShare('')]), new Promise((r) => setTimeout(r, 3000))]).catch(() => {})
+      .then(() => hub.stop({ bye: true })).finally(() => app.quit());
   }
 });
 app.on('window-all-closed', () => { /* stay in the tray */ });
