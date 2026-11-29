@@ -69,7 +69,7 @@ const MESSAGES_SINCE = '0.3.0'; // the first Moonshine that shows quick messages
 function compareVersions(a, b) {
   const p = (v) => String(v || '0').split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
   const x = p(a); const y = p(b);
-  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
   return 0;
 }
 

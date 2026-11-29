@@ -48,6 +48,7 @@ async function refresh() {
   if (!mine) stopChat();
   else if (mine.status === 'in' && chat.party !== mine.id) startChat(mine.id);
   await dropGoneMembers();
+  await limitKnownMembers();
   if (JSON.stringify(mine) !== before) changed();
   return mine;
 }
@@ -112,17 +113,22 @@ async function open(opts) {
   return state();
 }
 
-/** Unpair every device a party let in. */
+/** Unpair every device a party let in; a device that was already paired before gets its old settings back instead. */
 async function unpairGuests(only) {
   const all = deps.store.get('partyDevices') || {};
   for (const [uuid, rec] of Object.entries(all)) {
     if (only && !only(rec)) continue;
     await deps.apollo.disconnectClient(uuid).catch(() => {});
-    await deps.apollo.unpair(uuid).catch(() => {});
+    if (rec.restore) {
+      const client = (await deps.apollo.listClients().catch(() => [])).find((c) => c.uuid === uuid);
+      if (client) await deps.apollo.updateClient(client, rec.restore).catch(() => {});
+    } else {
+      await deps.apollo.unpair(uuid).catch(() => {});
+      const users = { ...deps.store.get('pairedDevices') };
+      delete users[uuid];
+      deps.store.set('pairedDevices', users);
+    }
     delete all[uuid];
-    const users = { ...deps.store.get('pairedDevices') };
-    delete users[uuid];
-    deps.store.set('pairedDevices', users);
   }
   deps.store.set('partyDevices', all);
   notify('host:changed');
@@ -133,6 +139,27 @@ async function dropGoneMembers() {
   if (!hosted || !mine || mine.role !== 'host') return;
   const inNow = new Set(mine.members.filter((m) => m.status === 'in').map((m) => m.user));
   await unpairGuests((rec) => rec.party === hosted.id && !inNow.has(rec.user));
+}
+
+/**
+ * A member who already had this PC paired (as a friend, say) would be treated as a normal device, and refused
+ * while a window is shared. For the party it is limited like a new guest; its old settings come back afterwards.
+ */
+async function limitKnownMembers() {
+  if (!hosted || !mine || mine.role !== 'host') return;
+  const inNow = new Map(mine.members.filter((m) => m.status === 'in').map((m) => [String(m.username).toLowerCase(), m.user]));
+  if (!inNow.size) return;
+  const known = deps.store.get('partyDevices') || {};
+  const owners = deps.store.get('pairedDevices') || {};
+  const clients = await deps.apollo.listClients().catch(() => []);
+  for (const c of clients) {
+    const user = inNow.get(String((owners[c.uuid] || {}).user || '').toLowerCase());
+    if (!user || known[c.uuid] || c.only_app === hosted.appUuid) continue;
+    const limits = memberSettings(deps.P);
+    const restore = { perm: c.perm, require_approval: c.require_approval, only_app: c.only_app || '' };
+    deps.store.set('partyDevices', { ...(deps.store.get('partyDevices') || {}), [c.uuid]: { party: hosted.id, user, restore } });
+    await deps.apollo.updateClient(c, limits).catch(() => {});
+  }
 }
 
 /** A shared window that closes ends the party: guests would be looking at black. */

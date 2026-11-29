@@ -18,7 +18,7 @@ if (cmd === 'keygen') {
 } else if (cmd === 'public') {
   console.log(publicOf(crypto.createPrivateKey(fs.readFileSync(keyFile))));
 } else if (cmd === 'sign') {
-  if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version || '')) throw new Error(`bad version "${version}"`);
+  if (!/^\d+\.\d+\.\d+(\.\d+)?(-[\w.]+)?$/.test(version || '')) throw new Error(`bad version "${version}"`);
   const key = crypto.createPrivateKey(fs.readFileSync(keyFile));
   const sha256 = crypto.createHash('sha256').update(fs.readFileSync(installer)).digest('hex');
   const signature = crypto.sign(null, Buffer.from(`moonshine-update-v1:${version}:${sha256}`), key).toString('base64');

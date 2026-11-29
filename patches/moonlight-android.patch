@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle b/app/build.gradle
-index c706dbff..be733099 100644
+index c706dbff..24d8e667 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -1,5 +1,17 @@
@@ -10,7 +10,7 @@ index c706dbff..be733099 100644
 +def moonshineVersion = new groovy.json.JsonSlurper().parse(rootProject.file('../../app/package.json')).version
 +def moonshineVersionCode = { String v ->
 +    def p = v.split('-')[0].tokenize('.').collect { it as int }
-+    return p[0] * 1000000 + p[1] * 10000 + p[2] * 100
++    return p[0] * 1000000 + p[1] * 10000 + p[2] * 100 + (p.size() > 3 ? p[3] : 0)
 +}
 +// Release signing: a key kept outside the repo (scripts/build-android.ps1 makes it on first use)
 +def signingProps = new Properties()
@@ -6572,7 +6572,7 @@ zPnqxfwjX{|aSrz{0F|u>MyTG-hVWyX<*i}H<lnObcYAk-@Va7#mBe@*KBc#ov4O_}
 o{~#ggt002o+(Ha`4l=(}6dNpaT|VO;2>4lATsZa4%q{x=0R7OAGynhq
 
 diff --git a/app/src/main/java/com/limelight/AppView.java b/app/src/main/java/com/limelight/AppView.java
-index ea0cf3ec..d8c005db 100755
+index ea0cf3ec..da9fda0d 100755
 --- a/app/src/main/java/com/limelight/AppView.java
 +++ b/app/src/main/java/com/limelight/AppView.java
 @@ -79,6 +79,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
@@ -6592,15 +6592,17 @@ index ea0cf3ec..d8c005db 100755
                              // Despite my best efforts to catch all conditions that could
                              // cause the activity to be destroyed when we try to commit
                              // I haven't been able to, so we have this try-catch block.
-@@ -330,6 +333,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -330,6 +333,9 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
          TextView label = findViewById(R.id.appListText);
          setTitle(computerName);
          label.setText(computerName);
 +        findViewById(R.id.appBack).setOnClickListener(v -> finish());
++        // On a TV the remote's Back key already leaves; the on-screen button only took the focus away from the apps
++        if (com.moonshine.Tv.is(this)) findViewById(R.id.appBack).setFocusable(false);
  
          this.prefConfig = PreferenceConfiguration.readPreferences(this);
  
-@@ -478,6 +482,10 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -478,6 +484,10 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
              hideAppItem.setChecked(selectedApp.isHidden);
          }
  
@@ -6611,7 +6613,7 @@ index ea0cf3ec..d8c005db 100755
          menu.add(Menu.NONE, VIEW_DETAILS_ID, 4, getResources().getString(R.string.applist_menu_details));
  
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-@@ -573,6 +581,11 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -573,6 +583,11 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
                  return true;
              }
  
@@ -6623,7 +6625,7 @@ index ea0cf3ec..d8c005db 100755
              case VIEW_DETAILS_ID: {
                  Dialog.displayDialog(AppView.this, getResources().getString(R.string.title_details), app.app.toString(), false);
                  return true;
-@@ -622,11 +635,48 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -622,11 +637,48 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
          }
      }
  
@@ -6672,7 +6674,7 @@ index ea0cf3ec..d8c005db 100755
  
                      // Look through our current app list to tag the running app
                  for (int i = 0; i < appGridAdapter.getCount(); i++) {
-@@ -736,6 +786,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -736,6 +788,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
  
      @Override
      public int getAdapterFragmentLayoutId() {
@@ -6680,7 +6682,7 @@ index ea0cf3ec..d8c005db 100755
          return PreferenceConfiguration.readPreferences(AppView.this).smallIconMode ?
                      R.layout.app_grid_view_small : R.layout.app_grid_view;
      }
-@@ -743,6 +794,24 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -743,6 +796,24 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
      @Override
      public void receiveAbsListView(AbsListView listView) {
          listView.setAdapter(appGridAdapter);
@@ -18621,7 +18623,7 @@ index 00000000..e4d03fb0
 +}
 diff --git a/app/src/main/java/com/moonshine/Updates.java b/app/src/main/java/com/moonshine/Updates.java
 new file mode 100644
-index 00000000..bde5a103
+index 00000000..74cb7692
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Updates.java
 @@ -0,0 +1,445 @@
@@ -18849,7 +18851,7 @@ index 00000000..bde5a103
 +    static Found newer(JSONObject release, String current) {
 +        if (release.optBoolean("draft") || release.optBoolean("prerelease")) return null;
 +        String tag = release.optString("tag_name", "");
-+        if (!tag.matches("v\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}")) return null;
++        if (!tag.matches("v\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}(\\.\\d{1,4})?")) return null;
 +        String version = tag.substring(1);
 +        if (compare(version, current) <= 0) return null;
 +        JSONArray assets = release.optJSONArray("assets");
@@ -18865,11 +18867,11 @@ index 00000000..bde5a103
 +        return null;
 +    }
 +
-+    /** Compare x.y.z versions (anything after a dash, as in 0.5.1-debug, is ignored). */
++    /** Compare x.y.z.w versions (anything after a dash, as in 0.5.1-debug, is ignored). */
 +    static int compare(String a, String b) {
 +        String[] x = a.split("-")[0].split("\\.");
 +        String[] y = b.split("-")[0].split("\\.");
-+        for (int i = 0; i < 3; i++) {
++        for (int i = 0; i < 4; i++) {
 +            int p = i < x.length ? parse(x[i]) : 0;
 +            int q = i < y.length ? parse(y[i]) : 0;
 +            if (p != q) return p < q ? -1 : 1;

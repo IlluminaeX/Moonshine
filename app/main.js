@@ -3303,7 +3303,7 @@ app.whenReady().then(() => {
     if (message) mainWindow.webContents.once('did-finish-load', () => notifyRenderer('app:toast', message));
   }
 
-  arcade.init({ say, windowShareBusy, apollo, hub, store, tunnels, moonlight, notifyRenderer, showWindow, reachCache, pairWith: (t, o) => pairWith(t, o), startStream: (t, a) => startStream(t, a) });
+  arcade.init({ P, say, windowShareBusy, apollo, hub, store, tunnels, moonlight, notifyRenderer, showWindow, reachCache, pairWith: (t, o) => pairWith(t, o), startStream: (t, a) => startStream(t, a) });
   partyBar.init({ arcade, isStreaming: () => Boolean(streamProcess) });
   watchGuests();
   startInvites();
