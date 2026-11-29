@@ -307,7 +307,7 @@ async function presence(env, ctx, me, body, request) {
     busy: !phone && body.busy ? 1 : 0,
     guests: phone ? 0 : Math.min(Math.max(Number(body.guests) || 0, 0), 64),
     tunnel: body.tunnel ? 1 : 0,
-    version: /^\d{1,4}\.\d{1,4}\.\d{1,4}(-[\w.]{1,20})?$/.test(String(body.version || '')) ? String(body.version) : '',
+    version: /^\d{1,4}\.\d{1,4}\.\d{1,4}(\.\d{1,4})?(-[\w.]{1,20})?$/.test(String(body.version || '')) ? String(body.version) : '',
     game: phone ? '' : cleanText(body.game, 80),
     kind,
     dnd: body.dnd ? 1 : 0,
@@ -1519,15 +1519,14 @@ export class PartyRoom extends DurableObject {
     if (url.pathname === '/connect') {
       const user = url.searchParams.get('user') || '';
       if (!/^\d+$/.test(user)) return new Response('bad user', { status: 400 });
-      for (const old of this.ctx.getWebSockets(user)) {
-        try { old.close(4000, 'replaced'); } catch { /* closing */ }
-      }
+      // The same account can be in the chat from several devices at once: it is announced once, when its first connects
+      const alreadyHere = this.ctx.getWebSockets(user).length > 0;
       const pair = new WebSocketPair();
       this.ctx.acceptWebSocket(pair[1], [user]);
       const who = { user: Number(user), name: (url.searchParams.get('name') || 'Player').slice(0, 40), host: url.searchParams.get('host') === '1', last: 0 };
       pair[1].serializeAttachment(who);
       pair[1].send(JSON.stringify({ type: 'history', messages: (await this.ctx.storage.get('history')) || [] }));
-      await this.say(null, `${who.name} joined`);
+      if (!alreadyHere) await this.say(null, `${who.name} joined`);
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
     if (url.pathname === '/kick' && request.method === 'POST') {

@@ -6572,7 +6572,7 @@ zPnqxfwjX{|aSrz{0F|u>MyTG-hVWyX<*i}H<lnObcYAk-@Va7#mBe@*KBc#ov4O_}
 o{~#ggt002o+(Ha`4l=(}6dNpaT|VO;2>4lATsZa4%q{x=0R7OAGynhq
 
 diff --git a/app/src/main/java/com/limelight/AppView.java b/app/src/main/java/com/limelight/AppView.java
-index ea0cf3ec..b7519526 100755
+index ea0cf3ec..b8b8301a 100755
 --- a/app/src/main/java/com/limelight/AppView.java
 +++ b/app/src/main/java/com/limelight/AppView.java
 @@ -79,6 +79,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
@@ -6690,7 +6690,7 @@ index ea0cf3ec..b7519526 100755
                  }
              }
          });
-@@ -736,13 +790,40 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -736,13 +790,61 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
  
      @Override
      public int getAdapterFragmentLayoutId() {
@@ -6704,6 +6704,27 @@ index ea0cf3ec..b7519526 100755
 +    /** On a TV the remote starts on the apps (the list may fill in after the screen opens), not on the buttons around them. */
 +    private void focusAppsOnTv() {
 +        if (com.moonshine.Tv.is(this) && appsList != null && !appsList.hasFocus()) appsList.requestFocus();
++    }
++
++    /** On a TV any press of the remote's arrows first lands on the apps, whatever else held the focus. */
++    @Override
++    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
++        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && appsList != null && !appsList.hasFocus()
++                && com.moonshine.Tv.is(this)) {
++            switch (event.getKeyCode()) {
++                case android.view.KeyEvent.KEYCODE_DPAD_UP:
++                case android.view.KeyEvent.KEYCODE_DPAD_DOWN:
++                case android.view.KeyEvent.KEYCODE_DPAD_LEFT:
++                case android.view.KeyEvent.KEYCODE_DPAD_RIGHT:
++                case android.view.KeyEvent.KEYCODE_DPAD_CENTER:
++                case android.view.KeyEvent.KEYCODE_ENTER:
++                    appsList.requestFocus();
++                    break;
++                default:
++                    break;
++            }
++        }
++        return super.dispatchKeyEvent(event);
 +    }
 +
      @Override
