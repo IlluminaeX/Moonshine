@@ -2,6 +2,20 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.4",
+      "new": [
+        "Updating now shows one progress bar for the whole update, then Moonshine closes and restarts by itself.",
+        "Friends’ PCs connect on their own: Android phones pair quietly in the background, and dropping files on a friend’s PC connects first.",
+        "The Devices window opens from a gear button, and dropdowns match the Moonshine theme.",
+        "The stars in the background drift gently with your cursor.",
+        "Friends’ phones show their real device names."
+      ],
+      "fixes": [
+        "Removed Pause hosting: hosting is simply on or off.",
+        "Desktop no longer counts as a favourite game on profiles."
+      ]
+    },
+    {
       "version": "0.9.3",
       "new": [
         "Files: everyone can send and receive with a Save or Decline prompt. One option per person, Bypass file restrictions, turns the prompts off.",
