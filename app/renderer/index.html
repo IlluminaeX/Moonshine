@@ -30,7 +30,7 @@
     </button>
     <button class="tab active" data-tab="friends">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="m10 8.5 4 2-4 2z" fill="currentColor"/></svg>
-      <span>Connect</span>
+      <span>Friends</span>
     </button>
     <button class="tab" data-tab="arcade">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="8" width="20" height="11" rx="4"/><path d="M7 11v5M4.5 13.5h5"/><circle cx="15.5" cy="12.5" r="1" fill="currentColor"/><circle cx="18" cy="15" r="1" fill="currentColor"/></svg>
@@ -64,7 +64,7 @@
     <section id="tab-friends" class="page active">
       <div id="host-list-view">
         <header>
-          <h1>Connect</h1>
+          <h1>Friends</h1>
           <div class="actions">
             <button id="refresh-friends" class="secondary">Refresh</button>
           </div>
@@ -75,7 +75,7 @@
           <label class="check small" title="A notification when a friend comes online or starts streaming a game"><input type="checkbox" id="friend-alerts"> Notify me</label>
           <label class="check small" title="No notifications, and invites to play are answered “not now”. Requests to stream from this PC still ask."><input type="checkbox" id="dnd"> Do not disturb</label>
         </div>
-        <p class="hint">Your PCs and your friends’ PCs. Add friends by username. Click a PC’s name for its games.</p>
+        <p class="hint">Your PCs and your friends’ PCs. Add friends by username. Press Connect on a PC for its games.</p>
         <div id="friend-account" class="panel friend-account hidden"></div>
         <div id="invite-links" class="panel invite-links hidden"></div>
         <div id="friend-requests" class="friend-requests hidden"></div>
@@ -97,7 +97,6 @@
             <button id="quit-app" class="secondary">Close running game</button>
           </div>
         </header>
-        <label class="check small" title="Join without a controller or any control: you only see and hear the stream, and take no controller slot."><input type="checkbox" id="watch-only"> Watch only (no controller)</label>
         <div class="host-view-sub">
           <p id="host-view-meta" class="hint"></p>
           <label class="volume-boost" title="Makes this PC's stream louder, for when its own volume is turned down. Loud parts are kept from crackling.">
@@ -199,7 +198,7 @@
         <label class="check">Open on
           <select id="start-tab">
             <option value="host">Host</option>
-            <option value="friends">Connect</option>
+            <option value="friends">Friends</option>
             <option value="arcade">Arcade</option>
             <option value="settings">Settings</option>
           </select>
@@ -531,7 +530,7 @@
           <button id="arcade-new" class="secondary">Open a party</button>
         </div>
       </header>
-      <div id="arcade-signin" class="panel hidden"><p class="hint">Sign in on the Connect tab to use the Arcade.</p></div>
+      <div id="arcade-signin" class="panel hidden"><p class="hint">Sign in on the Friends tab to use the Arcade.</p></div>
       <div id="arcade-create" class="panel hidden">
         <div class="label">Open a party</div>
         <p class="hint">Players join your stream of one game. They get a controller and can’t do anything else on your PC. They connect directly to your PC, so they can see your IP address.</p>
@@ -573,14 +572,6 @@
             <div id="service-state" class="value">Checking…</div>
           </div>
           <div class="actions">
-            <select id="pause-hosting" class="secondary-select hidden" title="Let nobody stream from this PC for a while, without turning hosting off">
-              <option value="">Pause…</option>
-              <option value="30">For 30 minutes</option>
-              <option value="60">For 1 hour</option>
-              <option value="120">For 2 hours</option>
-              <option value="-1">Until I resume</option>
-            </select>
-            <button id="resume-hosting" class="hidden">Resume</button>
             <button id="toggle-service">…</button>
           </div>
         </div>
@@ -641,10 +632,9 @@
           <button id="save-audio">Apply</button>
         </div>
       </div>
-
       <div class="panel">
-        <h2>Devices</h2>
-        <p class="hint">Devices paired with this PC. With “Ask before streaming” on, you get a popup to allow each stream. Remove a device to revoke it completely.</p>
+        <h2>New devices</h2>
+        <p class="hint">What a device can do the first time it pairs with this PC. Manage each person from the gear on their card in the Friends tab.</p>
         <div class="detail-row new-device-perm">
           <label for="new-device-perm" class="detail-label">New devices can</label>
           <select id="new-device-perm">
@@ -653,7 +643,6 @@
             <option value="watch">Only watch</option>
           </select>
         </div>
-        <div id="clients" class="list"></div>
       </div>
     </section>
   </main>
@@ -769,8 +758,17 @@
   <div id="toast" class="toast" role="status"></div>
   <script src="apollo-schema.js"></script>
   <script src="sounds.js"></script>
+  <script src="select.js"></script>
   <script src="app.js"></script>
   <script src="callbar.js"></script>
+<div id="clients-dialog" class="overlay hidden">
+  <div class="dialog wide">
+    <h2 id="clients-title">Devices</h2>
+    <p class="hint" id="clients-hint">With “Ask before streaming” on, you get a popup to allow each stream. Remove someone to revoke them completely.</p>
+    <div id="clients" class="list"></div>
+    <div class="actions"><button id="clients-close" class="secondary">Close</button></div>
+  </div>
+</div>
 <div id="invite-dialog" class="overlay hidden">
   <div class="dialog">
     <h2>Invite <span id="invite-who"></span></h2>

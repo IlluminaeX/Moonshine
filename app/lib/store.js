@@ -49,11 +49,9 @@ const defaults = {
   newDevicePerm: 'controller',
   // Host device uuids seen so far; any other device is new and gets newDevicePerm (null: not looked yet)
   knownDevices: null,
-  // Hosting paused: until when (ms; -1 until resumed by hand; 0 not paused), and the devices that
-  // could stream without asking before the pause (uuid -> true), to let them again afterwards
   hostingOff: false, // hosting turned off by hand: the host keeps running but is closed to everyone
-  filePermsGranted: false, // every device paired before 0.8.0 was allowed to send files, once
-  pausedUntil: 0,
+  // The devices that could stream without asking before hosting was turned off (uuid -> true), to let them again afterwards
+  fileBypass: {}, // account name (lower case) -> true: that person's files need no asking and may be accepted by themselves
   pauseSkipped: {},
   // Do not disturb: until when (ms; -1 until turned off; 0 off)
   dndUntil: 0,

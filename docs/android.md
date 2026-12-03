@@ -18,7 +18,7 @@ Tap a PC's **...** to rename it, wake it, send it files, change its stream setti
 ## Files
 - **Send:** "Send files" on a PC you're paired with, on one of your other phones or TVs, or on a friend's phone. Sending runs in the background: you keep using the app, and a notification shows the progress with a Cancel button.
 - **Phone to phone or TV:** the file goes straight from your phone, so both devices need to be on the same Wi-Fi (or on Tailscale), and your phone has to stay on while it sends.
-- **Receive:** a friend gets asked "Save / Decline" every time, your own devices just save. Files go to Downloads/Moonshine. Do not disturb and paused hosting turn friends away, never your own devices. Moonshine has to be open to receive.
+- **Receive:** a friend gets asked "Save / Decline" every time, your own devices just save. Files go to Downloads/Moonshine. Do not disturb and turning hosting off turn friends away, never your own devices. Moonshine has to be open to receive.
 - **Transfers:** the account sheet and the banner on Computers and Friends open the Transfers screen. It shows the percent for every file, who cancelled, and Open for finished ones. Both sides see the same.
 
 ## Android TV
@@ -37,7 +37,6 @@ Someone without an account can send you an invite link. Open it, tap Join, and y
 
 ## Help
 - **Report a problem:** in Settings, Help. It sends what you typed, the app version, your phone model and a short log (addresses removed) to Moonshine. **Export log** saves the same kind of file instead.
-- **Watch only:** tap the ⋮ on a PC and choose Connect and watch only. No controller is used and nothing you do reaches the PC.
 - **Profile:** in a friend's menu. It shows the games they play most and played lately (only games they share).
 - **Quality memory:** after a long stream that kept stuttering, Moonshine starts the next one on the same network at a lower bitrate and tells you so. The speed test says Good, OK or Poor.
 - **No PC shows up:** open Moonshine on the PC and check it's signed in with the same account. A friend's PC only shows while they're hosting.

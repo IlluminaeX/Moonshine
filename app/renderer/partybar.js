@@ -46,8 +46,14 @@ function paintPeople() {
 
 function setMinimized(on) {
   document.body.classList.toggle('pb-min', on);
-  $('#pb-min').textContent = on ? 'Open' : 'Minimize';
-  $('#pb-min').title = on ? 'Show the chat again' : 'Shrink to the title bar';
+  $('#pb-min').title = 'Shrink to a small circle';
+}
+
+function toggleMinimized() {
+  const on = !document.body.classList.contains('pb-min');
+  seen = state ? (state.messages || []).length : 0;
+  setMinimized(on);
+  window.moonshineBar.minimize(on).catch(() => {});
 }
 
 window.moonshineBar.onState((s) => {
@@ -56,7 +62,9 @@ window.moonshineBar.onState((s) => {
   state = s;
   const unread = s.minimized ? Math.max(0, (s.messages || []).length - seen) : 0;
   $('#pb-title').textContent = s.title || 'Party';
-  $('#pb-sub').textContent = ` · ${s.players}/${s.max}${s.role === 'host' ? ' · you host' : s.hostName ? ` · ${s.hostName}` : ''}${unread ? ` · ${unread} new` : ''}`;
+  $('#pb-sub').textContent = ` · ${s.players}/${s.max}${s.role === 'host' ? ' · you host' : s.hostName ? ` · ${s.hostName}` : ''}`;
+  $('#pb-badge').textContent = unread > 9 ? '9+' : String(unread);
+  $('#pb-badge').classList.toggle('hidden', !unread);
   $('#pb-leave').textContent = s.role === 'host' ? 'Close' : 'Leave';
   paintLog(s.messages || []);
   if (!$('#pb-people-list').classList.contains('hidden')) paintPeople();
@@ -70,12 +78,8 @@ $('#pb-people').addEventListener('click', () => {
   box.classList.toggle('hidden');
   if (!box.classList.contains('hidden')) paintPeople();
 });
-$('#pb-min').addEventListener('click', () => {
-  const on = !document.body.classList.contains('pb-min');
-  seen = state ? (state.messages || []).length : 0;
-  setMinimized(on);
-  window.moonshineBar.minimize(on).catch(() => {});
-});
+$('#pb-min').addEventListener('click', toggleMinimized);
+$('#pb-dot').addEventListener('click', toggleMinimized);
 $('#pb-leave').addEventListener('click', async (e) => {
   if (!confirmLeave) {
     confirmLeave = true;

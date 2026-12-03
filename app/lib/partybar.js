@@ -9,7 +9,7 @@ const { BrowserWindow, ipcMain, screen } = require('electron');
 
 const WIDTH = 340;
 const HEIGHT = 260;
-const MIN_HEIGHT = 44; // minimised: just the title bar
+const MIN_SIZE = 44; // minimised: a small round button
 const MARGIN = 16;
 const CHECK_MS = 1500;
 
@@ -45,10 +45,11 @@ function snapshot() {
 function create() {
   const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
   win = new BrowserWindow({
-    width: WIDTH,
-    height: minimized ? MIN_HEIGHT : HEIGHT,
+    width: minimized ? MIN_SIZE : WIDTH,
+    height: minimized ? MIN_SIZE : HEIGHT,
     x: area.x + MARGIN,
-    y: area.y + area.height - (minimized ? MIN_HEIGHT : HEIGHT) - MARGIN,
+    y: area.y + area.height - (minimized ? MIN_SIZE : HEIGHT) - MARGIN,
+    transparent: true,
     frame: false,
     resizable: false,
     maximizable: false,
@@ -57,7 +58,7 @@ function create() {
     skipTaskbar: true,
     show: false,
     title: 'Moonshine party',
-    backgroundColor: '#19131f',
+    backgroundColor: '#00000000',
     webPreferences: { preload: path.join(__dirname, '..', 'partybar-preload.js') },
   });
   win.setAlwaysOnTop(true, 'screen-saver');
@@ -88,13 +89,14 @@ function tick() {
   }
 }
 
-// Minimised, the bar is only its title bar; it keeps its place at the bottom of the screen
+// Minimised, the bar is a small round button (click it to open the chat again); it keeps its corner of the screen
 ipcMain.handle('partybar:minimize', (event, on) => {
   if (!win || event.sender !== win.webContents) return;
   minimized = Boolean(on);
-  const height = minimized ? MIN_HEIGHT : HEIGHT;
+  const width = minimized ? MIN_SIZE : WIDTH;
+  const height = minimized ? MIN_SIZE : HEIGHT;
   const { x, y, height: was } = win.getBounds();
-  win.setBounds({ x, y: y + was - height, width: WIDTH, height });
+  win.setBounds({ x, y: y + was - height, width, height });
   lastSent = '';
 });
 ipcMain.handle('partybar:say', (event, text) => {

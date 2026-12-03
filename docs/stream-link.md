@@ -44,7 +44,7 @@ than `127.0.0.1`/`localhost` are refused.
   an older Moonshine just sees "Desktop".
 - `ok` is true if at least one friend was invited. `error` holds the reason for any that failed, for
   example "Hosting didn't start..." (the Windows prompt was declined) or "dave isn't in your friends list."
-- **Inviting turns hosting on if it's off:** it ends a pause and starts the host service. Starting a service
+- **Inviting turns hosting on if it's off:** it turns it back on and starts the host service. Starting a service
   needs administrator rights, so **Windows shows its permission (UAC) prompt**. That's expected, and the
   user must click Yes. Declining gives "Hosting didn't start...".
 - It can take up to about 15 seconds right after Moonshine starts (it connects to the friends service),

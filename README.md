@@ -21,11 +21,11 @@ Under the hood the host is a build of [Apollo](https://github.com/ClassicOldSong
 **Host** is where you control your own PC.
 
 - **You decide who streams.** Every device asks first by default, and you get an Allow / Decline popup (or tick "don't ask again" for that device). If Moonshine isn't running, devices that have to ask are turned away.
-- **Stop hosting** closes the PC to everyone but leaves the host running, so you can still manage devices. **Pause** does the same for 30 minutes to a few hours.
+- **Stop hosting** closes the PC to everyone but leaves the host running, so you can still manage devices.
 - **Devices:** rename, disconnect or remove a device, and set what it can do (keyboard, mouse, controller, clipboard, files, and so on). New devices, and devices paired before 0.8.0, may send you files, and you still click Accept on each one.
 - Friends pair with each other automatically. Any other Moonlight client gets a box to type the PIN it shows.
 
-**Settings** has Moonshine's own options, per-PC stream settings (resolution, frame rate, bitrate, codec, HDR, virtual display), and all of the host's settings, with the rarely needed ones under Advanced. **Beta** holds features that haven't had much real-world use yet (auto-tuned quality and steadier Wi-Fi).
+**Settings** has Moonshine's own options, per-PC stream settings (resolution, frame rate, bitrate, codec, HDR, virtual display), and all of the host's settings, with the rarely needed ones under Advanced. **Beta** holds features that haven't had much real-world use yet (auto-tuned quality).
 
 Also in there: per-app audio capture (stream everything except Discord, say), a "Save log for support" button, and a local API that a Steam plugin can use to invite friends ([docs/stream-link.md](docs/stream-link.md)).
 

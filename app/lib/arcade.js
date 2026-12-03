@@ -92,7 +92,17 @@ async function open(opts) {
   }
   if (!app) throw new Error('Choose the game or app to play.');
   // Start it now so people who join find it running (they can't start apps themselves)
-  if (all.current_app !== app.uuid) await deps.apollo.launchApp(app.uuid);
+  if (all.current_app !== app.uuid) {
+    await deps.apollo.launchApp(app.uuid);
+    // Some launchers close or hand over to another program right away. Joiners would then be asked to quit what is
+    // really running, so don't open the party unless the app stays up.
+    let up = false;
+    for (let i = 0; i < 8 && !up; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      up = ((await deps.apollo.getApps().catch(() => ({}))).current_app === app.uuid);
+    }
+    if (!up) throw new Error(`${app.name} didn’t start on this PC, so friends couldn’t join it. Start it yourself, then open the party.`);
+  }
   if (win) await deps.apollo.setWindowShare(win.hwnd);
   const name = win ? win.title : app.name;
   let res;
@@ -243,7 +253,11 @@ async function play() {
     if (!res.ok) throw new Error(res.reason === 'cancelled' ? 'Joining cancelled.' : `Couldn’t pair with ${name}. Ask the host to check their party.`);
     apps = await deps.moonlight.listApps(address);
   }
-  const appName = (apps && apps[0] && apps[0].name) || mine.game;
+  // Ask for the party's own app: asking for any other makes the player offer to quit the running one. A shared window
+  // runs on the Desktop entry, and its party is named after the window.
+  const list = apps || [];
+  const pick = list.find((a) => a.name === mine.game) || list.find((a) => a.name === 'Desktop' && !list.some((b) => b.name === mine.game));
+  const appName = (pick || list[0] || {}).name || mine.game;
   if (!appName) throw new Error('The party’s game isn’t running yet. Try again in a moment.');
   deps.reachCache.set(host.uuid, { at: Date.now(), address, paired: true });
   deps.startStream(target, appName);

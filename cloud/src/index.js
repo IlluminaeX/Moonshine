@@ -339,6 +339,7 @@ const GAMES_KEPT = 40;
 
 /** Counts a game the person started playing, for their profile (a PC only reports a game when they share it). */
 async function rememberGame(env, userId, game, now) {
+  if (/^desktop$/i.test(game)) return; // the desktop is not a game
   await env.DB.batch([
     env.DB.prepare('INSERT INTO user_games (user_id, game, plays, last) VALUES (?1, ?2, 1, ?3) ON CONFLICT(user_id, game) DO UPDATE SET plays = plays + 1, last = ?3').bind(userId, game, now),
     env.DB.prepare('DELETE FROM user_games WHERE user_id = ?1 AND game NOT IN (SELECT game FROM user_games WHERE user_id = ?1 ORDER BY last DESC LIMIT ?2)').bind(userId, GAMES_KEPT),
@@ -351,8 +352,8 @@ async function friendProfile(env, me, url) {
   const them = name.toLowerCase() === String(me.username || '').toLowerCase() ? { id: me.user_id, username: me.username } : await acceptedFriend(env, me, name);
   if (!them) return fail(404, 'They aren’t on your friends list.');
   const [fav, recent] = await env.DB.batch([
-    env.DB.prepare('SELECT game, plays FROM user_games WHERE user_id = ? ORDER BY plays DESC, last DESC LIMIT 5').bind(them.id),
-    env.DB.prepare('SELECT game, last FROM user_games WHERE user_id = ? ORDER BY last DESC LIMIT 5').bind(them.id),
+    env.DB.prepare("SELECT game, plays FROM user_games WHERE user_id = ? AND game <> 'Desktop' COLLATE NOCASE ORDER BY plays DESC, last DESC LIMIT 5").bind(them.id),
+    env.DB.prepare("SELECT game, last FROM user_games WHERE user_id = ? AND game <> 'Desktop' COLLATE NOCASE ORDER BY last DESC LIMIT 5").bind(them.id),
   ]);
   return json({ username: them.username, favourites: fav.results, recent: recent.results });
 }

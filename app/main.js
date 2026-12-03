@@ -45,6 +45,7 @@ let streamStarting = false;
 let pairProcess = null;
 
 const icon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'moonshine.png'));
+app.setAppUserModelId('Moonshine.App'); // the player uses the same id (patches/moonlight-qt.patch), so Windows shows one taskbar button for both
 const BOX_ART_DIR = path.join(process.env.LOCALAPPDATA || '', 'Moonshine', 'Moonshine', 'cache', 'boxart');
 
 // A second copy (a link click, a second shortcut) only hands its arguments to the running one and quits.
@@ -121,21 +122,8 @@ async function refreshTray() {
   const state = await apollo.serviceState();
   const recent = store.get('recentHosts');
   const update = updater.getState();
-  const paused = isPaused();
   const dnd = isDnd();
-  tray.setToolTip(['Moonshine', isHostingOff() ? 'hosting off' : paused ? 'hosting paused' : '', dnd ? 'do not disturb' : ''].filter(Boolean).join(' · '));
-  const pauseItems = state !== 'running' || isHostingOff() ? [] : paused ? [{
-    label: `Resume hosting (paused${untilText(store.get('pausedUntil'))})`,
-    click: () => resumeHosting().then(() => notifyRenderer('app:toast', 'Hosting resumed.')),
-  }] : [{
-    label: 'Pause hosting',
-    submenu: [
-      { label: 'For 30 minutes', click: () => pauseHosting(Date.now() + 30 * 60000) },
-      { label: 'For 1 hour', click: () => pauseHosting(Date.now() + 60 * 60000) },
-      { label: 'For 2 hours', click: () => pauseHosting(Date.now() + 120 * 60000) },
-      { label: 'Until I resume', click: () => pauseHosting(-1) },
-    ],
-  }];
+  tray.setToolTip(['Moonshine', isHostingOff() ? 'hosting off' : '', dnd ? 'do not disturb' : ''].filter(Boolean).join(' · '));
   const dndItem = dnd ? {
     label: `Turn off Do not disturb${untilText(store.get('dndUntil')) ? ` (on${untilText(store.get('dndUntil'))})` : ''}`,
     click: () => setDnd(0),
@@ -165,7 +153,6 @@ async function refreshTray() {
         notifyRenderer('host:changed');
       },
     },
-    ...pauseItems,
     dndItem,
     ...(recent.length ? [{
       label: 'Connect to',
@@ -338,9 +325,12 @@ async function promptForPin(request) {
   await apollo.submitPin(choice.pin, choice.name, 0, request.id);
   const added = await waitForNewClient(before, 8000);
   if (added) {
-    rememberUser(added.uuid, device && device.user);
+    // A friend connecting directly is known by their Moonshine name, so files can be sent to them
+    const friendUser = (tunnels.friendForSource(request.address) || {}).username;
+    const owner = friendUser || (device && device.user);
+    rememberUser(added.uuid, owner);
     await setUpNewDevice(added).catch(() => {});
-    await replaceStaleDevice(added, device && device.user).catch(() => {});
+    await replaceStaleDevice(added, owner).catch(() => {});
     notifyRenderer('app:toast', `Paired with ${added.name}. It will ask before each stream.`);
     notifyRenderer('host:changed');
   } else {
@@ -352,13 +342,13 @@ async function promptForPin(request) {
 async function promptForStream(request) {
   const src = tunnels.friendForSource(request.address);
   if (src && src.invite) { // an invite guest: the link was the yes, for as long as it lasts
-    const ok = inviteLive(src.invite) && !isPaused();
+    const ok = inviteLive(src.invite) && !isHostingOff();
     if (ok) letIn.set(request.uuid, Date.now());
     await apollo.decideStream(request.id, ok);
     return;
   }
   if (src && src.party) { // a party member: being let into the party was the yes
-    const ok = arcade.live(src.party) && !isPaused();
+    const ok = arcade.live(src.party) && !isHostingOff();
     if (ok) letIn.set(request.uuid, Date.now());
     await apollo.decideStream(request.id, ok);
     return;
@@ -445,15 +435,31 @@ function markDownloaded(file) {
 /** True when a paired device is on this PC's own account (your phone), which needs no asking to send a file. */
 function isOwnDevice(uuid) {
   const me = service.username();
-  const owner = ((store.get('pairedDevices') || {})[uuid] || {}).user;
+  const owner = deviceUser(uuid);
   return Boolean(me && owner && owner.toLowerCase() === me.toLowerCase());
+}
+
+const deviceUser = (uuid) => ((store.get('pairedDevices') || {})[uuid] || {}).user || '';
+/** "Bypass file restrictions" was switched on for this person (their account name, all their devices). */
+const fileBypass = (user) => Boolean(user) && Boolean((store.get('fileBypass') || {})[String(user).toLowerCase()]);
+/** Your own devices and people with the bypass option: no asking, and no limits on files. */
+const filesUnrestricted = (uuid) => isOwnDevice(uuid) || fileBypass(deviceUser(uuid));
+
+const DRIVING_MS = 1500;
+/**
+ * True when someone without the bypass option is steering this PC's mouse right now. A guest could otherwise
+ * drag a file onto their own picture, or click Accept on their own offer, while nobody is at this PC.
+ */
+async function guestDriving() {
+  const guests = await apollo.guests().catch(() => []);
+  return guests.some((g) => !filesUnrestricted(g.uuid) && [g.mouse, g.touch].some((ms) => ms >= 0 && ms < DRIVING_MS));
 }
 
 /** A paired device wants to send this PC's user a file. */
 async function promptForFile(f) {
   const name = cleanFileName(f.name);
   const ext = path.extname(name);
-  if (isOwnDevice(f.uuid)) { // your own phone: no need to ask yourself
+  if (filesUnrestricted(f.uuid)) { // your own device, or someone with the bypass option: no asking
     await apollo.decideFile(f.id, true).catch(() => {});
     setTransfer({ id: `in:${f.id}`, dir: 'in', name, pc: f.from, size: f.size, sent: 0, state: 'receiving' });
     return;
@@ -471,6 +477,11 @@ async function promptForFile(f) {
     decline: 'Decline',
   });
   if (choice.cancelled) return; // the sender gave up, or it timed out
+  if (choice.ok && await guestDriving()) { // the "Accept" click came from a guest's mouse
+    await apollo.decideFile(f.id, false).catch(() => {});
+    notifyRenderer('app:toast', 'A guest is using this PC’s mouse, so the file was declined. Try again when you’re at your PC.');
+    return;
+  }
   await apollo.decideFile(f.id, choice.ok).catch(() => {});
   if (choice.ok) setTransfer({ id: `in:${f.id}`, dir: 'in', name, pc: f.from, size: f.size, sent: 0, state: 'receiving' });
 }
@@ -607,7 +618,7 @@ const phoneOffers = new Map(); // offer id -> { transfer id, name, pc, device, s
 
 async function sendToPhone(user, device, phoneName, paths) {
   const ownPhone = user === 'me' || (Boolean(user) && Boolean(service.username()) && user.toLowerCase() === service.username().toLowerCase()); // 'me' is your own card
-  if (isPaused() && !ownPhone) throw new Error('Hosting is off or paused, so files can’t be sent from this PC. Turn hosting on in the Host tab.');
+  if (isHostingOff() && !ownPhone) throw new Error('Hosting is off, so files can’t be sent from this PC. Turn hosting on in the Host tab.');
   await offerFiles(phoneName || user, paths, (self) => ({ device, hostUuid: self.uuid }));
 }
 
@@ -623,6 +634,7 @@ async function sendToGuest(user, label, paths) {
 
 /** Offer each file through the friends service: `target(self)` says who gets the offer. */
 async function offerFiles(who, paths, target) {
+  if (await guestDriving()) throw new Error('A guest is using this PC’s mouse right now, so files can’t be sent from it.');
   if (!hub.isConnected()) throw new Error('Moonshine isn’t connected to its service right now.');
   if ((await apollo.serviceState()) !== 'running') throw new Error('Turn on hosting in the Host tab first. Files are fetched from this PC’s host.');
   const cfg = await apollo.getConfig().catch(() => ({}));
@@ -759,35 +771,16 @@ async function joinInvite(inv) {
 // set chosen in the Devices list, however it paired; devices paired before keep theirs.
 
 const P = { list: 1 << 24, view: 1 << 25, launch: 1 << 26, controller: 1 << 8, touch: 1 << 9, pen: 1 << 10,
-  mouse: 1 << 11, keyboard: 1 << 12, clipboardSet: 1 << 16, clipboardRead: 1 << 17, upload: 1 << 18, download: 1 << 19 };
+  mouse: 1 << 11, keyboard: 1 << 12, clipboardSet: 1 << 16, clipboardRead: 1 << 17 };
 const NEW_DEVICE_PERMS = {
-  controller: P.list | P.view | P.launch | P.controller | P.upload, // sending files is on by default; the host still asks before saving each one
+  controller: P.list | P.view | P.launch | P.controller,
   full: P.list | P.view | P.launch | P.controller | P.touch | P.pen | P.mouse | P.keyboard
-    | P.clipboardSet | P.clipboardRead | P.upload | P.download,
+    | P.clipboardSet | P.clipboardRead,
   watch: P.list | P.view,
 };
 
 function newDevicePerm() {
   return (NEW_DEVICE_PERMS[store.get('newDevicePerm')] ?? NEW_DEVICE_PERMS.controller) >>> 0;
-}
-
-/**
- * Once, after updating to 0.8.0: every device paired before may send files to this PC. Each file still
- * needs a click on Accept here, so this only lets a device ask. New devices get it by default too.
- */
-let filePermsRunning = false;
-async function grantFilePerms() {
-  if (store.get('filePermsGranted') || filePermsRunning) return;
-  filePermsRunning = true;
-  try {
-    for (const c of await apollo.listClients()) {
-      const perm = Number(c.perm) >>> 0;
-      if ((perm & P.upload) !== P.upload) await apollo.updateClient(c, { perm: (perm | P.upload) >>> 0 });
-    }
-    store.set('filePermsGranted', true);
-  } finally {
-    filePermsRunning = false;
-  }
 }
 
 function markKnown(uuids) {
@@ -835,14 +828,10 @@ async function setUpUnknownDevices(clients) {
 }
 
 // ---- Host: pausing, and do not disturb ---------------------------------------------------------
-// Pausing keeps the host engine running (stopping it needs a Windows admin prompt each time) but
-// lets nobody in: every device has to ask, every ask is declined, and anyone watching is
-// disconnected. Friends see this PC as not hosting. Do not disturb silences notifications.
-
-// "Hosting off" keeps the host running (it costs next to nothing idle) but closed: no streams, no pairing,
-// friends see the PC as not hosting. That way devices can still be managed while hosting is off.
+// "Hosting off" keeps the host engine running (stopping it needs a Windows admin prompt each time) but closed:
+// every device has to ask, every ask is declined, anyone watching is disconnected, no pairing, and friends see
+// the PC as not hosting. That way devices can still be managed while hosting is off. Do not disturb silences notifications.
 const isHostingOff = () => Boolean(store.get('hostingOff'));
-const isPaused = () => { const u = store.get('pausedUntil'); return isHostingOff() || u === -1 || u > Date.now(); };
 const isDnd = () => { const u = store.get('dndUntil'); return u === -1 || u > Date.now(); };
 const clockTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const untilText = (u) => (u === -1 ? '' : ` until ${clockTime(u)}`);
@@ -855,7 +844,7 @@ function nextMorning() {
   return d.getTime();
 }
 
-/** While paused: every device asks first (remembering which didn't have to), and nobody stays connected. */
+/** While hosting is off: every device asks first (remembering which didn't have to), and nobody stays connected. */
 async function enforcePause(clients) {
   const skipped = { ...store.get('pauseSkipped') };
   for (const c of clients) {
@@ -873,14 +862,6 @@ function hostingChanged() {
   presenceOnce();
 }
 
-async function pauseHosting(until) {
-  store.set('pausedUntil', until);
-  const clients = await apollo.listClients().catch(() => []);
-  await enforcePause(clients);
-  hostingChanged();
-  notifyRenderer('app:toast', `Hosting paused${untilText(until)}. Nobody can stream from this PC.`);
-}
-
 /** Turn hosting off: the host stays up, closed to everyone. */
 async function stopHosting() {
   store.set('hostingOff', true);
@@ -892,7 +873,6 @@ async function stopHosting() {
 async function resumeHosting() {
   const skipped = store.get('pauseSkipped');
   store.set('hostingOff', false);
-  store.set('pausedUntil', 0);
   store.set('pauseSkipped', {});
   const clients = await apollo.listClients().catch(() => []);
   for (const c of clients) {
@@ -912,18 +892,12 @@ function dndState() {
   return { on: isDnd(), until: store.get('dndUntil') };
 }
 
-/** Every 15 seconds: end a pause or do not disturb whose time is up. */
+/** Every 15 seconds: end a do not disturb whose time is up. */
 function checkSchedules() {
-  const p = store.get('pausedUntil');
-  if (p > 0 && p <= Date.now()) {
-    resumeHosting().then(() => showBalloon('Hosting resumed', 'Friends and your devices can stream from this PC again.', 'host'));
-  }
   const d = store.get('dndUntil');
   if (d > 0 && d <= Date.now()) setDnd(0);
 }
 
-ipcMain.handle('host:pause', (_e, minutes) => pauseHosting(minutes > 0 ? Date.now() + minutes * 60000 : -1));
-ipcMain.handle('host:resume', () => resumeHosting());
 ipcMain.handle('host:setNewDevicePerm', (_e, preset) => {
   if (!NEW_DEVICE_PERMS[preset]) throw new Error('Unknown permission set.');
   store.set('newDevicePerm', preset);
@@ -1112,7 +1086,7 @@ async function watchGuests() {
     if (running) {
       const clients = await apollo.listClients();
       await setUpUnknownDevices(clients);
-      if (isPaused()) await enforcePause(clients);
+      if (isHostingOff()) await enforcePause(clients);
       const apps = await apollo.getApps().catch(() => null);
       const current = apps && (apps.apps || []).find((a) => a.uuid && a.uuid === apps.current_app);
       // While someone streams, the real game beats the app's name ("Desktop"); only looked at when it's shared
@@ -1123,7 +1097,7 @@ async function watchGuests() {
       }
       const guests = await apollo.guests();
       hostApp = current ? current.name : '';
-      hostGuests = guests.length;
+      hostGuests = guests.filter((g) => !isOwnDevice(g.uuid)).length; // your own devices don't count
       updateDiscord();
       const now = new Set(guests.map((g) => g.uuid));
       for (const g of guests) guestNames.set(g.uuid, g.name);
@@ -1133,12 +1107,12 @@ async function watchGuests() {
           const allowed = letIn.get(g.uuid);
           const rejoined = leftAt.get(g.uuid);
           const quiet = (allowed && Date.now() - allowed < REJOIN_QUIET_MS) || (rejoined && Date.now() - rejoined < REJOIN_QUIET_MS);
-          if (!quiet && !isPaused()) noticeJoin(g).catch(() => {});
+          if (!quiet && !isHostingOff() && !isOwnDevice(g.uuid)) noticeJoin(g).catch(() => {}); // no popup or chime for yourself
         }
         for (const uuid of watching) {
           if (now.has(uuid)) continue;
           leftAt.set(uuid, Date.now());
-          if (!isPaused()) noticeLeave(uuid).catch(() => {});
+          if (!isHostingOff() && !isOwnDevice(uuid)) noticeLeave(uuid).catch(() => {});
         }
         const changed = now.size !== watching.size || [...now].some((u) => !watching.has(u));
         if (changed) presenceOnce(); // friends see "Hosting · 2 connected" go back to "Free" in seconds
@@ -1146,7 +1120,6 @@ async function watchGuests() {
       watching = now;
       inviteTick(now).catch(() => {});
       inviteShareTick(clients, guests).catch(() => {});
-      grantFilePerms().catch(() => {});
     } else {
       inviteTick(new Set()).catch(() => {});
       watching = null;
@@ -1181,7 +1154,7 @@ async function pollHostRequests() {
         continue;
       }
       if (f.state !== 'waiting') continue;
-      if (!isOwnDevice(f.uuid) && (isPaused() || isDnd())) { // your own devices always get through, even paused or on do not disturb
+      if (!isOwnDevice(f.uuid) && (isHostingOff() || isDnd())) { // your own devices always get through, even paused or on do not disturb
         if (!prompted.has(key)) {
           prompted.add(key);
           apollo.decideFile(f.id, false).catch(() => {});
@@ -1209,7 +1182,7 @@ async function pollHostRequests() {
 
     for (const request of streams) {
       const key = `stream:${request.id}`;
-      if (isPaused()) {
+      if (isHostingOff()) {
         if (!prompted.has(key)) {
           prompted.add(key);
           apollo.decideStream(request.id, false).catch(() => {});
@@ -1221,7 +1194,7 @@ async function pollHostRequests() {
     }
     for (const offer of offers) {
       const key = `offer:${offer.id}`;
-      if (isPaused()) {
+      if (isHostingOff()) {
         if (!prompted.has(key)) {
           prompted.add(key);
           apollo.decidePair(offer.id, false).catch(() => {});
@@ -1263,7 +1236,7 @@ async function pollHostRequests() {
         continue;
       }
       if (request.age > PAIRING_MAX_AGE_S) continue;
-      if (isPaused()) { prompted.add(key); continue; } // closed: nobody gets a PIN box to pair with
+      if (isHostingOff()) { prompted.add(key); continue; } // closed: nobody gets a PIN box to pair with
       live.add(key);
       if (!prompted.has(key)) raisePrompt(key, () => promptForPin(request));
     }
@@ -1348,7 +1321,6 @@ ipcMain.handle('host:status', async () => {
     audio,
     loginNeeded,
     startAtLogin: store.get('startAtLogin'),
-    paused: isPaused() && !isHostingOff() ? store.get('pausedUntil') : 0,
     off: isHostingOff(),
     newDevicePerm: NEW_DEVICE_PERMS[store.get('newDevicePerm')] ? store.get('newDevicePerm') : 'controller',
   };
@@ -1406,6 +1378,8 @@ ipcMain.handle('host:clients', async () => {
     uuid: c.uuid,
     connected: Boolean(c.connected),
     user: users[c.uuid] ? users[c.uuid].user : '',
+    own: isOwnDevice(c.uuid),
+    fileBypass: fileBypass(users[c.uuid] && users[c.uuid].user),
     ...Object.fromEntries(CLIENT_SETTINGS.map((k) => [k, c[k]])),
   }));
 });
@@ -1414,7 +1388,17 @@ ipcMain.handle('host:updateClient', async (_e, uuid, changes) => {
   const client = (await apollo.listClients()).find((c) => c.uuid === uuid);
   if (!client) throw new Error('That device is no longer paired.');
   const allowed = Object.fromEntries(Object.entries(changes).filter(([k]) => CLIENT_SETTINGS.includes(k)));
-  await apollo.updateClient(client, allowed);
+  if (typeof changes.fileBypass === 'boolean') { // kept here, per account (not in the host)
+    const user = String(deviceUser(uuid)).toLowerCase();
+    if (user) store.set('fileBypass', { ...store.get('fileBypass'), [user]: changes.fileBypass });
+  }
+  if (typeof changes.user === 'string') { // whose device this is (a phone or TV paired by hand has no owner yet)
+    const users = { ...store.get('pairedDevices') };
+    if (changes.user) users[uuid] = { ...users[uuid], user: changes.user.slice(0, 40) };
+    else delete users[uuid];
+    store.set('pairedDevices', users);
+  }
+  if (Object.keys(allowed).length) await apollo.updateClient(client, allowed);
 
   // Renaming a friend's device here also renames their PC in Connect, when it's clearly the same
   // PC: it has the device's old name, or it's the only PC of the Tailscale user the device belongs to.
@@ -1434,9 +1418,10 @@ ipcMain.handle('host:guests', async () => {
   return (await apollo.guests().catch(() => [])).map((g) => {
     const user = ((users[g.uuid] || {}).user || '').replace(/@.*$/, '');
     if (!user) return g;
-    // Their Discord profile picture, when they're an account friend (the version tells the card when it changed)
+    // Their Discord profile picture (the version tells the card when it changed). The service serves it for friends,
+    // your own account and party members; for anyone else it says no, and the card keeps its letter.
     const friend = ((friendsCache.data && friendsCache.data.friends) || []).find((x) => x.username === user);
-    return { ...g, name: friendLabel(user), device: g.name, user, avatar: (friend && friend.avatar) || '' };
+    return { ...g, name: friendLabel(user), device: g.name, user, avatar: (friend && friend.avatar) || '1' };
   });
 });
 
@@ -1523,7 +1508,7 @@ async function buildDiagnostics() {
   push('Moonshine', `${app.getVersion()} on ${os.platform()} ${os.release()} (${os.arch()})`);
 
   const hostState = await apollo.serviceState().catch(() => 'unknown');
-  push('Hosting', isHostingOff() ? 'off' : isPaused() ? `paused${untilText(store.get('pausedUntil'))}` : hostState);
+  push('Hosting', isHostingOff() ? 'off' : hostState);
   if (hostState === 'running') {
     try {
       const clients = await apollo.listClients();
@@ -1611,12 +1596,11 @@ ipcMain.handle('apollo:browse', async (_e, kind) => {
 
 // ---- Updates (lib/updater.js) ----------------------------------------------------------
 
-// Updating takes two steps from the window: "prepare" downloads and checks the update and says what
-// installing would interrupt; Moonshine's own dialog asks; then "install" runs it with Moonshine open, closing it only for the last step.
+// Updating takes two steps from the window: "prepare" says what installing would interrupt and Moonshine's
+// own dialog asks; then "install" downloads, checks and installs in one go (one progress bar), closing Moonshine only at the end.
 
-/** Download the update (if needed) and list what installing it now would cut off. */
+/** The version on offer and what installing it now would cut off. */
 async function prepareUpdate() {
-  if (updater.getState().status !== 'ready') await updater.download();
   const watching = await apollo.guests().catch(() => []);
   const warnings = [];
   if (streamProcess) warnings.push('Your stream will close.');
@@ -1643,13 +1627,16 @@ ipcMain.handle('update:setEvery', (_e, value) => {
 ipcMain.handle('update:get', () => updater.getState());
 ipcMain.handle('update:check', () => updater.check());
 ipcMain.handle('update:prepare', async () => {
+  const { status } = updater.getState();
+  if (status !== 'available' && status !== 'ready') throw new Error('There is no update to install.');
+  return prepareUpdate();
+});
+ipcMain.handle('update:install', async () => {
   try {
-    return await prepareUpdate();
+    await updater.download();
   } catch (err) {
     throw new Error(updater.getState().error || err.message);
   }
-});
-ipcMain.handle('update:install', async () => {
   if (streamProcess) { try { streamProcess.kill(); } catch { /* gone */ } }
   await updater.install(() => { quitting = true; app.quit(); });
   return true;
@@ -1951,10 +1938,10 @@ function watchDropFile(pc) {
 }
 
 let stopWifi = null;
-/** Beta "Steadier Wi-Fi": while a stream runs, ask the Wi-Fi adapters not to scan (they go back by themselves). */
+/** Steadier Wi-Fi (always on): while a stream runs, ask the Wi-Fi adapters not to scan (they go back by themselves). */
 function holdWifi(on) {
   if (stopWifi) stopWifi();
-  stopWifi = on && beta.isOn('steadyWifi') ? wifi.hold() : null;
+  stopWifi = on ? wifi.hold() : null;
 }
 
 function watchVolumeFile(on) {
@@ -2051,11 +2038,8 @@ function rememberQuality(key, used, configured, startedAt) {
   store.set('networkQuality', Object.fromEntries(Object.entries(all).slice(-30)));
 }
 
-let streamWatchOnly = false; // this stream only watches: no keyboard, mouse or controller is sent (kept when it reconnects)
-
-async function startStream(host, appName, { resumed = false, watchOnly = false } = {}) {
+async function startStream(host, appName, { resumed = false } = {}) {
   if (streamProcess || streamStarting) return;
-  if (!resumed) streamWatchOnly = watchOnly;
   if (!resumed) stopReconnecting(); // a new stream replaces one being reconnected
   reconnectFor = null;
   endedByUser = false;
@@ -2101,7 +2085,7 @@ async function startStream(host, appName, { resumed = false, watchOnly = false }
   }
   playerLogStart(host.address, appName);
   streamProcess = moonlight.stream(host.address, appName, streamSettings.toArgs(forThisPc), {
-    ...streamSettings.toEnv(forThisPc), ...(streamWatchOnly ? { MOONSHINE_WATCH_ONLY: '1' } : {}), MOONSHINE_STATS_FILE: statsFile(), MOONSHINE_VOLUME_FILE: volumeFile(), MOONSHINE_DROP_FILE: dropFile(), ...(reconnects ? { MOONSHINE_RECONNECT: '1' } : {}),
+    ...streamSettings.toEnv(forThisPc), MOONSHINE_STATS_FILE: statsFile(), MOONSHINE_VOLUME_FILE: volumeFile(), MOONSHINE_DROP_FILE: dropFile(), ...(reconnects ? { MOONSHINE_RECONNECT: '1' } : {}),
   });
   watchVolumeFile(true);
   holdWifi(true);
@@ -2249,7 +2233,7 @@ async function friendsStatus(full, manual = false) {
   return {
     me, tailscale: Boolean(ts), pcs: merged, unseen, alerts: store.get('friendAlerts'), shareGame: store.get('shareGame'), discordStatus: store.get('discordStatus'),
     version: app.getVersion(), service: account.service,
-    self: { name: hostName || os.hostname(), hosting: hostingSeen === true && !isPaused() }, invites: inviteList(),
+    self: { name: hostName || os.hostname(), hosting: hostingSeen === true && !isHostingOff() }, invites: inviteList(),
   };
 }
 
@@ -2526,7 +2510,7 @@ async function presenceOnce() {
         hostUuid: self ? self.uuid : '',
         port: Number(cfg.port) || library.DEFAULT_PORT,
         addrs: ts && ts.self.ip ? [ts.self.ip] : [],
-        hosting: Boolean(self) && !isPaused(),
+        hosting: Boolean(self) && !isHostingOff(),
         busy: Boolean(self && self.busy),
         guests: guests.length,
         tunnel: hub.isConnected(),
@@ -2576,6 +2560,7 @@ ipcMain.handle('service:signIn', async () => {
   return res;
 });
 ipcMain.handle('service:cancelSignIn', () => service.cancelSignIn());
+ipcMain.handle('service:signedIn', () => service.signedIn()); // local only: lets the window open without waiting for the network
 ipcMain.handle('service:signOut', async () => {
   tunnels.closeAll();
   await hub.stop({ bye: true });
@@ -2952,11 +2937,11 @@ async function matchFriends(names) {
 const HOST_START_WAIT_MS = 45 * 1000;
 
 /**
- * Make sure this PC is hosting: end a pause, and start the host service if it's stopped (Windows asks
+ * Make sure this PC is hosting: turn it back on, and start the host service if it's stopped (Windows asks
  * for permission, since starting a service needs admin). Returns '' or what went wrong.
  */
 async function ensureHosting() {
-  if (isPaused()) await resumeHosting();
+  if (isHostingOff()) await resumeHosting();
   const state = await apollo.serviceState();
   if (state === 'not-installed') return 'Moonshine’s host isn’t installed on this PC.';
   if (state !== 'running') {
@@ -3158,7 +3143,7 @@ ipcMain.handle('connect:fetchArt', async (_e, host) => {
 });
 ipcMain.handle('connect:apps', async (_e, host) => withBoxArt(host.uuid, (await moonlight.listApps(await tunnels.ensureFor(host.address))) || []));
 
-ipcMain.handle('connect:stream', (_e, host, appName, watchOnly) => startStream(host, appName, { watchOnly: Boolean(watchOnly) }));
+ipcMain.handle('connect:stream', (_e, host, appName) => startStream(host, appName));
 
 ipcMain.handle('connect:endStream', () => endStream());
 

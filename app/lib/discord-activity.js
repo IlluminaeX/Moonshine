@@ -14,24 +14,31 @@ function buttons({ user, hostUuid, app, serviceUrl }) {
   return list;
 }
 
-/** s: { on, share, hostApp, hostGame, hostGuests, streamApp, streamHost, since, user, hostUuid, serviceUrl } */
+/** What is being played: a quoted game name, "a game" when its name is private, "Idling" for the Desktop. */
+function playingLine(app, game, share) {
+  if (isDesktop(app) && !game) return 'Idling';
+  const shown = share ? (game || app) : '';
+  if (isDesktop(shown)) return 'Idling';
+  return shown ? `Playing "${shown}"` : 'Playing a game';
+}
+
+/**
+ * s: { on, share, hostApp, hostGame, hostGuests, streamApp, streamHost, since, user, hostUuid, serviceUrl }.
+ * Hosting shows only while someone other than your own devices is in the stream (hostGuests counts just them).
+ */
 function activity(s) {
   if (!s.on) return null;
-  if (s.hostApp) {
-    // "Playing Desktop" reads wrong: only a real game or app name gets "Playing"
-    const shown = s.share ? (s.hostGame || s.hostApp) : '';
-    const name = isDesktop(shown) ? '' : shown;
+  if (s.hostApp && s.hostGuests > 0) {
     return {
-      details: name ? `Playing ${name}` : 'Streaming on Moonshine',
-      state: s.hostGuests > 0 ? `Streaming to ${s.hostGuests} friend${s.hostGuests === 1 ? '' : 's'}` : 'Hosting on Moonshine',
+      details: playingLine(s.hostApp, s.hostGame, s.share),
+      state: s.hostGuests === 1 ? '1 person connected' : `${s.hostGuests} people connected`,
       timestamps: { start: s.since },
       buttons: buttons({ user: s.user, hostUuid: s.hostUuid, app: s.hostApp, serviceUrl: s.serviceUrl }),
     };
   }
   if (s.streamApp) {
-    const name = s.share && !isDesktop(s.streamApp) ? s.streamApp : '';
     return {
-      details: name ? `Playing ${name}` : 'Streaming on Moonshine',
+      details: playingLine(s.streamApp, s.streamApp, s.share),
       state: s.streamHost ? `On ${s.streamHost}` : 'On a friend’s PC',
       timestamps: { start: s.since },
     };

@@ -11,7 +11,7 @@ Automated tests can't cover these. Tick each on real hardware, and write down an
 
 ## Streaming
 - [ ] Stream from a PC to the PC app, phone and TV. The Moonshine button in the stream shows and fades.
-- [ ] Join and choose watch only: no controller appears on the host, keyboard and mouse do nothing.
+- [ ] Own devices connect with no popup or sound; files between own devices never ask.
 - [ ] A long stream on a poor network: the next one starts lower and says so.
 - [ ] Two real networks (phone on mobile data to a PC elsewhere): direct or relay connects.
 - [ ] Window share in a party: only that window is seen, the host still hears their PC.
@@ -19,7 +19,7 @@ Automated tests can't cover these. Tick each on real hardware, and write down an
 ## Phone and TV screens
 - [ ] TV: games screen and PC cards move with the remote, Back works, no button is stuck.
 - [ ] TV: no file sending is offered; party chat quick phrases work.
-- [ ] Phone: Report a problem, Profile, Connect and watch only, speed test verdict.
+- [ ] Phone: Report a problem, Profile, speed test verdict.
 
 ## Updates and installs
 - [ ] Install the new installer over the old version: What's new shows once, app reopens by itself.

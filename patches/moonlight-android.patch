@@ -6775,15 +6775,14 @@ index ea0cf3ec..74ff1026 100755
              @Override
              public void onItemClick(AdapterView<?> arg0, View arg1, int pos,
 diff --git a/app/src/main/java/com/limelight/Game.java b/app/src/main/java/com/limelight/Game.java
-index 23704cf9..ed0db247 100755
+index 23704cf9..181f15e4 100755
 --- a/app/src/main/java/com/limelight/Game.java
 +++ b/app/src/main/java/com/limelight/Game.java
-@@ -184,6 +184,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -184,6 +184,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      private boolean displayedFailureDialog = false;
      private boolean connecting = false;
      public boolean connected = false;
-+    // Moonshine: watch only, and what the quality memory needs (com.moonshine.Quality)
-+    private boolean watchOnly;
++    // Moonshine: what the quality memory needs (com.moonshine.Quality)
 +    private String qualityPc;
 +    private int qualityConfiguredMbps;
 +    private long streamStartedAt;
@@ -6793,7 +6792,7 @@ index 23704cf9..ed0db247 100755
      private boolean autoEnterPip = false;
      private boolean surfaceCreated = false;
      private boolean attemptedConnection = false;
-@@ -264,7 +272,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -264,7 +271,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      public static final String EXTRA_SERVER_COMMANDS = "ServerCommands";
      public static final String EXTRA_DISPLAY_ID = "DisplayID";
  
@@ -6802,7 +6801,7 @@ index 23704cf9..ed0db247 100755
  
      private String appUUID;
      private String host;
-@@ -339,7 +347,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -339,7 +346,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          requestWindowFeature(Window.FEATURE_NO_TITLE);
  
          // Full-screen
@@ -6811,7 +6810,7 @@ index 23704cf9..ed0db247 100755
  
          // If we're going to use immersive mode, we want to have
          // the entire screen
-@@ -367,6 +375,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -367,6 +374,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
          // Read the stream preferences
          prefConfig = PreferenceConfiguration.readPreferences(this);
@@ -6827,7 +6826,7 @@ index 23704cf9..ed0db247 100755
          tombstonePrefs = Game.this.getSharedPreferences("DecoderTombstone", 0);
  
          Display currentDisplay = null;
-@@ -520,12 +537,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -520,12 +536,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          // Make sure Wi-Fi is fully powered up
          WifiManager wifiMgr = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
          try {
@@ -6842,15 +6841,13 @@ index 23704cf9..ed0db247 100755
                  lowLatencyWifiLock.setReferenceCounted(false);
                  lowLatencyWifiLock.acquire();
              }
-@@ -539,6 +556,18 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -539,6 +555,16 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          pcName = Game.this.getIntent().getStringExtra(EXTRA_PC_NAME);
  
          host = Game.this.getIntent().getStringExtra(EXTRA_HOST);
 +        // Moonshine: a direct connection to a friend's PC stays open while it carries this stream
 +        com.moonshine.Moonshine.get(this).setActiveStream(host, getIntent().getStringExtra(EXTRA_PC_UUID));
-+        // Moonshine: watching only (no controller, nothing sent), and the bitrate that worked on this network last time
-+        watchOnly = com.moonshine.Moonshine.get(this).takeWatchOnly();
-+        if (watchOnly) prefConfig.onscreenController = false;
++        // Moonshine: the bitrate that worked on this network last time
 +        qualityPc = getIntent().getStringExtra(EXTRA_PC_UUID);
 +        qualityConfiguredMbps = prefConfig.bitrate / 1000;
 +        int rememberedMbps = com.moonshine.Quality.remembered(this, qualityPc);
@@ -6861,15 +6858,7 @@ index 23704cf9..ed0db247 100755
          port = Game.this.getIntent().getIntExtra(EXTRA_PORT, NvHTTP.DEFAULT_HTTP_PORT);
          httpsPort = Game.this.getIntent().getIntExtra(EXTRA_HTTPS_PORT, 0); // 0 is treated as unknown
          appUUID = Game.this.getIntent().getStringExtra(EXTRA_APP_UUID);
-@@ -685,6 +714,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
-             // If we're using OSC, always set at least gamepad 1.
-             gamepadMask |= 1;
-         }
-+        if (watchOnly) gamepadMask = 0; // Moonshine: a viewer takes no controller slot
- 
-         // Set to the optimal mode for streaming
-         float displayRefreshRate = prepareDisplayForRendering(currentDisplay);
-@@ -807,8 +837,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -807,8 +833,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          gameMenuCallbacks = new GameMenu(this);
  
          floatingMenuButton = findViewById(R.id.floatingMenuButton);
@@ -6884,7 +6873,7 @@ index 23704cf9..ed0db247 100755
  
          overlayToggleButton = findViewById(R.id.overlayToggleZoomButton);
          setupOverlayToggleButton();
-@@ -914,6 +949,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -914,6 +945,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          closeExternalDisplayControl();
      }
  
@@ -6899,7 +6888,7 @@ index 23704cf9..ed0db247 100755
      @SuppressLint("ClickableViewAccessibility")
      private void initFloatingButton() {
          // Touch listener for drag and click
-@@ -921,6 +964,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -921,6 +960,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
              floatingMenuButton.setOnTouchListener((view, event) -> {
                  switch (event.getAction()) {
                      case MotionEvent.ACTION_DOWN:
@@ -6910,7 +6899,7 @@ index 23704cf9..ed0db247 100755
                          floatingButtonStartX = event.getRawX();
                          floatingButtonStartY = event.getRawY();
                          floatingButtonDX = view.getX() - event.getRawX();
-@@ -1578,9 +1625,18 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -1578,9 +1621,18 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          hideSystemUi(50);
      }
  
@@ -6929,42 +6918,7 @@ index 23704cf9..ed0db247 100755
  
          instance = null;
  
-@@ -1906,6 +1962,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
- 
-     @Override
-     public boolean handleKeyDown(KeyEvent event) {
-+        if (watchOnly) return false; // Moonshine: nothing is sent while only watching (Back still opens the menu)
-         // Pass-through virtual navigation keys
-         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
-             return false;
-@@ -1997,6 +2054,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
- 
-     @Override
-     public boolean handleKeyUp(KeyEvent event) {
-+        if (watchOnly) return false;
-         // Pass-through virtual navigation keys
-         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
-             return false;
-@@ -2632,8 +2690,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
-     // Returns true if the event was consumed
-     // NB: View is only present if called from a view callback
-     public boolean handleMotionEvent(View view, MotionEvent event) {
--        // Pass through mouse/touch/joystick input if we're not grabbing
--        if (!grabbedInput) {
-+        // Pass through mouse/touch/joystick input if we're not grabbing (and always while only watching)
-+        if (!grabbedInput || watchOnly) {
-             return false;
-         }
- 
-@@ -3305,6 +3363,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
-     @SuppressLint("ClickableViewAccessibility")
-     @Override
-     public boolean onTouch(View view, MotionEvent event) {
-+        if (watchOnly) return false;
-         if (event.getAction() == MotionEvent.ACTION_DOWN) {
-             // Tell the OS not to buffer input events for us
-             //
-@@ -3331,9 +3390,24 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3331,9 +3383,24 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      public void stageComplete(String stage) {
      }
  
@@ -6989,7 +6943,7 @@ index 23704cf9..ed0db247 100755
              updatePipAutoEnter();
  
              controllerHandler.stop();
-@@ -3386,6 +3460,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3386,6 +3453,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                      displayedFailureDialog = true;
                      LimeLog.severe(stage + " failed: " + errorCode);
  
@@ -7001,7 +6955,7 @@ index 23704cf9..ed0db247 100755
                      // If video initialization failed and the surface is still valid, display extra information for the user
                      if (stage.contains("video") && streamView.getHolder().getSurface().isValid()) {
                          Toast.makeText(Game.this, getResources().getText(R.string.video_decoder_init_failed), Toast.LENGTH_LONG).show();
-@@ -3462,6 +3541,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3462,6 +3534,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                      LimeLog.severe("Connection terminated: " + errorCode);
                      stopConnection();
  
@@ -7014,7 +6968,7 @@ index 23704cf9..ed0db247 100755
                      // Display the error dialog if it was an unexpected termination.
                      // Otherwise, just finish the activity immediately.
                      if (errorCode != MoonBridge.ML_ERROR_GRACEFUL_TERMINATION) {
-@@ -3523,6 +3608,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3523,6 +3601,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
      @Override
      public void connectionStatusUpdate(final int connectionStatus) {
@@ -7028,7 +6982,7 @@ index 23704cf9..ed0db247 100755
          runOnUiThread(new Runnable() {
              @Override
              public void run() {
-@@ -3553,6 +3645,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3553,6 +3638,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
      @Override
      public void connectionStarted() {
@@ -7036,7 +6990,7 @@ index 23704cf9..ed0db247 100755
          runOnUiThread(new Runnable() {
              @Override
              public void run() {
-@@ -3563,6 +3656,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3563,6 +3649,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
                  connected = true;
                  connecting = false;
@@ -8612,6 +8566,22 @@ index 53cbf687..e34bd087 100755
              // This will block until the write is completed. That can cause a backlog
              // of pending audio data, so we do the above check to be able to bound
              // latency at 40 ms in that situation.
+diff --git a/app/src/main/java/com/limelight/binding/input/ControllerHandler.java b/app/src/main/java/com/limelight/binding/input/ControllerHandler.java
+index b0849175..191e7a63 100755
+--- a/app/src/main/java/com/limelight/binding/input/ControllerHandler.java
++++ b/app/src/main/java/com/limelight/binding/input/ControllerHandler.java
+@@ -361,6 +361,11 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
+             }
+         }
+ 
++        // Moonshine: on a TV, a remote control (no joystick axes, no gamepad buttons) is not a gamepad
++        if (com.moonshine.Tv.knownTv()) {
++            return false;
++        }
++
+         // Otherwise, we'll try anything that claims to be a non-alphabetic keyboard
+         return device.getKeyboardType() != InputDevice.KEYBOARD_TYPE_ALPHABETIC;
+     }
 diff --git a/app/src/main/java/com/limelight/computers/ComputerManagerService.java b/app/src/main/java/com/limelight/computers/ComputerManagerService.java
 index d2c39026..d78e433f 100755
 --- a/app/src/main/java/com/limelight/computers/ComputerManagerService.java
@@ -14245,10 +14215,10 @@ index 00000000..17e7ce8f
 +}
 diff --git a/app/src/main/java/com/moonshine/FriendsActivity.java b/app/src/main/java/com/moonshine/FriendsActivity.java
 new file mode 100644
-index 00000000..a2eee0ac
+index 00000000..245c4fbb
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/FriendsActivity.java
-@@ -0,0 +1,1901 @@
+@@ -0,0 +1,1937 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -14331,6 +14301,10 @@ index 00000000..a2eee0ac
 +    private CallUi.Bar callBar; // the call you're in and calls ringing (not on a TV)
 +    private final Map<String, PcSheets.Conn> conns = new HashMap<>();
 +    private final Map<String, Long> connAsked = new HashMap<>();
++    // Moonshine: friends' PCs this phone already paired with (or tried to, and when), kept while the app runs
++    private static final Map<String, Long> PREPAIR = new HashMap<>();
++    private static final long PREPAIR_RETRY_MS = 10 * 60 * 1000;
++    private static boolean prepairing;
 +    private JSONObject filePc; // the PC the file picker is choosing files for
 +    private static final int PICK_FILES = 77;
 +
@@ -15105,6 +15079,7 @@ index 00000000..a2eee0ac
 +        r.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 +        if (live) {
 +            probeConn(pc);
++            if (!m.isMyPc(uuid)) prepair(pc, uuid, pcName);
 +            r.addView(gap(8));
 +            Button go = button("Connect", true, v -> connectPc(pc, uuid, pcName));
 +            go.setTag("live");
@@ -15115,12 +15090,6 @@ index 00000000..a2eee0ac
 +            @Override
 +            public void sendFiles() {
 +                pickFiles(pc);
-+            }
-+
-+            @Override
-+            public void watch() {
-+                m.watchOnlyNext = true;
-+                connectPc(pc, uuid, pcName);
 +            }
 +
 +            @Override
@@ -15139,6 +15108,43 @@ index 00000000..a2eee0ac
 +                ? new Tunnels.Target(uuid, pc.optLong("device"), pc.optInt("port", 47989), pcName, m.hub, m.token())
 +                : null;
 +        connect(uuid, pcName, pc.optInt("port", 47989), pc.optJSONArray("addrs"), t, "");
++    }
++
++    /**
++     * Moonshine: pair with a friend's PC quietly, as soon as it shows as hosting, so Connect and file drops need no
++     * pairing step. One PC at a time, never while connecting by hand, and again after ten minutes if it failed.
++     */
++    private void prepair(JSONObject pc, String uuid, String pcName) {
++        final ComputerManagerService.ComputerManagerBinder b = binder;
++        if (b == null || connecting || !uuid.matches("[0-9A-Za-z-]{8,64}")) return;
++        long now = System.currentTimeMillis();
++        synchronized (PREPAIR) {
++            Long last = PREPAIR.get(uuid);
++            if (prepairing || (last != null && (last == Long.MAX_VALUE || now - last < PREPAIR_RETRY_MS))) return;
++            prepairing = true;
++            PREPAIR.put(uuid, now);
++        }
++        final int port = pc.optInt("port", 47989);
++        final java.util.List<String> addrs = Connect.addrs(pc);
++        final Tunnels.Target target = pc.optBoolean("tunnel") && pc.optLong("device") > 0
++                ? new Tunnels.Target(uuid, pc.optLong("device"), port, pcName, m.hub, m.token()) : null;
++        m.run(() -> {
++            boolean paired = false;
++            try {
++                Connect.Progress quiet = new Connect.Progress() {
++                    @Override public void status(String text) {}
++                    @Override public void pairing(String pin, boolean moonshine) {}
++                };
++                ComputerDetails computer = Connect.reach(this, b, uuid, pcName, port, addrs, target, quiet);
++                paired = Connect.pair(this, b, computer, quiet) == null;
++            } catch (IOException | InterruptedException e) {
++                // not now; tried again later
++            }
++            synchronized (PREPAIR) {
++                prepairing = false;
++                if (paired) PREPAIR.put(uuid, Long.MAX_VALUE);
++            }
++        });
 +    }
 +
 +    /** Find out, in the background, how this phone would reach the PC (and how long it takes), for the badge. */
@@ -16654,10 +16660,10 @@ index 00000000..f546f0be
 +}
 diff --git a/app/src/main/java/com/moonshine/Moonshine.java b/app/src/main/java/com/moonshine/Moonshine.java
 new file mode 100644
-index 00000000..46659366
+index 00000000..8c6ee781
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Moonshine.java
-@@ -0,0 +1,1235 @@
+@@ -0,0 +1,1226 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -17369,15 +17375,6 @@ index 00000000..46659366
 +    }
 +
 +    /** A stream is using this address (or "" when it ended): its tunnel never closes as idle meanwhile. */
-+    /** Set by "Connect, watch only" just before a stream starts; the next Game takes it (no controller, no input). */
-+    public volatile boolean watchOnlyNext;
-+
-+    public boolean takeWatchOnly() {
-+        boolean w = watchOnlyNext;
-+        watchOnlyNext = false;
-+        return w;
-+    }
-+
 +    public void setActiveStream(String address) {
 +        setActiveStream(address, "");
 +    }
@@ -18271,10 +18268,10 @@ index 00000000..82bbaaf3
 +}
 diff --git a/app/src/main/java/com/moonshine/PcSheets.java b/app/src/main/java/com/moonshine/PcSheets.java
 new file mode 100644
-index 00000000..178fc217
+index 00000000..096801c4
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/PcSheets.java
-@@ -0,0 +1,378 @@
+@@ -0,0 +1,372 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -18432,9 +18429,6 @@ index 00000000..178fc217
 +        /** Pick files and send them to this PC. */
 +        void sendFiles();
 +
-+        /** Connect to this PC to watch only: no controller, nothing sent from this phone. */
-+        void watch();
-+
 +        /** Something changed that the list should redraw (a new name). */
 +        void changed();
 +    }
@@ -18455,16 +18449,13 @@ index 00000000..178fc217
 +                v -> String.format(java.util.Locale.US, "%.1fx", v), v -> p.setVolume(uuid, v));
 +        s.row(R.drawable.ic_tune, "Stream settings", p.streamSettings(uuid) == null ? "Using your defaults" : "This PC has its own", "", true,
 +                () -> streamSettings(a, m, uuid, name));
-+        if (online) {
-+            s.row(R.drawable.ic_tv, "Connect and watch only", "No controller, nothing is sent from here", "", true, actions::watch);
-+        }
 +        if (online && !Tv.is(a) && !m.myTvs().isEmpty()) {
 +            java.util.List<org.json.JSONObject> tvs = m.myTvs();
 +            s.row(R.drawable.ic_tv, "Play on TV", tvs.size() == 1 ? "Opens this PC's games on " + Moonshine.clean(tvs.get(0).optString("name"), 40) : "Opens this PC's games on one of your TVs", "", true,
 +                    () -> m.playOnTv(a, uuid, "", name));
 +        }
 +        if (online && !Tv.is(a)) { // a TV has no file picker
-+            s.row(R.drawable.ic_file, "Send files", "To this PC, if it allows it", "", true, actions::sendFiles);
++            s.row(R.drawable.ic_file, "Send files", "To this PC", "", true, actions::sendFiles);
 +        }
 +        s.show();
 +    }
@@ -20112,10 +20103,10 @@ index 00000000..adefabf5
 +}
 diff --git a/app/src/main/java/com/moonshine/Tv.java b/app/src/main/java/com/moonshine/Tv.java
 new file mode 100644
-index 00000000..62e5e54e
+index 00000000..5e4a8650
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Tv.java
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,209 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -20149,6 +20140,11 @@ index 00000000..62e5e54e
 +    private Tv() {}
 +
 +    /** True on an Android TV / Google TV. Debug builds can also pretend: `adb shell setprop debug.moonshine.tv 1`. */
++    /** True once Tv.is has found this is a TV (it always runs at start-up); for code that has no Context. */
++    public static boolean knownTv() {
++        return Boolean.TRUE.equals(cached);
++    }
++
 +    public static boolean is(Context c) {
 +        if (cached != null) return cached;
 +        boolean tv = false;

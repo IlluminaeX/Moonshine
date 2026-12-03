@@ -22,7 +22,7 @@
   };
 
   function personRow(p, isYou) {
-    const face = avatarFor(p.name, p.name, p.avatar ? { user: p.name, version: p.avatar } : null);
+    const face = avatarFor(p.name, p.name, p.photo || (p.avatar ? { user: p.name, version: p.avatar } : null));
     face.classList.toggle('speaking', p.speaking);
     const row = el('div', { className: 'call-person' },
       face,
@@ -70,7 +70,9 @@
       tick = setInterval(setTitle, 1000);
       children.push(title);
       if (call.micError) children.push(el('p', { className: 'hint warn', textContent: call.micError }));
-      children.push(personRow({ peer: '', user: 0, name: 'You', avatar: '', muted: call.muted, deafened: call.deafened, speaking: call.speaking, volume: 1 }, true),
+      const me = lastFriendsService; // your own picture, from the friends list
+      const photo = me && me.username && me.avatar ? { user: me.username, version: me.avatar } : null;
+      children.push(personRow({ peer: '', user: 0, name: 'You', photo, muted: call.muted, deafened: call.deafened, speaking: call.speaking, volume: 1 }, true),
         ...call.people.map((p) => personRow(p, false)));
       for (const name of call.ringing) children.push(el('div', { className: 'call-person dim' }, el('div', { className: 'call-name', textContent: `Calling ${name}…` })));
       const controls = el('div', { className: 'call-controls' },
@@ -116,17 +118,20 @@
     /** The Call button for a friend's card (or "Add to call" while you are in one). */
     friendButton(account, title) {
       if (!account.online || !account.canCall) return null;
-      return button(call && call.kind === 'friend' ? 'Add to call' : 'Call', `Start a voice call with ${title}`, async (btn) => {
-        if (call && call.kind === 'friend') {
+      const adding = call && call.kind === 'friend';
+      const label = adding ? `Add ${title} to the call` : `Start a voice call with ${title}`;
+      const b = iconButton('call', label, async () => {
+        if (adding) {
           const res = await calls.invite(account.username);
           if (!res.ok) toast(res.message);
         } else {
-          btn.disabled = true;
+          b.disabled = true;
           const res = await calls.start([account.username]);
-          btn.disabled = false;
+          b.disabled = false;
           if (!res.ok) toast(res.message);
         }
       });
+      return b;
     },
     partyButton(party) {
       return party.role !== 'host' && party.status !== 'in' ? null : partyVoice(party);

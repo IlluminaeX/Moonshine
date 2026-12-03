@@ -60,6 +60,10 @@ async function openMic() {
       noiseSuppression: cfg.noiseSuppression,
       autoGainControl: true,
       channelCount: 1,
+      sampleRate: 48000,
+      // Newer Chromium can isolate the voice from everything else (keyboard, fans, a TV); older ones ignore these
+      voiceIsolation: cfg.noiseSuppression,
+      advanced: cfg.noiseSuppression ? [{ googNoiseSuppression: true }, { googNoiseSuppression2: true }, { googHighpassFilter: true }] : [],
     },
   });
   let stream;
@@ -118,7 +122,20 @@ async function reopenMic() {
 
 /** Put the microphone on this connection's audio (swapping tracks needs no new set-up). */
 function attachMic(p) {
-  if (mic && p.sender) p.sender.replaceTrack(mic.track).catch(() => {});
+  if (!mic || !p.sender) return;
+  p.sender.replaceTrack(mic.track).then(() => {
+    const params = p.sender.getParameters();
+    if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+    params.encodings[0].maxBitrate = VOICE_BITRATE;
+    return p.sender.setParameters(params);
+  }).catch(() => {});
+}
+
+// Chromium's default voice is thin (about 32 kbps): ask for clear speech at 64 kbps, mono, with loss repair on
+const VOICE_BITRATE = 64000;
+function clearVoice(desc) {
+  const sdp = desc.sdp.replace(/(a=fmtp:\d+ [^\r\n]*useinbandfec=1)(?![^\r\n]*maxaveragebitrate)/g, `$1;maxaveragebitrate=${VOICE_BITRATE};stereo=0;sprop-stereo=0;usedtx=0`);
+  return { type: desc.type, sdp };
 }
 
 function stopMicIfIdle() {
@@ -156,7 +173,7 @@ async function addPeer({ peer, user, initiator }) {
 async function offer(peer, p, iceRestart) {
   try {
     const desc = await p.pc.createOffer({ iceRestart });
-    await p.pc.setLocalDescription(desc);
+    await p.pc.setLocalDescription(clearVoice(desc));
     api.send({ type: 'signal', to: peer, data: { sdp: p.pc.localDescription.toJSON() } });
   } catch { /* the call ended meanwhile */ }
 }
@@ -193,7 +210,7 @@ async function onSignal({ from, data }) {
           const line = p.pc.getTransceivers().find((t) => t.receiver.track.kind === 'audio');
           if (line) { line.direction = 'sendrecv'; p.sender = line.sender; attachMic(p); }
         }
-        await p.pc.setLocalDescription(await p.pc.createAnswer());
+        await p.pc.setLocalDescription(clearVoice(await p.pc.createAnswer()));
         api.send({ type: 'signal', to: from, data: { sdp: p.pc.localDescription.toJSON() } });
       }
       for (const c of p.pending.splice(0)) await p.pc.addIceCandidate(c).catch(() => {});

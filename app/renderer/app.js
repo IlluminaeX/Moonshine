@@ -10,6 +10,41 @@ window.confirm = (message) => {
   return answer;
 };
 
+const ICONS = {
+  call: ['M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z'],
+  message: ['M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z'],
+  gear: ['M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'],
+};
+/** A small line icon (names in ICONS), drawn in the text colour. */
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'icon-svg');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of ICONS[name]) {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+/** A button that is only an icon: its words are the tooltip and the screen-reader label. */
+function iconButton(name, label, onClick) {
+  const b = el('button', { type: 'button', className: 'secondary icon-button', title: label });
+  b.setAttribute('aria-label', label);
+  b.append(icon(name));
+  if (onClick) b.addEventListener('click', onClick);
+  return b;
+}
+
+let lastOnce = { text: '', at: 0 };
+/** A toast that doesn't repeat while something keeps triggering it (like a drag moving over a card). */
+function toastOnce(text) {
+  if (lastOnce.text === text && Date.now() - lastOnce.at < 6000) return;
+  lastOnce = { text, at: Date.now() };
+  toast(text);
+}
+
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
@@ -53,7 +88,7 @@ document.addEventListener('click', (e) => {
 // ---- Tabs -------------------------------------------------------------------
 
 const tabLoaders = {
-  friends: () => { showHostList(); loadFriends(true); },
+  friends: () => { showHostList(); loadFriends(true); loadHost(true); },
   arcade: () => loadArcade(),
   host: () => loadHost(),
   beta: () => loadBeta(),
@@ -266,12 +301,17 @@ function pickInviteWindow(name, windows) {
 async function showArcadeCreate() {
   const apps = ((await window.moonshine.apollo.getApps().catch(() => ({ apps: [] }))) || {}).apps || [];
   const windows = await window.moonshine.windows.list().catch(() => []);
-  const groups = [el('optgroup', { label: 'Games and apps' }, ...apps.map((a) => el('option', { value: a.uuid, textContent: a.name })))];
+  // Whole PC first and chosen, like a normal stream; the Desktop entry is what streams it
+  const desktop = apps.find((a) => a.name === 'Desktop');
+  const others = apps.filter((a) => a !== desktop);
+  const groups = [...(desktop ? [el('option', { value: desktop.uuid, textContent: 'My whole PC' })] : []),
+    ...(others.length ? [el('optgroup', { label: 'Games and apps' }, ...others.map((a) => el('option', { value: a.uuid, textContent: a.name })))] : [])];
   if (windows.length) {
     groups.push(el('optgroup', { label: 'Just one window (guests see only it, controller only)' },
       ...windows.map((w) => el('option', { value: 'win:' + w.hwnd, textContent: `${w.title.slice(0, 50)} (${w.process})` }))));
   }
   $('#arcade-app').replaceChildren(...groups);
+  $('#arcade-app').selectedIndex = 0;
   const players = $('#arcade-players');
   players.replaceChildren(...[2, 3, 4, 5, 6, 7, 8].map((n) => el('option', { value: String(n), textContent: String(n) })));
   players.value = '4';
@@ -1001,14 +1041,13 @@ function renderApps(h) {
     if (a.boxArt) art.style.backgroundImage = `url("${a.boxArt}")`;
     else art.textContent = a.name.slice(0, 1).toUpperCase();
     const tile = el('button', { className: 'game', title: `Play ${a.name}` }, art, el('div', { className: 'title', textContent: a.name }));
-    tile.addEventListener('click', () => connect.stream({ uuid: h.uuid, name: h.name, address: h.address }, a.name, $('#watch-only').checked));
+    tile.addEventListener('click', () => connect.stream({ uuid: h.uuid, name: h.name, address: h.address }, a.name));
     return tile;
   }));
 }
 
 function openHost(h) {
   currentHost = h;
-  $('#watch-only').checked = false;
   $('#host-list-view').classList.add('hidden');
   $('#host-view').classList.remove('hidden');
   $('#host-view-name').textContent = h.name;
@@ -1315,21 +1354,16 @@ function friendPcStatus(pc) {
 }
 
 /** A PC's name in the list; clicking it opens the PC's page (games, rename, remove). */
+/** A PC's name is only a label: Connect is what opens it. */
 function friendPcName(pc) {
-  const name = el('button', { type: 'button', className: 'friend-pc-name', textContent: pc.name || pc.address });
-  name.title = 'Open this PC’s page';
-  name.addEventListener('click', () => {
-    const h = hostsCache.find((x) => x.uuid === pc.uuid);
-    openHost(h ? { ...h, name: pc.name || h.name } : { ...pc, apps: [], tailnetUser: pc.user });
-  });
-  return name;
+  return el('div', { className: 'friend-pc-name static', textContent: pc.name || pc.address });
 }
 
 const CONNECTION_KINDS = {
   lan: ['Same network', 'This PC and that one are on the same network: the fastest, most stable way.'],
   tailscale: ['Tailscale', 'Connected through Tailscale.'],
   direct: ['Direct', 'Connected straight over the internet. No Tailscale or port forwarding needed.'],
-  internet: ['Over the internet', 'Connected to that PC’s public address, which its router lets through (port forwarding or UPnP). No Tailscale needed.'],
+  internet: ['Internet', 'Connected to that PC’s public address, which its router lets through (port forwarding or UPnP). No Tailscale needed.'],
   relay: ['Relay', 'No direct path between the two networks, so a relay carries the stream. It works, with a little more delay.'],
 };
 
@@ -1339,6 +1373,26 @@ function connectionBadge(pc) {
   if (!kind || !pc.online) return null;
   const ms = pc.ms > 0 ? ` · ${pc.ms <= 10 ? '<20' : pc.ms} ms` : '';
   return el('span', { className: `conn-badge ${pc.kind}`, textContent: kind[0] + ms, title: `${kind[1]}${ms ? ' The time is how long the PC takes to answer.' : ''}` });
+}
+
+/** A phone or a TV with Moonshine (Android) in a person's device list: drop files on it, or use Send file. */
+function friendDeviceRow(target) {
+  const pick = el('input', { type: 'file', multiple: true, className: 'hidden' });
+  pick.addEventListener('change', () => {
+    const paths = window.moonshine.files.pathsOf(pick.files);
+    pick.value = '';
+    if (paths.length) target.sendPaths(paths);
+  });
+  const send = el('button', { className: 'secondary', textContent: 'Send file', title: `Send a file to ${target.name}. They get to say yes or no first.` });
+  send.addEventListener('click', () => pick.click());
+  const row = el('div', { className: 'friend-pc' },
+    el('span', { className: 'dot online' }),
+    el('div', { className: 'friend-pc-text' },
+      el('div', { className: 'friend-pc-name static', textContent: target.name }),
+      el('div', { className: 'friend-pc-status', textContent: `${target.kind} with Moonshine` })),
+    send, pick);
+  acceptDrops(row, () => target);
+  return row;
 }
 
 function friendPcRow(pc) {
@@ -1363,7 +1417,19 @@ function friendPcRow(pc) {
   if (!pc.online || (pc.account && !pc.reachable && !pc.canConnectDirectly)) return row;
   // Use the full host from the Connect list, so pairing and the game list work as they do there
   const host = () => hostsCache.find((h) => h.uuid === pc.uuid) || { ...pc, apps: [], tailnetUser: pc.user };
-  acceptDrops(row, () => { const h = host(); return canSendTo(h) ? { ...h, name: pc.name || h.name } : null; });
+  // A PC already paired takes files at once. One reached over the internet has no connection until Connect opens it,
+  // so a drop opens it first.
+  acceptDrops(row, () => {
+    const h = host();
+    if (canSendTo(h)) return { ...h, name: pc.name || h.name };
+    if (!(pc.account && (pc.direct || !pc.reachable) && (pc.paired || pc.everPaired)) || pc.pairing) return null;
+    return {
+      name: pc.name,
+      sendPaths: (paths) => window.moonshine.friends.connect(pc.uuid)
+        .then((c) => (c.paired ? window.moonshine.files.send(sendTarget(c), paths) : toast(`Pair with ${pc.name} first (press Pair).`)))
+        .catch((err) => toast(errorText(err))),
+    };
+  });
   let button;
   if (pc.pairing) {
     // Pairing by itself in the background (main.js autoPairFriends)
@@ -1661,20 +1727,25 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
         name,
         el('div', { className: 'friend-summary', textContent: list.length || !isAccount ? summary : (account.online ? 'Online' : 'Offline'), title: key.includes('@') ? key : '' })));
     const actions = el('div', { className: 'friend-actions' });
+    if (key === 'me') {
+      head.append(el('div', { className: 'friend-head-buttons' },
+        iconButton('gear', 'Your devices, and any device that isn’t tied to anyone yet', () => openClientsDialog('me', 'Your devices'))));
+    }
     if (isAccount) {
-      const message = el('button', { className: 'secondary message-button', textContent: 'Message' });
+      // Call and Message are small buttons beside the name; the rest wrap on their own row below
+      const message = iconButton('message', `Send ${title} a quick message`, () => openChat(key));
+      message.classList.add('message-button');
       if (account.unread) message.append(el('span', { className: 'unread-count', textContent: String(account.unread) }));
-      message.title = `Send ${title} a quick message`;
-      message.addEventListener('click', () => openChat(key));
+      const callButton = window.callUi && window.callUi.friendButton(account, title);
+      head.append(el('div', { className: 'friend-head-buttons' }, ...(callButton ? [callButton] : []), message,
+        iconButton('gear', `What ${title} can do on this PC, and their devices`, () => openClientsDialog(key, title))));
       const nick = el('button', { className: 'link-button neutral', textContent: 'Nickname' });
       nick.title = 'A name only you see for this friend';
       nick.addEventListener('click', () => openNickname(key, account.nickname || ''));
       const profile = el('button', { className: 'link-button neutral', textContent: 'Profile' });
       profile.title = `What ${title} plays`;
       profile.addEventListener('click', () => openProfile(key, title));
-      actions.append(message, nick, profile);
-      const callButton = window.callUi && window.callUi.friendButton(account, title);
-      if (callButton) actions.prepend(callButton);
+      actions.append(nick, profile);
       const remove = el('button', { className: 'link-button', textContent: 'Remove' });
       remove.title = `Stop being friends with ${key}`;
       remove.addEventListener('click', () => {
@@ -1690,31 +1761,19 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
     const phones = key === 'me' ? (service && service.myPhones) || [] : isAccount ? account.phones || [] : [];
     // A phone or a TV with Moonshine (Android): drop files on the card, or use its button
     const phoneTargets = phones.map((p) => {
-      const kind = p.kind === 'tv' ? 'TV' : 'phone';
-      const name = key === 'me' ? p.name || `your ${kind}` : `${title}’s ${kind}`;
-      return { name, sendPaths: (paths) => window.moonshine.files.sendToPhone(key, p.device, name, paths).catch((err) => toast(err.message)) };
+      const kind = p.kind === 'tv' ? 'TV' : 'Phone';
+      const name = p.name || (key === 'me' ? `Your ${kind.toLowerCase()}` : `${title}’s ${kind.toLowerCase()}`); // each device by its own name
+      return { kind, name, sendPaths: (paths) => window.moonshine.files.sendToPhone(key, p.device, name, paths).catch((err) => toast(err.message)) };
     });
     const phoneTarget = phoneTargets[0] || null;
-    const sendButtons = [];
-    for (const target of phoneTargets) {
-      const pick = el('input', { type: 'file', multiple: true, className: 'hidden' });
-      pick.addEventListener('change', () => {
-        const paths = window.moonshine.files.pathsOf(pick.files);
-        pick.value = '';
-        if (paths.length) target.sendPaths(paths);
-      });
-      const sendButton = el('button', { className: 'secondary', textContent: phoneTargets.length > 1 ? `Send to ${target.name}` : 'Send file' });
-      sendButton.title = `Send a file to ${target.name}. They get to say yes or no first.`;
-      sendButton.addEventListener('click', () => pick.click());
-      sendButtons.push(sendButton, pick);
-    }
-    if (sendButtons.length) actions.prepend(...sendButtons);
+    // Every device the person has shows in one list: PCs first, then phones and TVs
+    const rows = [...list.map(friendPcRow), ...phoneTargets.map(friendDeviceRow)];
     const card = el('div', { className: `friend${online ? '' : ' away'}` },
       head,
       ...(actions.children.length ? [actions] : []),
-      list.length
-        ? el('div', { className: 'friend-pcs' }, ...list.map(friendPcRow))
-        : el('div', { className: 'friend-summary', textContent: 'No PCs with Moonshine open yet.' }));
+      rows.length
+        ? el('div', { className: 'friend-pcs' }, ...rows)
+        : el('div', { className: 'friend-summary', textContent: 'No devices with Moonshine open yet.' }));
     card.dataset.key = key;
     if (phoneTarget) acceptDrops(card, () => phoneTarget);
     return settle(card, shownBefore.has(key));
@@ -2040,14 +2099,9 @@ async function loadHost(statusOnly = false) {
   }[s.service] || 'Checking…';
   const state = $('#service-state');
   const changing = /_pending$/.test(s.service);
-  const paused = s.service === 'running' && s.paused;
   const off = s.service === 'running' && s.off;
-  state.textContent = off
-    ? 'Off: nobody can stream from this PC'
-    : paused
-    ? `Paused${s.paused === -1 ? '' : ` until ${new Date(s.paused).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}: nobody can stream from this PC`
-    : stateText;
-  state.className = `value ${s.service === 'running' && !paused && !off ? 'ok' : 'warn'}`;
+  state.textContent = off ? 'Off: nobody can stream from this PC' : stateText;
+  state.className = `value ${s.service === 'running' && !off ? 'ok' : 'warn'}`;
   serviceRunning = s.service === 'running';
   hostingOn = serviceRunning && !s.off;
   const toggle = $('#toggle-service');
@@ -2056,9 +2110,6 @@ async function loadHost(statusOnly = false) {
   if (changing) toggle.replaceChildren(...dotsContent());
   else toggle.textContent = hostingOn ? 'Stop hosting' : 'Start hosting';
   toggle.disabled = changing || s.service === 'not-installed';
-  $('#pause-hosting').classList.toggle('hidden', !hostingOn || Boolean(paused));
-  $('#pause-hosting').value = '';
-  $('#resume-hosting').classList.toggle('hidden', !paused);
   $('#new-device-perm').value = s.newDevicePerm || 'controller';
 
   $('#login-panel').classList.toggle('hidden', !s.loginNeeded);
@@ -2078,29 +2129,11 @@ async function loadHost(statusOnly = false) {
 
   if (serviceRunning && !s.loginNeeded) loadClients();
   else {
-    const why = serviceRunning ? 'Sign in above to see paired devices.' : changing ? 'Starting the host…' : 'Start hosting to see paired devices.';
+    const why = serviceRunning ? 'Sign in on the Host tab to see who is paired.' : changing ? 'Starting the host…' : 'Start hosting (Host tab) to see who is paired.';
     $('#clients').replaceChildren(el('div', { className: 'empty', textContent: why }));
     clientsSnapshot = null; // whatever shows up next repaints the list
   }
 }
-
-$('#pause-hosting').addEventListener('change', async (e) => {
-  const minutes = Number(e.target.value);
-  e.target.value = '';
-  if (!minutes) return;
-  try {
-    await host.pause(minutes);
-    await loadHost();
-  } catch (err) {
-    toast(errorText(err));
-  }
-});
-
-$('#resume-hosting').addEventListener('click', (e) => busy(e.target, 'Resuming…', async () => {
-  await host.resume();
-  toast('Hosting resumed.');
-  await loadHost();
-}));
 
 $('#new-device-perm').addEventListener('change', async (e) => {
   try {
@@ -2115,20 +2148,40 @@ $('#new-device-perm').addEventListener('change', async (e) => {
   }
 });
 
-// What a paired device may do (the host's permission bits, src/crypto.h in upstream/apollo).
+// What a person may do on this PC (the host's permission bits, src/crypto.h in upstream/apollo). Seeing the app
+// list, starting apps and joining a running stream are always allowed: "Ask before streaming" is the gate.
+// Files have one option, "Bypass file restrictions"; everyone else is asked before a file is saved.
 const PERMISSIONS = [
-  { title: 'Streaming', items: [[1 << 24, 'See the app list'], [1 << 26, 'Start apps'], [1 << 25, 'Join a stream that’s already running']] },
   { title: 'Input', items: [[1 << 12, 'Keyboard'], [1 << 11, 'Mouse'], [1 << 8, 'Controller'], [1 << 9, 'Touch'], [1 << 10, 'Pen']] },
-  { title: 'Clipboard and files', items: [[1 << 17, 'Read this PC’s clipboard'], [1 << 16, 'Change this PC’s clipboard'], [1 << 18, 'Send files to this PC'], [1 << 19, 'Take files from this PC']] },
+  { title: 'Clipboard', items: [[1 << 17, 'Read this PC’s clipboard'], [1 << 16, 'Change this PC’s clipboard']] },
   { title: 'Commands', items: [[1 << 20, 'Run server commands']] },
 ];
-const openDevices = new Set(); // uuids whose details are expanded
+const BYPASS_TIP = 'Allows anything file-related: no prompts when this person sends or receives files, and they can accept their own file offers.';
+const openDevices = new Set(); // group keys whose settings are expanded
 
-/** Save a change to a device and keep the row's copy in step; on failure, reload the true state. */
-async function updateDevice(c, changes, message) {
+/** A person's devices are managed together: by account name, or on its own when a device has none. */
+function groupClients(clients) {
+  const groups = new Map();
+  for (const c of clients) {
+    const key = c.user ? c.user.toLowerCase() : c.uuid;
+    if (!groups.has(key)) groups.set(key, { key, user: c.user || '', devices: [] });
+    groups.get(key).devices.push(c);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * Save a change to every device of a person (`change(device)` gives that device's changes, or nothing to skip it)
+ * and keep the copies in step; on failure, reload the true state.
+ */
+async function updateGroup(g, change, message) {
   try {
-    await host.updateClient(c.uuid, changes);
-    Object.assign(c, changes);
+    for (const c of g.devices) {
+      const changes = change(c);
+      if (!changes) continue;
+      await host.updateClient(c.uuid, changes);
+      Object.assign(c, changes);
+    }
     if (message) toast(message);
     return true;
   } catch (err) {
@@ -2138,78 +2191,121 @@ async function updateDevice(c, changes, message) {
   }
 }
 
-function deviceDetails(c) {
-  const name = el('input', { value: c.name, maxLength: 60 });
+function groupDetails(g) {
+  const first = g.devices[0];
+  const own = g.devices.every((c) => c.own);
+  const box = (checked, onChange, label, title) => {
+    const input = el('input', { type: 'checkbox', checked });
+    input.addEventListener('change', async () => { if (!(await onChange(input.checked))) input.checked = !input.checked; });
+    const row = el('label', { className: 'check' }, input, label);
+    if (title) row.title = title;
+    return row;
+  };
+  // Devices limited to one app (a party or a shared window) keep their limits: only their "ask first" and app can change
+  const free = (c) => !c.only_app;
+  const freeDevices = g.devices.filter(free).length ? g.devices.filter(free) : g.devices;
+
+  const groups = PERMISSIONS.map((group) => el('div', { className: 'perm-group' },
+    el('h3', { textContent: group.title }),
+    ...group.items.map(([bit, label]) => box(freeDevices.every((c) => c.perm & bit), (on) => updateGroup(g,
+      (c) => (free(c) ? { perm: (on ? c.perm | bit : c.perm & ~bit) >>> 0 } : null)), label))));
+
+  const setBypass = async (on) => {
+    try {
+      await host.updateClient(first.uuid, { fileBypass: on });
+      for (const c of g.devices) c.fileBypass = on;
+      toast(on ? `${g.user}’s files now need no asking.` : `${g.user}’s files are asked about again.`);
+      return true;
+    } catch (err) {
+      toast(errorText(err));
+      return false;
+    }
+  };
+  const files = el('div', { className: 'perm-group' }, el('h3', { textContent: 'Files' }),
+    own ? el('div', { className: 'hint', textContent: 'Your own devices can always send and receive files, with no asking.' })
+      : g.user ? box(Boolean(first.fileBypass), setBypass, 'Bypass file restrictions', BYPASS_TIP)
+        : el('div', { className: 'hint', textContent: 'This device is asked before each file it sends.' }));
+
+  const name = el('input', { value: first.name, maxLength: 60 });
   const rename = el('button', { className: 'secondary', textContent: 'Rename' });
   rename.addEventListener('click', () => busy(rename, 'Saving…', async () => {
     const value = name.value.trim();
     if (!value) throw new Error('Type a name first.');
-    if (await updateDevice(c, { name: value }, 'Renamed.')) loadClients();
+    if (await updateGroup(g, () => ({ name: value }), 'Renamed.')) loadClients();
   }));
 
-  const groups = PERMISSIONS.map((group) => el('div', { className: 'perm-group' },
-    el('h3', { textContent: group.title }),
-    ...group.items.map(([bit, label]) => {
-      const box = el('input', { type: 'checkbox', checked: Boolean(c.perm & bit) });
-      box.addEventListener('change', async () => {
-        const perm = (box.checked ? c.perm | bit : c.perm & ~bit) >>> 0;
-        if (!(await updateDevice(c, { perm }))) box.checked = !box.checked;
-      });
-      return el('label', { className: 'check' }, box, label);
-    })));
-
-  const mode = el('input', { value: c.display_mode || '', placeholder: 'Automatic (or e.g. 1920x1080x60)' });
-  const applyMode = el('button', { className: 'secondary', textContent: 'Apply' });
-  applyMode.addEventListener('click', () => busy(applyMode, 'Saving…', async () => {
-    const value = mode.value.trim();
-    if (value && !/^\d+x\d+x\d+(\.\d+)?$/.test(value)) throw new Error('Use width x height x frame rate, like 1920x1080x60.');
-    await updateDevice(c, { display_mode: value }, value ? `${c.name} will always stream at ${value}.` : `${c.name} picks its own resolution again.`);
-  }));
-
-  const option = (key, label) => {
-    const box = el('input', { type: 'checkbox', checked: Boolean(c[key]) });
-    box.addEventListener('change', async () => {
-      if (!(await updateDevice(c, { [key]: box.checked }))) box.checked = !box.checked;
-    });
-    return el('label', { className: 'check' }, box, label);
-  };
-
-  // "Only this app": the device sees, starts and joins just that app (the host enforces it), whatever else is allowed
+  // "Only this app": the person sees, starts and joins just that app (the host enforces it), whatever else is allowed
   const only = el('select', {}, el('option', { value: '', textContent: 'Any app' }));
   const fillOnly = (apps) => {
-    for (const a of apps) only.append(el('option', { value: a.uuid, textContent: a.name }));
+    for (const x of apps) only.append(el('option', { value: x.uuid, textContent: x.name }));
     // A saved app that was since deleted still shows, so it can be changed back
-    if (c.only_app && !apps.some((a) => a.uuid === c.only_app)) only.append(el('option', { value: c.only_app, textContent: 'An app that is no longer listed' }));
-    only.value = c.only_app || '';
+    if (first.only_app && !apps.some((x) => x.uuid === first.only_app)) only.append(el('option', { value: first.only_app, textContent: 'An app that is no longer listed' }));
+    only.value = first.only_app || '';
   };
-  fillOnly(apolloApps.apps.filter((a) => a.uuid));
+  fillOnly(apolloApps.apps.filter((x) => x.uuid));
   if (!apolloApps.apps.length) {
     apollo.getApps().then((res) => {
       if (!apolloReachable(res)) return;
       apolloApps = res.data;
-      fillOnly(apolloApps.apps.filter((a) => a.uuid));
+      fillOnly(apolloApps.apps.filter((x) => x.uuid));
     }).catch(() => {});
   }
   only.addEventListener('change', async () => {
-    const before = c.only_app || '';
-    const ok = await updateDevice(c, { only_app: only.value },
-      only.value ? `${c.name} can only open ${only.selectedOptions[0].textContent}.` : `${c.name} can open any app it’s allowed to.`);
+    const before = first.only_app || '';
+    const label = g.user || first.name;
+    const ok = await updateGroup(g, () => ({ only_app: only.value }),
+      only.value ? `${label} can only open ${only.selectedOptions[0].textContent}.` : `${label} can open any app.`);
     if (!ok) only.value = before;
   });
 
+  // A device paired by hand has no owner, so it can't group with its person's other devices: let it be assigned
+  const belongs = el('select', {}, el('option', { value: '', textContent: 'Nobody in particular' }));
+  const me = lastFriendsService && lastFriendsService.username;
+  if (me) belongs.append(el('option', { value: me, textContent: `Me (${me})` }));
+  for (const f of (lastFriendsService && lastFriendsService.friends) || []) belongs.append(el('option', { value: f.username, textContent: f.username }));
+  belongs.addEventListener('change', async () => {
+    if (await updateGroup(g, () => ({ user: belongs.value }), belongs.value ? 'Saved.' : 'Saved: it isn’t tied to anyone.')) loadClients();
+  });
+  const option = (key, label) => box(g.devices.every((c) => c[key]), (on) => updateGroup(g, () => ({ [key]: on })), label);
   return el('div', { className: 'device-details' },
-    el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'Name' }), name, rename),
+    ...(g.devices.length === 1 ? [el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'Name' }), name, rename)] : []),
+    ...(g.user ? [] : [el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'Belongs to' }), belongs)]),
     el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'Only this app' }), only),
-    el('div', { className: 'perm-grid' }, ...groups),
-    el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'Resolution' }), mode, applyMode),
+    el('div', { className: 'perm-grid' }, ...groups, files),
     el('div', { className: 'perm-group' },
-      option('always_use_virtual_display', 'Always give this device its own virtual display'),
-      option('allow_client_commands', 'Run this device’s own commands when it connects'),
-      option('enable_legacy_ordering', 'Keep the app list in order for older clients')));
+      option('always_use_virtual_display', 'Always give their devices their own virtual display'),
+      option('allow_client_commands', 'Run their devices’ own commands when they connect')));
 }
 
+let clientsFilter = () => true; // which people the open Devices window shows
+let clientsEmpty = 'No paired devices yet.';
 let clientsSnapshot = '';
-const clientsKey = (clients) => JSON.stringify(clients.map((c) => [c.uuid, c.name, c.connected, c.require_approval]));
+const clientsOpen = () => !$('#clients-dialog').classList.contains('hidden');
+
+/** The Devices window for one person (their username), or for you: your own devices, and any not tied to someone. */
+function openClientsDialog(key, title) {
+  const friends = new Set(((lastFriendsService && lastFriendsService.friends) || []).map((f) => f.username.toLowerCase()));
+  const me = String((lastFriendsService && lastFriendsService.username) || '').toLowerCase();
+  if (key === 'me') {
+    clientsFilter = (g) => !g.user || g.key === me || !friends.has(g.key);
+    clientsEmpty = 'No devices are paired with this PC yet.';
+    $('#clients-hint').textContent = 'Your own devices never ask before sending or receiving files. A device you paired by hand isn’t tied to anyone: open Manage and choose who it belongs to.';
+  } else {
+    const wanted = key.toLowerCase();
+    clientsFilter = (g) => g.key === wanted;
+    clientsEmpty = `${title} hasn’t paired any device with this PC yet.`;
+    $('#clients-hint').textContent = 'With “Ask before streaming” on, you get a popup to allow each stream. Remove them to revoke access completely.';
+  }
+  $('#clients-title').textContent = key === 'me' ? title : `${title} on this PC`;
+  clientsSnapshot = null;
+  $('#clients').replaceChildren(el('div', { className: 'empty', textContent: serviceRunning ? 'Loading…' : 'Start hosting (Host tab) to manage who can stream from this PC.' }));
+  $('#clients-dialog').classList.remove('hidden');
+  if (serviceRunning) loadClients();
+}
+$('#clients-close').addEventListener('click', () => $('#clients-dialog').classList.add('hidden'));
+$('#clients-dialog').addEventListener('mousedown', (e) => { if (e.target.id === 'clients-dialog') $('#clients-dialog').classList.add('hidden'); });
+
+const clientsKey = (clients) => JSON.stringify(clients.map((c) => [c.uuid, c.name, c.connected, c.require_approval, c.user]));
 
 /** Redraw the Devices list if who is paired or streaming has changed (someone joined, left or paired). */
 async function refreshClientsIfChanged() {
@@ -2218,6 +2314,7 @@ async function refreshClientsIfChanged() {
 }
 
 async function loadClients(known) {
+  if (!clientsOpen()) return;
   const clients = known || await host.clients().catch(() => null);
   if (!clients) {
     // The host isn't answering yet (it takes a moment after starting): say so, and try again on the next tick
@@ -2228,64 +2325,72 @@ async function loadClients(known) {
     return;
   }
   clientsSnapshot = clientsKey(clients);
-  if (!clients.length) {
-    $('#clients').replaceChildren(el('div', { className: 'empty', textContent: 'No paired devices yet.' }));
+  const groups = groupClients(clients).filter(clientsFilter);
+  if (!groups.length) {
+    $('#clients').replaceChildren(el('div', { className: 'empty', textContent: clientsEmpty }));
     return;
   }
-  $('#clients').replaceChildren(...clients.map((c) => {
-    const ask = el('input', { type: 'checkbox', className: 'switch', checked: c.require_approval });
-    ask.title = 'Show a popup on this PC to allow each stream from this device';
+  const list = $('#clients');
+  const scroll = $('#clients-dialog .dialog').scrollTop; // a redraw keeps the window where it was
+  list.replaceChildren(...groups.map((g) => {
+    const who = g.user || g.devices[0].name || 'Unnamed device';
+    const anyAsk = g.devices.some((c) => c.require_approval);
+    const ask = el('input', { type: 'checkbox', className: 'switch', checked: anyAsk });
+    ask.title = 'Show a popup on this PC to allow each stream from this person';
     ask.addEventListener('change', async () => {
       const on = ask.checked;
-      const ok = await updateDevice(c, { require_approval: on },
-        on ? `${c.name} will ask before each stream.` : `${c.name} can stream without asking.`);
+      const ok = await updateGroup(g, () => ({ require_approval: on }),
+        on ? `${who} will ask before each stream.` : `${who} can stream without asking.`);
       if (!ok) ask.checked = !on;
     });
 
-    const details = deviceDetails(c);
-    details.classList.toggle('hidden', !openDevices.has(c.uuid));
-    const manage = el('button', { className: 'secondary', textContent: openDevices.has(c.uuid) ? 'Done' : 'Manage' });
+    const details = groupDetails(g);
+    details.classList.toggle('hidden', !openDevices.has(g.key));
+    const manage = el('button', { className: 'secondary', textContent: openDevices.has(g.key) ? 'Done' : 'Manage' });
     manage.addEventListener('click', () => {
       const open = details.classList.toggle('hidden') === false;
-      if (open) openDevices.add(c.uuid);
-      else openDevices.delete(c.uuid);
+      if (open) openDevices.add(g.key);
+      else openDevices.delete(g.key);
       manage.textContent = open ? 'Done' : 'Manage';
     });
 
     const buttons = [manage];
-    if (c.connected) {
+    const live = g.devices.filter((c) => c.connected);
+    if (live.length) {
       const disconnect = el('button', { className: 'danger', textContent: 'Kick' });
-      disconnect.title = 'End this device’s stream now';
+      disconnect.title = 'End their stream now';
       disconnect.addEventListener('click', () => busy(disconnect, 'Kicking…', async () => {
-        await host.disconnectClient(c.uuid);
-        toast(c.require_approval
-          ? `Kicked ${c.name}. It has to ask before it can stream again.`
-          : `Kicked ${c.name}. It can reconnect without asking; turn on “Ask before streaming” to stop that.`);
+        for (const c of live) await host.disconnectClient(c.uuid);
+        toast(anyAsk
+          ? `Kicked ${who}. They have to ask before they can stream again.`
+          : `Kicked ${who}. They can reconnect without asking; turn on “Ask before streaming” to stop that.`);
         setTimeout(loadClients, 1500);
       }));
       buttons.push(disconnect);
     }
     const remove = el('button', { className: 'danger', textContent: 'Remove' });
     remove.addEventListener('click', () => {
-      if (!confirm(`Remove ${c.name}? It will have to pair again to connect.`)) return;
+      if (!confirm(`Remove ${who}${g.devices.length > 1 ? ` and their ${g.devices.length} devices` : ''}? They will have to pair again to connect.`)) return;
       busy(remove, 'Removing…', async () => {
-        await host.unpair(c.uuid);
-        openDevices.delete(c.uuid);
+        for (const c of g.devices) await host.unpair(c.uuid);
+        openDevices.delete(g.key);
         loadClients();
       });
     });
     buttons.push(remove);
 
-    const status = [c.user, c.connected ? 'Streaming now' : ''].filter(Boolean).join(' · ');
+    const own = g.devices.every((c) => c.own);
+    const status = [g.user ? g.devices.map((c) => c.name).join(', ') : '', own ? 'Your devices' : '', live.length ? 'Streaming now' : ''].filter(Boolean).join(' · ');
     return el('div', { className: 'device' },
       el('div', { className: 'item' },
         el('div', { className: 'grow' },
-          el('div', { textContent: c.name || 'Unnamed device' }),
-          el('div', { className: `meta hint${c.connected ? ' live' : ''}`, textContent: status || 'Not connected' })),
+          el('div', { textContent: who }),
+          el('div', { className: `meta hint${live.length ? ' live' : ''}`, textContent: status || 'Not connected' })),
         el('span', { className: 'check small' }, ask, 'Ask before streaming'),
         ...buttons),
       details);
   }));
+  $('#clients-dialog .dialog').scrollTop = scroll;
 }
 
 // ---- Host: which apps' audio is streamed ----------------------------------------
@@ -2536,6 +2641,12 @@ function guestNode(g) {
   refreshPerm();
   node.root = root;
   acceptDrops(root, () => (node.user ? { name: name.textContent, sendPaths } : null));
+  // A device with no Moonshine account can't be sent files: say why instead of showing the system’s “Copy”
+  root.addEventListener('dragover', (e) => {
+    if (node.user || ![...(e.dataTransfer?.types || [])].includes('Files')) return;
+    e.dataTransfer.dropEffect = 'none';
+    toastOnce(`${name.textContent} isn’t tied to a Moonshine account, so files can’t be sent to them. In the Friends tab, open the gear on your card and choose who this device belongs to.`);
+  });
   return node;
 }
 
@@ -2784,11 +2895,11 @@ pollGuests();
 
 // Keep the Host tab current while it's on screen: hosting and Tailscale can change outside Moonshine.
 setInterval(() => {
-  if ($('#tab-host').classList.contains('active') && document.visibilityState === 'visible') {
-    loadHost(true).then(() => { if (serviceRunning) refreshClientsIfChanged(); }).catch(() => {});
+  if (($('#tab-host').classList.contains('active') || clientsOpen()) && document.visibilityState === 'visible') {
+    loadHost(true).then(() => { if (serviceRunning && clientsOpen()) refreshClientsIfChanged(); }).catch(() => {});
   }
 }, 3000);
-host.onChanged(() => { if ($('#tab-host').classList.contains('active')) loadHost(); });
+host.onChanged(() => { if ($('#tab-host').classList.contains('active') || clientsOpen()) loadHost(); });
 window.moonshine.onToast(toast);
 
 // ---- Updates ----------------------------------------------------------------------------
@@ -2817,34 +2928,40 @@ let bannerState = null;
 function bannerDismissed() {
   try { return localStorage.getItem('updateBannerDismissed') || ''; } catch { return ''; }
 }
-/** "Installing the host… 25%": the installer's real step (Moonshine stays open until it must restart). */
-function installStepText(s) {
-  return `${s.step || 'Installing'}… ${percent(s.percent, 100)}%`;
+// One bar for the whole update: the download is the first 40%, the installer's own steps the rest
+let updateRunning = false; // the person pressed Install: the moment between download and install isn't "ready"
+const updateBusy = (s) => s.status === 'downloading' || s.status === 'installing' || (updateRunning && s.status === 'ready');
+function updateProgress(s) {
+  if (s.status === 'downloading') return Math.round(percent(s.received, s.total) * 0.4);
+  if (s.status === 'installing') return 40 + Math.round(percent(s.percent, 100) * 0.6);
+  return updateRunning && s.status === 'ready' ? 40 : 0;
+}
+/** "Installing the host… 65%": what Moonshine is doing now (it stays open until the files are swapped in). */
+function updateStepText(s) {
+  const step = s.status === 'installing' ? s.step || 'Installing' : 'Downloading';
+  return `${step}… ${updateProgress(s)}%`;
 }
 
 function showUpdateBanner(s) {
   bannerState = s;
   const banner = $('#update-banner');
   const active = ['available', 'downloading', 'ready', 'installing'].includes(s.status);
+  const working = updateBusy(s);
   // Once you've started updating, it stays up even if dismissed earlier
   const dismissed = s.status === 'available' && !s.error && bannerDismissed() === s.version;
   banner.classList.toggle('hidden', !active || dismissed);
   if (!active || dismissed) return;
-  $('#update-banner-title').textContent = s.status === 'installing'
-    ? `Installing Moonshine ${s.version}…`
+  $('#update-banner-title').textContent = working
+    ? `Updating to Moonshine ${s.version}…`
     : `Moonshine ${s.version} is available`;
   let detail = `You have ${s.current}. Moonshine stays open while it updates, then restarts by itself.`;
-  if (s.status === 'downloading') {
-    detail = `Downloading… ${percent(s.received, s.total)}%`;
-  } else if (s.status === 'installing') {
-    detail = installStepText(s);
-  } else if (s.error) detail = s.error;
+  if (working) detail = updateStepText(s);
+  else if (s.error) detail = s.error;
   else if (s.status === 'ready') detail = 'Downloaded and checked. Install it when you’re ready.';
   $('#update-banner-detail').textContent = detail;
   const button = $('#update-banner-now');
-  button.classList.toggle('hidden', s.status === 'installing');
-  button.disabled = s.status === 'downloading';
-  button.textContent = s.status === 'downloading' ? 'Downloading…' : s.status === 'ready' ? 'Install now' : 'Update now';
+  button.classList.toggle('hidden', working);
+  button.textContent = s.status === 'ready' ? 'Install now' : 'Update now';
   $('#update-banner-close').classList.toggle('hidden', s.status !== 'available');
 }
 $('#update-banner-now').addEventListener('click', () => askToUpdate());
@@ -2877,27 +2994,24 @@ function showUpdatesPanel(s = panelState) {
   if (!s) return;
   panelState = s;
   $('#upd-version').textContent = `Moonshine v${s.current}`;
-  const busyNow = ['checking', 'downloading', 'installing'].includes(s.status);
+  const working = updateBusy(s);
+  const busyNow = working || s.status === 'checking';
   let text = 'Not checked yet.';
   if (s.status === 'checking') text = 'Checking…';
   else if (s.status === 'current') text = `You have the latest version. Checked ${s.checkedAt ? agoText(s.checkedAt) : 'just now'}.`;
+  else if (working) text = `Updating to Moonshine ${s.version}: ${updateStepText(s)}`;
   else if (s.status === 'available') text = s.error || `Moonshine ${s.version} is available${s.size ? ` (${mb(s.size)})` : ''}.`;
-  else if (s.status === 'downloading') {
-    text = `Downloading Moonshine ${s.version}… ${percent(s.received, s.total)}%`;
-  } else if (s.status === 'ready') text = s.error || `Moonshine ${s.version} is downloaded and checked. Install it when you’re ready.`;
-  else if (s.status === 'installing') text = `Installing Moonshine ${s.version}: ${installStepText(s)}`;
+  else if (s.status === 'ready') text = s.error || `Moonshine ${s.version} is downloaded and checked. Install it when you’re ready.`;
   else if (s.status === 'error') text = s.message;
   $('#upd-status').textContent = text;
   const bar = $('#upd-bar');
-  bar.classList.toggle('hidden', s.status !== 'downloading' && s.status !== 'installing');
-  if (s.status === 'downloading') bar.firstElementChild.style.width = `${percent(s.received, s.total)}%`;
-  if (s.status === 'installing') bar.firstElementChild.style.width = `${percent(s.percent, 100)}%`;
+  bar.classList.toggle('hidden', !working);
+  if (working) bar.firstElementChild.style.width = `${updateProgress(s)}%`;
   const check = $('#upd-check');
   check.disabled = busyNow;
   check.textContent = s.status === 'checking' ? 'Checking…' : 'Check for updates';
   const install = $('#upd-install');
-  install.classList.toggle('hidden', !['available', 'downloading', 'ready'].includes(s.status));
-  install.disabled = s.status === 'downloading';
+  install.classList.toggle('hidden', working || !['available', 'ready'].includes(s.status));
   install.textContent = s.status === 'ready' ? 'Install now' : 'Update now';
 }
 // Join notifications: on/off, sound on/off, which sound
@@ -2927,7 +3041,7 @@ $('#upd-install').addEventListener('click', () => askToUpdate());
 $('#upd-every').addEventListener('change', (e) => updates.setEvery(e.target.value));
 updates.getEvery().then((v) => { $('#upd-every').value = v; });
 setInterval(() => showUpdatesPanel(), 30000); // "checked 5 minutes ago" keeps counting
-// Update now: download and check it (progress shows in the sidebar), then ask in Moonshine's own dialog
+// Update now: ask in Moonshine's own dialog first, then one progress bar covers download, install and restart
 let updateAsking = false;
 async function askToUpdate() {
   if (updateAsking) return;
@@ -2951,14 +3065,19 @@ function closeUpdateDialog() {
 updates.onAsk(askToUpdate);
 $('#update-later').addEventListener('click', closeUpdateDialog);
 $('#update-dialog').addEventListener('click', (e) => { if (e.target.id === 'update-dialog') closeUpdateDialog(); });
-$('#update-install').addEventListener('click', (e) => busy(e.currentTarget, 'Closing Moonshine…', async () => {
-  $('#update-later').disabled = true;
+$('#update-install').addEventListener('click', async () => {
+  closeUpdateDialog();
+  updateRunning = true;
+  if (bannerState) showUpdate(bannerState);
   try {
-    await updates.install(); // Moonshine shows the progress and closes only for the last step
+    await updates.install(); // downloads, installs, and closes Moonshine only for the last step
+  } catch (err) {
+    toast(errorText(err));
   } finally {
-    $('#update-later').disabled = false;
+    updateRunning = false;
+    if (bannerState) showUpdate(bannerState);
   }
-}));
+});
 
 loadHosts();
 // ---- Sign-in gate: nothing but this shows until the person has signed in -------------------------
@@ -2995,6 +3114,8 @@ $('#gate-signin').addEventListener('click', async (e) => {
 $('#gate-cancel').addEventListener('click', () => window.moonshine.account.cancelSignIn());
 
 loadFriends(true);
+// Already signed in: open at once, don't wait for the first answer from the network
+window.moonshine.account.signedIn().then((yes) => { if (yes && !gateKnown) $('#gate').classList.add('hidden'); }).catch(() => {});
 host.status().then((s) => { $('#start-at-login').checked = s.startAtLogin; });
 window.moonshine.startTab().then((tab) => { $('#start-tab').value = tab; if (tab !== 'friends') selectTab(tab); });
 
@@ -3014,3 +3135,24 @@ $('#whats-new-ok').addEventListener('click', () => {
   $('#whats-new').classList.add('hidden');
   window.moonshine.whatsNewSeen();
 });
+
+// The stars behind the window drift a few pixels against the cursor (still when the system asks for less motion)
+(() => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const REACH = 12; // furthest the stars move, in pixels
+  const root = document.documentElement.style;
+  let goal = { x: 0, y: 0 };
+  let at = { x: 0, y: 0 };
+  let running = false;
+  const step = () => {
+    at = { x: at.x + (goal.x - at.x) * 0.08, y: at.y + (goal.y - at.y) * 0.08 };
+    root.setProperty('--star-x', `${at.x.toFixed(2)}px`);
+    root.setProperty('--star-y', `${at.y.toFixed(2)}px`);
+    running = Math.abs(goal.x - at.x) > 0.02 || Math.abs(goal.y - at.y) > 0.02;
+    if (running) requestAnimationFrame(step);
+  };
+  addEventListener('mousemove', (e) => {
+    goal = { x: -(e.clientX / innerWidth - 0.5) * 2 * REACH, y: -(e.clientY / innerHeight - 0.5) * 2 * REACH };
+    if (!running) { running = true; requestAnimationFrame(step); }
+  }, { passive: true });
+})();

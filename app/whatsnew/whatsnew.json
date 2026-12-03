@@ -2,6 +2,22 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.3",
+      "new": [
+        "Files: everyone can send and receive with a Save or Decline prompt. One option per person, Bypass file restrictions, turns the prompts off.",
+        "Your own devices never ask before sending or receiving files, and connecting from your own account makes no popup or sound.",
+        "Manage people instead of devices: one set of permissions per person, covering all their devices.",
+        "Discord status shows only while someone else is in your stream: Playing or Idling, and how many people are connected.",
+        "Moonshine and the player now group together in the taskbar.",
+        "Voice calls: your own picture, tidier buttons, noise reduction and better sound.",
+        "Guest pictures in the Host tab, a smaller Arcade chat bubble, and Call and Message buttons on friend cards."
+      ],
+      "fixes": [
+        "A TV remote is no longer counted as a gamepad.",
+        "Steadier Wi-Fi is always on, and auto-tuned quality changes less often."
+      ]
+    },
+    {
       "version": "0.9.2",
       "new": [
         "Voice calls with friends, one-on-one or in a group. Anyone in a call can add their own friends.",

@@ -1087,7 +1087,7 @@ index 51a59989..9b9d1773 100644
    // Create signal handler after logging has been initialized
 diff --git a/src/moonshine_adaptive.h b/src/moonshine_adaptive.h
 new file mode 100644
-index 00000000..9467b01d
+index 00000000..b0cfe3f5
 --- /dev/null
 +++ b/src/moonshine_adaptive.h
 @@ -0,0 +1,162 @@
@@ -1120,20 +1120,20 @@ index 00000000..9467b01d
 +
 +    // Tuning
 +    static constexpr double grace_s = 5;  ///< ignore the stream's first seconds: starting up always loses a frame
-+    static constexpr double window_s = 2;  ///< losses this close together count as one bad patch
-+    static constexpr int events_to_drop = 2;  ///< losses within the window that lower the quality
-+    static constexpr double drop_factor = 0.85;
-+    static constexpr double min_between_drops_s = 6;
++    static constexpr double window_s = 3;  ///< losses this close together count as one bad patch
++    static constexpr int events_to_drop = 3;  ///< losses within the window that lower the quality (a blip is not enough: every change can hitch)
++    static constexpr double drop_factor = 0.9;
++    static constexpr double min_between_drops_s = 10;
 +    static constexpr double min_after_rise_s = 1;  ///< a rise that fails is undone quickly
-+    static constexpr double clean_before_rise_s = 15;  ///< quiet this long (and since the last change) before going up
-+    static constexpr double rise_factor = 1.2;
++    static constexpr double clean_before_rise_s = 30;  ///< quiet this long (and since the last change) before going up
++    static constexpr double rise_factor = 1.1;
 +    static constexpr double bad_rise_s = 20;  ///< a loss this soon after going up means that level was too high
 +    static constexpr double relax_s = 60;  ///< the "too high" level is forgotten a step at a time after this long quiet
 +    static constexpr double min_scale = 0.5;
 +    static constexpr double rtt_window_s = 30;  ///< the usual round trip is the lowest seen in this long
-+    static constexpr double rtt_ratio = 1.5;  ///< a round trip this many times the usual is trouble...
-+    static constexpr double rtt_margin_ms = 15;  ///< ...and at least this much above it, so small links don't trip on jitter
-+    static constexpr double rtt_hold_s = 0.3;  ///< trouble must last this long, and counts once per this long after
++    static constexpr double rtt_ratio = 1.8;  ///< a round trip this many times the usual is trouble...
++    static constexpr double rtt_margin_ms = 25;  ///< ...and at least this much above it, so small links don't trip on jitter
++    static constexpr double rtt_hold_s = 0.6;  ///< trouble must last this long, and counts once per this long after
 +
 +    explicit adaptive_controller_t(clock::time_point start):
 +        start_ {start}, last_change_ {start}, last_trouble_ {start}, ceiling_checked_ {start} {
@@ -1339,7 +1339,7 @@ index a4615a84..109b3e6f 100644
      uint32_t minimum_api_version = 0;
  
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index e6df1c0b..ae3b0eba 100644
+index e6df1c0b..3b3741f6 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -6,9 +6,19 @@
@@ -1537,7 +1537,7 @@ index e6df1c0b..ae3b0eba 100644
          if (should_hide_inactive_apps) {
            if (
              appid != current_appid
-@@ -1147,6 +1230,888 @@ namespace nvhttp {
+@@ -1147,6 +1230,889 @@ namespace nvhttp {
  
    }
  
@@ -2276,7 +2276,8 @@ index e6df1c0b..ae3b0eba 100644
 +      not_found<SunshineHTTPS>(response, request);
 +      return nullptr;
 +    }
-+    if (!named_cert_p || !(named_cert_p->perm & PERM::file_upload)) {
++    // Moonshine: every paired device may offer a file now; Moonshine on this PC asks its user before saving it
++    if (!named_cert_p) {
 +      moonshine_reply<SunshineHTTPS>(response, SimpleWeb::StatusCode::client_error_forbidden, {{"error", "not-allowed"}});
 +      return nullptr;
 +    }
@@ -2426,7 +2427,7 @@ index e6df1c0b..ae3b0eba 100644
    void launch(bool &host_audio, resp_https_t response, req_https_t request) {
      print_req<SunshineHTTPS>(request);
  
-@@ -1192,6 +2157,39 @@ namespace nvhttp {
+@@ -1192,6 +2158,39 @@ namespace nvhttp {
  
        return;
      }
@@ -2466,7 +2467,7 @@ index e6df1c0b..ae3b0eba 100644
      if (
        args.find("rikey"s) == std::end(args) ||
        args.find("rikeyid"s) == std::end(args) ||
-@@ -1368,6 +2366,23 @@ namespace nvhttp {
+@@ -1368,6 +2367,23 @@ namespace nvhttp {
        return;
      }
  
@@ -2490,7 +2491,7 @@ index e6df1c0b..ae3b0eba 100644
      auto args = request->parse_query_string();
      if (
        args.find("rikey"s) == std::end(args) ||
-@@ -1380,13 +2395,13 @@ namespace nvhttp {
+@@ -1380,13 +2396,13 @@ namespace nvhttp {
        return;
      }
  
@@ -2509,7 +2510,7 @@ index e6df1c0b..ae3b0eba 100644
      auto launch_session = make_launch_session(host_audio, false, args, named_cert_p);
  
      if (!proc::proc.allow_client_commands || !named_cert_p->allow_client_commands) {
-@@ -1462,6 +2477,15 @@ namespace nvhttp {
+@@ -1462,6 +2478,15 @@ namespace nvhttp {
        return;
      }
  
@@ -2525,7 +2526,7 @@ index e6df1c0b..ae3b0eba 100644
      tree.put("root.cancel", 1);
      tree.put("root.<xmlattr>.status_code", 200);
  
-@@ -1702,15 +2726,23 @@ namespace nvhttp {
+@@ -1702,15 +2727,23 @@ namespace nvhttp {
      https_server.resource["^/pair$"]["GET"] = pair<SunshineHTTPS>;
      https_server.resource["^/applist$"]["GET"] = applist;
      https_server.resource["^/appasset$"]["GET"] = appasset;
@@ -2553,7 +2554,7 @@ index e6df1c0b..ae3b0eba 100644
  
      https_server.config.reuse_address = true;
      https_server.config.address = net::af_to_any_address_string(address_family);
-@@ -1719,6 +2751,12 @@ namespace nvhttp {
+@@ -1719,6 +2752,12 @@ namespace nvhttp {
      http_server.default_resource["GET"] = not_found<SimpleWeb::HTTP>;
      http_server.resource["^/serverinfo$"]["GET"] = serverinfo<SimpleWeb::HTTP>;
      http_server.resource["^/pair$"]["GET"] = pair<SimpleWeb::HTTP>;
@@ -2566,7 +2567,7 @@ index e6df1c0b..ae3b0eba 100644
  
      http_server.config.reuse_address = true;
      http_server.config.address = net::af_to_any_address_string(address_family);
-@@ -1814,7 +2852,9 @@ namespace nvhttp {
+@@ -1814,7 +2853,9 @@ namespace nvhttp {
      const crypto::PERM newPerm,
      const bool enable_legacy_ordering,
      const bool allow_client_commands,
@@ -2577,7 +2578,7 @@ index e6df1c0b..ae3b0eba 100644
    ) {
      find_and_udpate_session_info(uuid, name, newPerm);
  
-@@ -1831,6 +2871,10 @@ namespace nvhttp {
+@@ -1831,6 +2872,10 @@ namespace nvhttp {
          named_cert_p->enable_legacy_ordering = enable_legacy_ordering;
          named_cert_p->allow_client_commands = allow_client_commands;
          named_cert_p->always_use_virtual_display = always_use_virtual_display;
