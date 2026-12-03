@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle b/app/build.gradle
-index c706dbff..24d8e667 100644
+index c706dbff..e6ebca4a 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
 @@ -1,5 +1,17 @@
@@ -57,7 +57,19 @@ index c706dbff..24d8e667 100644
              dimension "root"
              buildConfigField "boolean", "ROOT_BUILD", "false"
          }
-@@ -93,12 +97,23 @@ android {
+@@ -68,6 +72,11 @@ android {
+         targetCompatibility JavaVersion.VERSION_11
+     }
+ 
++    // Moonshine: the PC app's "What's new" notes, so the phone shows the same ones
++    sourceSets {
++        main.assets.srcDirs += [rootProject.file('../../app/whatsnew')]
++    }
++
+     lint {
+         disable 'MissingTranslation'
+         lintConfig file('lint.xml')
+@@ -93,12 +102,23 @@ android {
          }
      }
  
@@ -85,7 +97,7 @@ index c706dbff..24d8e667 100644
  
              minifyEnabled true
              proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-@@ -134,10 +149,12 @@ android {
+@@ -134,10 +154,12 @@ android {
              // is to please change the applicationId before you publish.
              //
              // TL;DR: Leave the following line alone!
@@ -102,37 +114,42 @@ index c706dbff..24d8e667 100644
  
              minifyEnabled true
              proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-@@ -160,6 +177,7 @@ dependencies {
+@@ -160,6 +182,8 @@ dependencies {
      implementation 'org.bouncycastle:bcpkix-jdk18on:1.81'
      implementation 'org.jcodec:jcodec:0.2.5'
      implementation 'com.squareup.okhttp3:okhttp:4.12.0'
++    implementation 'io.github.webrtc-sdk:android:150.7871.09' // Moonshine: voice calls
 +    implementation 'com.google.zxing:core:3.5.3'
      implementation 'org.jmdns:jmdns:3.6.1'
      implementation 'com.github.cgutman:ShieldControllerExtensions:1.0.1'
      implementation 'com.google.code.gson:gson:2.13.1'
-@@ -176,4 +194,5 @@ dependencies {
+@@ -176,4 +200,5 @@ dependencies {
      testImplementation 'androidx.test:core:1.6.1'
      testImplementation 'org.robolectric:robolectric:4.15.1'
      testImplementation 'org.mockito:mockito-core:5.18.0'
 +    testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
  }
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index c8e41461..b458e152 100755
+index c8e41461..9d0bc34a 100755
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -4,6 +4,11 @@
+@@ -4,6 +4,15 @@
      <uses-permission android:name="android.permission.INTERNET" />
      <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
      <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 +    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 +    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 +    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
++    <!-- Moonshine: voice calls -->
++    <uses-permission android:name="android.permission.RECORD_AUDIO" />
++    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 +    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 +    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
      <uses-permission android:name="android.permission.REORDER_TASKS" />
      <uses-permission android:name="android.permission.VIBRATE" />
      <uses-permission android:name="android.permission.WAKE_LOCK" />
-@@ -44,7 +49,7 @@
+@@ -44,7 +53,7 @@
          android:required="false"/>
  
      <application
@@ -141,7 +158,7 @@ index c8e41461..b458e152 100755
          android:allowBackup="true"
          android:fullBackupContent="@xml/backup_rules"
          android:dataExtractionRules="@xml/backup_rules_s"
-@@ -87,25 +92,6 @@
+@@ -87,25 +96,6 @@
          <!-- Samsung DeX support requires explicit placement of android:resizeableActivity="true"
               in each activity even though it is implied by targeting API 24+ -->
  
@@ -167,7 +184,7 @@ index c8e41461..b458e152 100755
          <!-- Small hack to support launcher shortcuts without relaunching over and over again when the back button is pressed -->
          <activity
              android:name=".ShortcutTrampoline"
-@@ -172,24 +158,6 @@
+@@ -172,24 +162,6 @@
              <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
              <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
          </activity>
@@ -192,7 +209,7 @@ index c8e41461..b458e152 100755
          <activity
              android:name=".Game"
              android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
-@@ -235,6 +203,87 @@
+@@ -235,6 +207,91 @@
          </activity>
  
  
@@ -260,6 +277,10 @@ index c8e41461..b458e152 100755
 +            android:name="com.moonshine.TransferService"
 +            android:exported="false"
 +            android:foregroundServiceType="dataSync" />
++        <service
++            android:name="com.moonshine.CallService"
++            android:exported="false"
++            android:foregroundServiceType="microphone|dataSync" />
 +        <service
 +            android:name="com.moonshine.StayOnlineService"
 +            android:exported="false"
@@ -6572,7 +6593,7 @@ zPnqxfwjX{|aSrz{0F|u>MyTG-hVWyX<*i}H<lnObcYAk-@Va7#mBe@*KBc#ov4O_}
 o{~#ggt002o+(Ha`4l=(}6dNpaT|VO;2>4lATsZa4%q{x=0R7OAGynhq
 
 diff --git a/app/src/main/java/com/limelight/AppView.java b/app/src/main/java/com/limelight/AppView.java
-index ea0cf3ec..b8b8301a 100755
+index ea0cf3ec..74ff1026 100755
 --- a/app/src/main/java/com/limelight/AppView.java
 +++ b/app/src/main/java/com/limelight/AppView.java
 @@ -79,6 +79,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
@@ -6592,17 +6613,18 @@ index ea0cf3ec..b8b8301a 100755
                              // Despite my best efforts to catch all conditions that could
                              // cause the activity to be destroyed when we try to commit
                              // I haven't been able to, so we have this try-catch block.
-@@ -330,6 +333,9 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -330,6 +333,10 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
          TextView label = findViewById(R.id.appListText);
          setTitle(computerName);
          label.setText(computerName);
 +        findViewById(R.id.appBack).setOnClickListener(v -> finish());
-+        // On a TV the remote's Back key already leaves; the on-screen button only took the focus away from the apps
-+        if (com.moonshine.Tv.is(this)) findViewById(R.id.appBack).setFocusable(false);
++        // Moonshine: on a TV the remote's Back key already leaves; the on-screen button only took the focus away
++        // from the games (hidden, not just unfocusable: the TV helper makes every visible button focusable)
++        if (com.moonshine.Tv.is(this)) findViewById(R.id.appBack).setVisibility(View.GONE);
  
          this.prefConfig = PreferenceConfiguration.readPreferences(this);
  
-@@ -478,6 +484,10 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -478,6 +485,10 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
              hideAppItem.setChecked(selectedApp.isHidden);
          }
  
@@ -6613,7 +6635,7 @@ index ea0cf3ec..b8b8301a 100755
          menu.add(Menu.NONE, VIEW_DETAILS_ID, 4, getResources().getString(R.string.applist_menu_details));
  
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-@@ -573,6 +583,11 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -573,6 +584,11 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
                  return true;
              }
  
@@ -6625,7 +6647,7 @@ index ea0cf3ec..b8b8301a 100755
              case VIEW_DETAILS_ID: {
                  Dialog.displayDialog(AppView.this, getResources().getString(R.string.title_details), app.app.toString(), false);
                  return true;
-@@ -622,11 +637,48 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -622,11 +638,48 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
          }
      }
  
@@ -6674,7 +6696,7 @@ index ea0cf3ec..b8b8301a 100755
  
                      // Look through our current app list to tag the running app
                  for (int i = 0; i < appGridAdapter.getCount(); i++) {
-@@ -655,6 +707,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -655,6 +708,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
  
                  if (updated) {
                      appGridAdapter.notifyDataSetChanged();
@@ -6682,7 +6704,7 @@ index ea0cf3ec..b8b8301a 100755
                  }
              }
          });
-@@ -729,6 +782,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -729,6 +783,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
  
                  if (updated) {
                      appGridAdapter.notifyDataSetChanged();
@@ -6690,7 +6712,7 @@ index ea0cf3ec..b8b8301a 100755
                  }
              }
          });
-@@ -736,13 +790,61 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -736,13 +791,61 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
  
      @Override
      public int getAdapterFragmentLayoutId() {
@@ -6753,18 +6775,25 @@ index ea0cf3ec..b8b8301a 100755
              @Override
              public void onItemClick(AdapterView<?> arg0, View arg1, int pos,
 diff --git a/app/src/main/java/com/limelight/Game.java b/app/src/main/java/com/limelight/Game.java
-index 23704cf9..9f841bc4 100755
+index 23704cf9..ed0db247 100755
 --- a/app/src/main/java/com/limelight/Game.java
 +++ b/app/src/main/java/com/limelight/Game.java
-@@ -184,6 +184,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -184,6 +184,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      private boolean displayedFailureDialog = false;
      private boolean connecting = false;
      public boolean connected = false;
++    // Moonshine: watch only, and what the quality memory needs (com.moonshine.Quality)
++    private boolean watchOnly;
++    private String qualityPc;
++    private int qualityConfiguredMbps;
++    private long streamStartedAt;
++    private long poorSince;
++    private long poorMs;
 +    private long startedAt; // when the stream began (Moonshine: a stream that held for a while gets fresh reconnect tries)
      private boolean autoEnterPip = false;
      private boolean surfaceCreated = false;
      private boolean attemptedConnection = false;
-@@ -264,7 +265,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -264,7 +272,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      public static final String EXTRA_SERVER_COMMANDS = "ServerCommands";
      public static final String EXTRA_DISPLAY_ID = "DisplayID";
  
@@ -6773,7 +6802,7 @@ index 23704cf9..9f841bc4 100755
  
      private String appUUID;
      private String host;
-@@ -339,7 +340,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -339,7 +347,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          requestWindowFeature(Window.FEATURE_NO_TITLE);
  
          // Full-screen
@@ -6782,7 +6811,7 @@ index 23704cf9..9f841bc4 100755
  
          // If we're going to use immersive mode, we want to have
          // the entire screen
-@@ -367,6 +368,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -367,6 +375,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
          // Read the stream preferences
          prefConfig = PreferenceConfiguration.readPreferences(this);
@@ -6798,7 +6827,7 @@ index 23704cf9..9f841bc4 100755
          tombstonePrefs = Game.this.getSharedPreferences("DecoderTombstone", 0);
  
          Display currentDisplay = null;
-@@ -520,12 +530,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -520,12 +537,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          // Make sure Wi-Fi is fully powered up
          WifiManager wifiMgr = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
          try {
@@ -6813,24 +6842,129 @@ index 23704cf9..9f841bc4 100755
                  lowLatencyWifiLock.setReferenceCounted(false);
                  lowLatencyWifiLock.acquire();
              }
-@@ -539,6 +549,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -539,6 +556,18 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          pcName = Game.this.getIntent().getStringExtra(EXTRA_PC_NAME);
  
          host = Game.this.getIntent().getStringExtra(EXTRA_HOST);
 +        // Moonshine: a direct connection to a friend's PC stays open while it carries this stream
-+        com.moonshine.Moonshine.get(this).setActiveStream(host);
++        com.moonshine.Moonshine.get(this).setActiveStream(host, getIntent().getStringExtra(EXTRA_PC_UUID));
++        // Moonshine: watching only (no controller, nothing sent), and the bitrate that worked on this network last time
++        watchOnly = com.moonshine.Moonshine.get(this).takeWatchOnly();
++        if (watchOnly) prefConfig.onscreenController = false;
++        qualityPc = getIntent().getStringExtra(EXTRA_PC_UUID);
++        qualityConfiguredMbps = prefConfig.bitrate / 1000;
++        int rememberedMbps = com.moonshine.Quality.remembered(this, qualityPc);
++        if (rememberedMbps > 0 && rememberedMbps < qualityConfiguredMbps) {
++            prefConfig.bitrate = rememberedMbps * 1000;
++            Toast.makeText(this, "Starting at " + rememberedMbps + " Mbps, because that worked better on this network last time.", Toast.LENGTH_LONG).show();
++        }
          port = Game.this.getIntent().getIntExtra(EXTRA_PORT, NvHTTP.DEFAULT_HTTP_PORT);
          httpsPort = Game.this.getIntent().getIntExtra(EXTRA_HTTPS_PORT, 0); // 0 is treated as unknown
          appUUID = Game.this.getIntent().getStringExtra(EXTRA_APP_UUID);
-@@ -1581,6 +1593,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -685,6 +714,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+             // If we're using OSC, always set at least gamepad 1.
+             gamepadMask |= 1;
+         }
++        if (watchOnly) gamepadMask = 0; // Moonshine: a viewer takes no controller slot
+ 
+         // Set to the optimal mode for streaming
+         float displayRefreshRate = prepareDisplayForRendering(currentDisplay);
+@@ -807,8 +837,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+         gameMenuCallbacks = new GameMenu(this);
+ 
+         floatingMenuButton = findViewById(R.id.floatingMenuButton);
+-        updateFloatingButtonVisibility(prefConfig.enableBackMenu && prefConfig.enableFloatingButton);
++        // Moonshine: the Moonshine button (not on a TV: no touch there); it fades when left alone and turns green in a call
++        floatingMenuButton.setImageResource(R.drawable.ic_stat_moonshine);
++        updateFloatingButtonVisibility(prefConfig.enableBackMenu && prefConfig.enableFloatingButton && !com.moonshine.Tv.is(this));
+         initFloatingButton();
++        com.moonshine.Moonshine.get(this).calls.addListener(paintFloatingButton);
++        paintFloatingButton.run();
++        floatingMenuButton.postDelayed(fadeFloatingButton, 3000);
+ 
+         overlayToggleButton = findViewById(R.id.overlayToggleZoomButton);
+         setupOverlayToggleButton();
+@@ -914,6 +949,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+         closeExternalDisplayControl();
+     }
+ 
++    // Moonshine: the button's look: green while in a call, faded when not touched for a few seconds
++    private final Runnable paintFloatingButton = () -> {
++        if (floatingMenuButton != null) floatingMenuButton.setColorFilter(com.moonshine.Moonshine.get(this).calls.inCall() ? 0xFF4ADE80 : 0xFFFFFFFF);
++    };
++    private final Runnable fadeFloatingButton = () -> {
++        if (floatingMenuButton != null) floatingMenuButton.animate().alpha(0.3f).setDuration(400).start();
++    };
++
+     @SuppressLint("ClickableViewAccessibility")
+     private void initFloatingButton() {
+         // Touch listener for drag and click
+@@ -921,6 +964,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+             floatingMenuButton.setOnTouchListener((view, event) -> {
+                 switch (event.getAction()) {
+                     case MotionEvent.ACTION_DOWN:
++                        view.removeCallbacks(fadeFloatingButton);
++                        view.animate().cancel();
++                        view.setAlpha(1f);
++                        view.postDelayed(fadeFloatingButton, 3000);
+                         floatingButtonStartX = event.getRawX();
+                         floatingButtonStartY = event.getRawY();
+                         floatingButtonDX = view.getX() - event.getRawX();
+@@ -1578,9 +1625,18 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+         hideSystemUi(50);
+     }
+ 
++    // Moonshine: the microphone question for a call answered during a stream
++    @Override
++    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
++        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
++        com.moonshine.Moonshine.get(this).calls.onPermissionResult(requestCode);
++    }
++
      @Override
      protected void onDestroy() {
          super.onDestroy();
 +        com.moonshine.Moonshine.get(this).setActiveStream("");
++        com.moonshine.Moonshine.get(this).calls.removeListener(paintFloatingButton);
  
          instance = null;
  
-@@ -3331,6 +3344,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -1906,6 +1962,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+ 
+     @Override
+     public boolean handleKeyDown(KeyEvent event) {
++        if (watchOnly) return false; // Moonshine: nothing is sent while only watching (Back still opens the menu)
+         // Pass-through virtual navigation keys
+         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
+             return false;
+@@ -1997,6 +2054,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+ 
+     @Override
+     public boolean handleKeyUp(KeyEvent event) {
++        if (watchOnly) return false;
+         // Pass-through virtual navigation keys
+         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
+             return false;
+@@ -2632,8 +2690,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+     // Returns true if the event was consumed
+     // NB: View is only present if called from a view callback
+     public boolean handleMotionEvent(View view, MotionEvent event) {
+-        // Pass through mouse/touch/joystick input if we're not grabbing
+-        if (!grabbedInput) {
++        // Pass through mouse/touch/joystick input if we're not grabbing (and always while only watching)
++        if (!grabbedInput || watchOnly) {
+             return false;
+         }
+ 
+@@ -3305,6 +3363,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+     @SuppressLint("ClickableViewAccessibility")
+     @Override
+     public boolean onTouch(View view, MotionEvent event) {
++        if (watchOnly) return false;
+         if (event.getAction() == MotionEvent.ACTION_DOWN) {
+             // Tell the OS not to buffer input events for us
+             //
+@@ -3331,9 +3390,24 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      public void stageComplete(String stage) {
      }
  
@@ -6845,7 +6979,17 @@ index 23704cf9..9f841bc4 100755
      private void stopConnection() {
          if (connecting || connected) {
              connecting = connected = false;
-@@ -3386,6 +3407,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
++            if (streamStartedAt != 0) { // Moonshine: remember how this network treated the stream
++                long now = android.os.SystemClock.elapsedRealtime();
++                if (poorSince != 0) poorMs += now - poorSince;
++                com.moonshine.Quality.learn(this, qualityPc, prefConfig.bitrate / 1000, qualityConfiguredMbps, now - streamStartedAt, poorMs);
++                streamStartedAt = 0;
++                poorSince = 0;
++            }
+             updatePipAutoEnter();
+ 
+             controllerHandler.stop();
+@@ -3386,6 +3460,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                      displayedFailureDialog = true;
                      LimeLog.severe(stage + " failed: " + errorCode);
  
@@ -6857,7 +7001,7 @@ index 23704cf9..9f841bc4 100755
                      // If video initialization failed and the surface is still valid, display extra information for the user
                      if (stage.contains("video") && streamView.getHolder().getSurface().isValid()) {
                          Toast.makeText(Game.this, getResources().getText(R.string.video_decoder_init_failed), Toast.LENGTH_LONG).show();
-@@ -3462,6 +3488,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3462,6 +3541,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                      LimeLog.severe("Connection terminated: " + errorCode);
                      stopConnection();
  
@@ -6870,7 +7014,29 @@ index 23704cf9..9f841bc4 100755
                      // Display the error dialog if it was an unexpected termination.
                      // Otherwise, just finish the activity immediately.
                      if (errorCode != MoonBridge.ML_ERROR_GRACEFUL_TERMINATION) {
-@@ -3563,6 +3595,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3523,6 +3608,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+ 
+     @Override
+     public void connectionStatusUpdate(final int connectionStatus) {
++        long now = android.os.SystemClock.elapsedRealtime();
++        if (connectionStatus == MoonBridge.CONN_STATUS_POOR) {
++            if (poorSince == 0) poorSince = now;
++        } else if (poorSince != 0) {
++            poorMs += now - poorSince;
++            poorSince = 0;
++        }
+         runOnUiThread(new Runnable() {
+             @Override
+             public void run() {
+@@ -3553,6 +3645,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+ 
+     @Override
+     public void connectionStarted() {
++        streamStartedAt = android.os.SystemClock.elapsedRealtime();
+         runOnUiThread(new Runnable() {
+             @Override
+             public void run() {
+@@ -3563,6 +3656,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
                  connected = true;
                  connecting = false;
@@ -6879,7 +7045,7 @@ index 23704cf9..9f841bc4 100755
  
                  // Hide the mouse cursor now after a short delay.
 diff --git a/app/src/main/java/com/limelight/GameMenu.java b/app/src/main/java/com/limelight/GameMenu.java
-index 116894b9..6ba60cb8 100755
+index 116894b9..f4ca13e9 100755
 --- a/app/src/main/java/com/limelight/GameMenu.java
 +++ b/app/src/main/java/com/limelight/GameMenu.java
 @@ -43,6 +43,8 @@ public class GameMenu implements Game.GameMenuCallbacks {
@@ -6996,7 +7162,7 @@ index 116894b9..6ba60cb8 100755
      }
  
      private void showAdvancedMenu(GameInputDevice device) {
-@@ -282,21 +275,74 @@ public class GameMenu implements Game.GameMenuCallbacks {
+@@ -282,21 +275,97 @@ public class GameMenu implements Game.GameMenuCallbacks {
  
          options.add(new MenuOption(getString(R.string.game_menu_cancel), null));
  
@@ -7049,6 +7215,26 @@ index 116894b9..6ba60cb8 100755
 +            input.setText("");
 +            com.moonshine.Moonshine.get(game).run(() -> arcade.say(text));
 +        });
++    }
++
++    /** Moonshine: answer a call, mute, deafen, hang up, call a friend or join the party's voice. */
++    private void addCallOptions(List<MenuOption> options) {
++        final com.moonshine.Calls calls = com.moonshine.Moonshine.get(game).calls;
++        for (com.moonshine.Calls.Ring r : calls.rings()) {
++            options.add(new MenuOption("Answer " + r.from, true, () -> calls.withMic(game, () -> calls.answer(r.call, true))).icon(R.drawable.ic_phone));
++            options.add(new MenuOption("Decline " + r.from, true, () -> calls.answer(r.call, false)).icon(R.drawable.ic_phone));
++        }
++        com.moonshine.Calls.State s = calls.state();
++        if (s != null) {
++            if (!s.noMic) options.add(new MenuOption(s.muted ? "Unmute" : "Mute", true, () -> calls.setMuted(!s.muted)).icon(R.drawable.ic_phone));
++            options.add(new MenuOption(s.deafened ? "Undeafen" : "Deafen", true, () -> calls.setDeafened(!s.deafened)).icon(R.drawable.ic_volume));
++            if (!s.party()) options.add(new MenuOption("Add a friend to the call", true, () -> com.moonshine.CallUi.pickFriend(game)).icon(R.drawable.ic_phone));
++            options.add(new MenuOption(s.party() ? "Leave voice" : "Hang up", true, calls::leave).icon(R.drawable.ic_phone).danger());
++        } else if (com.moonshine.Moonshine.get(game).arcade.inParty()) {
++            options.add(new MenuOption("Join party voice", true, () -> calls.withMic(game, calls::joinParty)).icon(R.drawable.ic_phone));
++        } else if (com.moonshine.Moonshine.get(game).signedIn()) {
++            options.add(new MenuOption("Call a friend", true, () -> com.moonshine.CallUi.pickFriend(game)).icon(R.drawable.ic_phone));
++        }
      }
  
      public void showMenu(GameInputDevice device) {
@@ -7056,9 +7242,12 @@ index 116894b9..6ba60cb8 100755
  
 -        options.add(new MenuOption(getString(R.string.game_menu_disconnect), game::disconnect));
 +        options.add(new MenuOption(getString(R.string.game_menu_disconnect), false, game::disconnect).icon(R.drawable.ic_exit));
++
++        options.add(new MenuOption(getString(R.string.game_menu_quit_session), false, game::quit).icon(R.drawable.ic_power).danger());
  
 -        options.add(new MenuOption(getString(R.string.game_menu_quit_session), game::quit));
-+        options.add(new MenuOption(getString(R.string.game_menu_quit_session), false, game::quit).icon(R.drawable.ic_power).danger());
++        // Moonshine: voice calls without leaving the game (not on a TV: no calls there)
++        if (!com.moonshine.Tv.is(game)) addCallOptions(options);
 +
 +        // Moonshine: in an Arcade party, the chat is one tap away without leaving the game
 +        final com.moonshine.Arcade arcade = com.moonshine.Moonshine.get(game).arcade;
@@ -7076,7 +7265,7 @@ index 116894b9..6ba60cb8 100755
  
          options.add(new MenuOption(getString(R.string.game_menu_server_cmd), true,
                  () -> {
-@@ -304,7 +350,7 @@ public class GameMenu implements Game.GameMenuCallbacks {
+@@ -304,7 +373,7 @@ public class GameMenu implements Game.GameMenuCallbacks {
                      if (serverCmds.isEmpty()) {
                          int themeResId = game.getApplicationInfo().theme;
                          Context themedContext = new ContextThemeWrapper(dialogScreenContext, themeResId);
@@ -7085,7 +7274,7 @@ index 116894b9..6ba60cb8 100755
                                  .setTitle(R.string.game_dialog_title_server_cmd_empty)
                                  .setMessage(R.string.game_dialog_message_server_cmd_empty)
                                  .show();
-@@ -312,25 +358,33 @@ public class GameMenu implements Game.GameMenuCallbacks {
+@@ -312,25 +381,33 @@ public class GameMenu implements Game.GameMenuCallbacks {
                          hideMenu();
                          this.showServerCmd(serverCmds);
                      }
@@ -7126,10 +7315,10 @@ index 116894b9..6ba60cb8 100755
  
      @Override
 diff --git a/app/src/main/java/com/limelight/HelpActivity.java b/app/src/main/java/com/limelight/HelpActivity.java
-index ec170791..21196a0e 100755
+index ec170791..c372e712 100755
 --- a/app/src/main/java/com/limelight/HelpActivity.java
 +++ b/app/src/main/java/com/limelight/HelpActivity.java
-@@ -1,118 +1,133 @@
+@@ -1,118 +1,134 @@
 -package com.limelight;
 -
 -import android.app.Activity;
@@ -7349,6 +7538,7 @@ index ec170791..21196a0e 100755
 +        ls.setPadding(0, dp(14), 0, dp(10));
 +        issues.addView(ls);
 +        issues.addView(com.moonshine.Ui.pill(this, "Export log", com.moonshine.Ui.TONALPILL, v -> com.moonshine.Logs.export(this)));
++        issues.addView(com.moonshine.Ui.pill(this, "Report a problem", com.moonshine.Ui.TONALPILL, v -> com.moonshine.Logs.report(this)));
 +        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 +        ip.topMargin = dp(20);
 +        content.addView(issues, ip);
@@ -9090,6 +9280,19 @@ index 00000000..87adaaaa
 +        }
 +    }
 +}
+diff --git a/app/src/main/java/com/limelight/preferences/PreferenceConfiguration.java b/app/src/main/java/com/limelight/preferences/PreferenceConfiguration.java
+index 5d30c10b..73b20e65 100755
+--- a/app/src/main/java/com/limelight/preferences/PreferenceConfiguration.java
++++ b/app/src/main/java/com/limelight/preferences/PreferenceConfiguration.java
+@@ -185,7 +185,7 @@ public class PreferenceConfiguration {
+     private static final boolean DEFAULT_FORCE_QWERTY = true;
+     private static final boolean DEFAULT_SEND_META_ON_PHYSICAL_BACK = false;
+     private static final boolean DEFAULT_IGNORE_SYNTH_EVENTS = false;
+-    private static final boolean DEFAULT_ENABLE_FLOATING_BUTTON = false;
++    private static final boolean DEFAULT_ENABLE_FLOATING_BUTTON = true; // Moonshine: the in-stream button (calls, menu) is on by default
+     private static final boolean DEFAULT_BACK_AS_GUIDE = false;
+     private static final boolean DEFAULT_SMART_CLIPBOARD_SYNC = false;
+     private static final boolean DEFAULT_SMART_CLIPBOARD_SYNC_TOAST = true;
 diff --git a/app/src/main/java/com/limelight/preferences/StreamSettings.java b/app/src/main/java/com/limelight/preferences/StreamSettings.java
 index 271351a6..fe7c91e4 100755
 --- a/app/src/main/java/com/limelight/preferences/StreamSettings.java
@@ -11424,10 +11627,10 @@ index 0c016893..b98c54d4 100755
          sb.append("[").append(KEY_HOST_NAME).append("] ").append(computer.name).append("\n");
 diff --git a/app/src/main/java/com/moonshine/Arcade.java b/app/src/main/java/com/moonshine/Arcade.java
 new file mode 100644
-index 00000000..b57d8e89
+index 00000000..65ae0ab0
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Arcade.java
-@@ -0,0 +1,294 @@
+@@ -0,0 +1,296 @@
 +package com.moonshine;
 +
 +import android.os.Handler;
@@ -11514,6 +11717,7 @@ index 00000000..b57d8e89
 +            party = null;
 +            browse = null;
 +            stopChat();
++            m.calls.partyChanged();
 +            m.changed();
 +            return;
 +        }
@@ -11525,6 +11729,7 @@ index 00000000..b57d8e89
 +            } else if ("in".equals(party.optString("status")) && chatParty != party.optInt("id")) {
 +                startChat(party.optInt("id"), token);
 +            }
++            m.calls.partyChanged(); // out of the party: out of its voice too
 +            if (party == null) browse = Service.call("GET", "/parties", null, token);
 +            error = "";
 +        } catch (IOException e) {
@@ -11741,6 +11946,1445 @@ index 00000000..de28ea24
 +        String a = intent == null ? null : intent.getAction();
 +        if (!Intent.ACTION_BOOT_COMPLETED.equals(a) && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) return;
 +        Moonshine.get(c).syncStayOnline();
++    }
++}
+diff --git a/app/src/main/java/com/moonshine/CallService.java b/app/src/main/java/com/moonshine/CallService.java
+new file mode 100644
+index 00000000..fb668c3e
+--- /dev/null
++++ b/app/src/main/java/com/moonshine/CallService.java
+@@ -0,0 +1,127 @@
++package com.moonshine;
++
++import android.app.Notification;
++import android.app.NotificationChannel;
++import android.app.NotificationManager;
++import android.app.PendingIntent;
++import android.app.Service;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.ServiceInfo;
++import android.os.Build;
++import android.os.IBinder;
++
++import com.limelight.R;
++
++/**
++ * Keeps a voice call going while Moonshine is in the background (Android stops using the microphone for an
++ * app without one), with a notification that has Mute and Hang up. Started and stopped by {@link #sync}.
++ */
++public final class CallService extends Service {
++    static final String CHANNEL = "moonshine_calls";
++    private static final int ID = 7101;
++    private static final String MUTE = "com.moonshine.CALL_MUTE";
++    private static final String HANG_UP = "com.moonshine.CALL_HANG_UP";
++
++    private static volatile boolean running;
++    private static String lastShown = "";
++
++    /** Main thread: start the service when a call begins, refresh it as it changes, stop it when it ends. */
++    static void sync(Context c, Calls.State s) {
++        if (s == null) {
++            lastShown = "";
++            if (running) c.stopService(new Intent(c, CallService.class));
++            running = false;
++            return;
++        }
++        if (!running) {
++            try {
++                Intent i = new Intent(c, CallService.class);
++                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) c.startForegroundService(i);
++                else c.startService(i);
++                running = true;
++            } catch (RuntimeException e) {
++                // Android refused (the app is in the background): the call goes on while the app is alive
++            }
++            return;
++        }
++        String shown = text(s) + s.muted;
++        if (shown.equals(lastShown)) return;
++        lastShown = shown;
++        NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
++        if (nm != null) nm.notify(ID, build(c, s));
++    }
++
++    private static String text(Calls.State s) {
++        if ("connecting".equals(s.status)) return "Connecting…";
++        if ("reconnecting".equals(s.status)) return "Reconnecting…";
++        if (s.people.isEmpty()) return s.party() ? "Nobody else is in voice yet" : "Calling…";
++        StringBuilder b = new StringBuilder("With ");
++        for (int i = 0; i < s.people.size(); i++) b.append(i == 0 ? "" : ", ").append(s.people.get(i).name);
++        return b.toString();
++    }
++
++    private static Notification build(Context c, Calls.State s) {
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++            NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
++            if (nm != null) {
++                NotificationChannel ch = new NotificationChannel(CHANNEL, "Voice calls", NotificationManager.IMPORTANCE_LOW);
++                ch.setDescription("Shown while you’re in a call or a party’s voice chat");
++                nm.createNotificationChannel(ch);
++            }
++        }
++        int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
++        PendingIntent open = PendingIntent.getActivity(c, ID, new Intent(c, FriendsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP), flags);
++        PendingIntent mute = PendingIntent.getService(c, ID + 1, new Intent(c, CallService.class).setAction(MUTE), flags);
++        PendingIntent hangUp = PendingIntent.getService(c, ID + 2, new Intent(c, CallService.class).setAction(HANG_UP), flags);
++        Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O ? new Notification.Builder(c, CHANNEL) : new Notification.Builder(c);
++        b.setSmallIcon(R.drawable.ic_stat_moonshine)
++                .setContentTitle(s.party() ? "Party voice" + (s.title.isEmpty() ? "" : " · " + s.title) : "Voice call")
++                .setContentText(text(s))
++                .setOnlyAlertOnce(true)
++                .setOngoing(true)
++                .setContentIntent(open)
++                .addAction(new Notification.Action.Builder(R.drawable.ic_stat_moonshine, s.muted ? "Unmute" : "Mute", mute).build())
++                .addAction(new Notification.Action.Builder(R.drawable.ic_stat_moonshine, s.party() ? "Leave voice" : "Hang up", hangUp).build());
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) b.setColor(0xFFF0708C);
++        return b.build();
++    }
++
++    @Override
++    public int onStartCommand(Intent intent, int flags, int startId) {
++        Calls calls = Moonshine.get(this).calls;
++        Calls.State s = calls.state();
++        String action = intent == null ? null : intent.getAction();
++        if (s != null && MUTE.equals(action)) calls.setMuted(!s.muted);
++        if (s != null && HANG_UP.equals(action)) calls.leave();
++        if (s == null) {
++            // The call ended before the service came up: Android still wants it in the foreground for a moment
++            s = new Calls.State("", "friend", "", "connecting", 0, false, false, false, true,
++                    java.util.Collections.emptyList(), java.util.Collections.emptyList());
++        }
++        Notification n = build(this, s);
++        // The microphone type needs the permission; without it the call only listens, so keep it going as a sync
++        if (Build.VERSION.SDK_INT >= 30) {
++            startForeground(ID, n, calls.hasMic() ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
++        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
++            startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
++        } else {
++            startForeground(ID, n);
++        }
++        running = true;
++        lastShown = text(s) + s.muted;
++        if (calls.state() == null) stopSelf();
++        return START_NOT_STICKY;
++    }
++
++    @Override
++    public void onDestroy() {
++        running = false;
++        super.onDestroy();
++    }
++
++    @Override
++    public IBinder onBind(Intent intent) {
++        return null;
++    }
++}
+diff --git a/app/src/main/java/com/moonshine/CallUi.java b/app/src/main/java/com/moonshine/CallUi.java
+new file mode 100644
+index 00000000..42b2d6c9
+--- /dev/null
++++ b/app/src/main/java/com/moonshine/CallUi.java
+@@ -0,0 +1,296 @@
++package com.moonshine;
++
++import android.app.Activity;
++import android.app.AlertDialog;
++import android.graphics.Typeface;
++import android.os.Handler;
++import android.os.Looper;
++import android.text.TextUtils;
++import android.view.Gravity;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.Button;
++import android.widget.HorizontalScrollView;
++import android.widget.LinearLayout;
++import android.widget.SeekBar;
++import android.widget.TextView;
++
++import com.limelight.R;
++
++import org.json.JSONArray;
++import org.json.JSONObject;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++
++/** The phone's call screens: the ringing question, the call bar on the Friends screen, and its little dialogs. */
++public final class CallUi {
++    public static final String TV_NOTE = "Voice calls aren’t on the TV app. Use Moonshine on your phone to talk while you play.";
++
++    private CallUi() { }
++
++    /** "Alex is calling": Answer or Decline. Goes away by itself if the call stops ringing. */
++    static void askToAnswer(Activity a, Calls.Ring r) {
++        Calls calls = Moonshine.get(a).calls;
++        boolean busy = calls.inCall();
++        String what = r.others.isEmpty() ? "Voice call" : "A group call with " + TextUtils.join(", ", r.others);
++        AlertDialog d = new AlertDialog.Builder(a, R.style.MoonshineDialog)
++                .setTitle(r.from + " is calling")
++                .setMessage(what + (busy ? "\nAnswering hangs up the call you’re in." : ""))
++                .setPositiveButton("Answer", (x, w) -> calls.withMic(a, () -> calls.answer(r.call, true)))
++                .setNegativeButton("Decline", (x, w) -> calls.answer(r.call, false))
++                .setCancelable(false)
++                .create();
++        Runnable watch = new Runnable() {
++            @Override public void run() {
++                boolean still = false;
++                for (Calls.Ring x : calls.rings()) still |= x.call.equals(r.call);
++                if (!still && d.isShowing()) d.dismiss();
++            }
++        };
++        calls.addListener(watch);
++        d.setOnDismissListener(x -> calls.removeListener(watch));
++        d.show();
++    }
++
++    /** Call a friend, or (in a friend call) ring them into it. */
++    public static void callOrAdd(Activity a, String username) {
++        Calls calls = Moonshine.get(a).calls;
++        Calls.State s = calls.state();
++        if (s != null && !s.party()) calls.invite(username);
++        else calls.withMic(a, () -> calls.start(java.util.Collections.singletonList(username)));
++    }
++
++    /** Pick a friend who can take a call (and isn't in this one): to call, or to add to the call you're in. */
++    public static void pickFriend(Activity a) {
++        Moonshine m = Moonshine.get(a);
++        Calls.State s = m.calls.state();
++        JSONObject f = m.friends();
++        JSONArray list = f == null ? null : f.optJSONArray("friends");
++        List<String> users = new ArrayList<>();
++        List<String> labels = new ArrayList<>();
++        for (int i = 0; list != null && i < list.length(); i++) {
++            JSONObject fr = list.optJSONObject(i);
++            if (fr == null || !"accepted".equals(fr.optString("status")) || !fr.optBoolean("canCall")) continue;
++            String u = fr.optString("username");
++            if (s != null && s.has(u)) continue;
++            users.add(u);
++            labels.add(m.friendLabel(u));
++        }
++        if (users.isEmpty()) {
++            android.widget.Toast.makeText(a, "None of your friends can take a call right now. They need Moonshine open on a PC or phone.", android.widget.Toast.LENGTH_LONG).show();
++            return;
++        }
++        new AlertDialog.Builder(a, R.style.MoonshineDialog)
++                .setTitle(s != null && !s.party() ? "Add to the call" : "Call a friend")
++                .setItems(labels.toArray(new String[0]), (d, w) -> callOrAdd(a, users.get(w)))
++                .setNegativeButton("Cancel", null)
++                .show();
++    }
++
++    /** How loud one person is for you. */
++    static void volume(Activity a, Calls.Person p) {
++        Calls calls = Moonshine.get(a).calls;
++        LinearLayout box = new LinearLayout(a);
++        box.setOrientation(LinearLayout.VERTICAL);
++        int pad = Ui.dp(a, 20);
++        box.setPadding(pad, Ui.dp(a, 8), pad, 0);
++        TextView value = Ui.text(a, percent(p.volume), 14, Ui.MUTED, false);
++        SeekBar bar = new SeekBar(a);
++        bar.setMax(200);
++        bar.setProgress((int) Math.round(p.volume * 100));
++        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
++            @Override public void onProgressChanged(SeekBar b, int v, boolean user) {
++                value.setText(percent(v / 100.0));
++                if (user) calls.setVolume(p.user, v / 100.0);
++            }
++            @Override public void onStartTrackingTouch(SeekBar b) { }
++            @Override public void onStopTrackingTouch(SeekBar b) { }
++        });
++        box.addView(bar);
++        box.addView(value);
++        new AlertDialog.Builder(a, R.style.MoonshineDialog)
++                .setTitle(p.name + "’s volume")
++                .setView(box)
++                .setPositiveButton("Done", null)
++                .setNeutralButton("Reset", (d, w) -> calls.setVolume(p.user, 1))
++                .show();
++    }
++
++    private static String percent(double v) {
++        return Math.round(v * 100) + "%";
++    }
++
++    /**
++     * The call bar: incoming calls with Answer and Decline, then the call you're in (who's talking, a timer,
++     * Mute, Deafen, Add, Hang up). Keeps itself current while it's on screen; empty and hidden otherwise.
++     */
++    public static final class Bar extends LinearLayout {
++        private final Activity a;
++        private final Calls calls;
++        private final Handler main = new Handler(Looper.getMainLooper());
++        private final Runnable redraw = this::draw;
++        private TextView clock;
++        /** Called when the bar appears or goes away (the screen makes room for it). */
++        public Runnable onShown;
++        private final Runnable tick = new Runnable() {
++            @Override public void run() {
++                Calls.State s = calls.state();
++                if (clock != null && s != null) clock.setText(title(s));
++                main.postDelayed(this, 1000);
++            }
++        };
++
++        public Bar(Activity a) {
++            super(a);
++            this.a = a;
++            this.calls = Moonshine.get(a).calls;
++            setOrientation(VERTICAL);
++            setBackground(Ui.shape(a, Ui.GLASS, Ui.STROKE, 22));
++            setElevation(Ui.dp(a, 10));
++            int p = Ui.dp(a, 12);
++            setPadding(p, p, p, p);
++            draw();
++        }
++
++        @Override protected void onAttachedToWindow() {
++            super.onAttachedToWindow();
++            calls.addListener(redraw);
++            main.post(tick);
++            draw();
++        }
++
++        @Override protected void onDetachedFromWindow() {
++            calls.removeListener(redraw);
++            main.removeCallbacks(tick);
++            super.onDetachedFromWindow();
++        }
++
++        private void draw() {
++            removeAllViews();
++            clock = null;
++            Calls.State s = calls.state();
++            List<Calls.Ring> rings = calls.rings();
++            int vis = s == null && rings.isEmpty() ? GONE : VISIBLE;
++            if (vis != getVisibility()) {
++                setVisibility(vis);
++                if (onShown != null) post(onShown);
++            }
++            for (Calls.Ring r : rings) {
++                LinearLayout row = row();
++                row.addView(Ui.text(a, r.from + " is calling", 15, Ui.TEXT, true), new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++                row.addView(Ui.pill(a, "Answer", Ui.PRIMARY, v -> calls.withMic(a, () -> calls.answer(r.call, true))));
++                row.addView(gap(6));
++                row.addView(Ui.pill(a, "Decline", Ui.NEUTRAL, v -> calls.answer(r.call, false)));
++                addView(row);
++            }
++            if (s == null) return;
++            if (!rings.isEmpty()) addView(gapV(8));
++            clock = Ui.text(a, title(s), 14, Ui.ACCENT, true);
++            addView(clock);
++            // Who is here: you, then everyone else (tap someone to change how loud they are)
++            HorizontalScrollView scroll = new HorizontalScrollView(a);
++            scroll.setHorizontalScrollBarEnabled(false);
++            LinearLayout people = row();
++            people.addView(person("You" + (s.noMic ? " (no mic)" : s.muted ? " (muted)" : ""), s.speaking, null));
++            for (Calls.Person p : s.people) {
++                people.addView(gap(6));
++                people.addView(person(p.name + (p.muted ? " (muted)" : "") + (Math.abs(p.volume - 1) > 0.02 ? " " + percent(p.volume) : ""), p.speaking,
++                        v -> volume(a, p)));
++            }
++            for (String r : s.ringing) {
++                people.addView(gap(6));
++                people.addView(person(r + " · ringing…", false, null));
++            }
++            scroll.addView(people);
++            addView(scroll);
++            addView(gapV(8));
++            LinearLayout buttons = row();
++            if (s.noMic) {
++                buttons.addView(Ui.pill(a, "Allow microphone", Ui.PRIMARY, v -> calls.withMic(a, () -> { })));
++            } else {
++                buttons.addView(Ui.pill(a, s.muted ? "Unmute" : "Mute", s.muted ? Ui.PRIMARY : Ui.NEUTRAL, v -> calls.setMuted(!s.muted)));
++            }
++            buttons.addView(gap(6));
++            buttons.addView(Ui.pill(a, s.deafened ? "Undeafen" : "Deafen", s.deafened ? Ui.PRIMARY : Ui.NEUTRAL, v -> calls.setDeafened(!s.deafened)));
++            if (!s.party()) {
++                buttons.addView(gap(6));
++                buttons.addView(Ui.pill(a, "Add", Ui.NEUTRAL, v -> pickFriend(a)));
++            }
++            buttons.addView(new View(a), new LayoutParams(0, 1, 1f));
++            buttons.addView(Ui.pill(a, s.party() ? "Leave voice" : "Hang up", Ui.TONALPILL, v -> calls.leave()));
++            HorizontalScrollView bs = new HorizontalScrollView(a);
++            bs.setHorizontalScrollBarEnabled(false);
++            bs.setFillViewport(true);
++            bs.addView(buttons);
++            addView(bs);
++        }
++
++        private String title(Calls.State s) {
++            String what = s.party() ? "Party voice" + (s.title.isEmpty() ? "" : " · " + s.title) : "Call";
++            if ("connecting".equals(s.status)) return what + " · connecting…";
++            if ("reconnecting".equals(s.status)) return what + " · reconnecting…";
++            if (!s.party() && s.people.isEmpty()) return "Calling…";
++            long sec = Math.max(0, (System.currentTimeMillis() - s.since) / 1000);
++            return what + " · " + (sec >= 3600 ? String.format(Locale.US, "%d:%02d:%02d", sec / 3600, sec / 60 % 60, sec % 60)
++                    : String.format(Locale.US, "%d:%02d", sec / 60, sec % 60));
++        }
++
++        private View person(String label, boolean speaking, View.OnClickListener onClick) {
++            TextView t = Ui.text(a, label, 13, speaking ? Ui.ONLINE : Ui.TEXT, speaking);
++            t.setGravity(Gravity.CENTER);
++            int p = Ui.dp(a, 10);
++            t.setPadding(p, Ui.dp(a, 6), p, Ui.dp(a, 6));
++            t.setBackground(Ui.shape(a, Ui.CARD_HIGH, speaking ? Ui.ONLINE : 0, 16));
++            if (onClick != null) {
++                t.setOnClickListener(onClick);
++                t.setFocusable(true);
++            }
++            if (speaking) t.setTypeface(Typeface.DEFAULT_BOLD);
++            return t;
++        }
++
++        private LinearLayout row() {
++            LinearLayout r = new LinearLayout(a);
++            r.setOrientation(HORIZONTAL);
++            r.setGravity(Gravity.CENTER_VERTICAL);
++            return r;
++        }
++
++        private View gap(int dp) {
++            View v = new View(a);
++            v.setLayoutParams(new LayoutParams(Ui.dp(a, dp), 1));
++            return v;
++        }
++
++        private View gapV(int dp) {
++            View v = new View(a);
++            v.setLayoutParams(new LayoutParams(1, Ui.dp(a, dp)));
++            return v;
++        }
++    }
++
++    /** A Call / Add to call button for a friend's card (null when they can't take a call, or on a TV). */
++    public static Button friendButton(Activity a, JSONObject friend) {
++        if (Tv.is(a) || !friend.optBoolean("canCall")) return null;
++        String u = friend.optString("username");
++        Calls.State s = Moonshine.get(a).calls.state();
++        if (s != null && s.has(u)) return null;
++        boolean add = s != null && !s.party();
++        return Ui.pill(a, add ? "Add to call" : "Call", Ui.TONALPILL, v -> callOrAdd(a, u));
++    }
++
++    /** Join voice / Leave voice for the party you're in (null on a TV). */
++    public static Button partyButton(Activity a) {
++        if (Tv.is(a)) return null;
++        Calls calls = Moonshine.get(a).calls;
++        Calls.State s = calls.state();
++        boolean here = s != null && s.party();
++        return Ui.pill(a, here ? "Leave voice" : "Join voice", here ? Ui.NEUTRAL : Ui.TONALPILL,
++                v -> {
++                    if (here) calls.leave();
++                    else calls.withMic(a, calls::joinParty);
++                });
++    }
++}
+diff --git a/app/src/main/java/com/moonshine/Calls.java b/app/src/main/java/com/moonshine/Calls.java
+new file mode 100644
+index 00000000..84d1f548
+--- /dev/null
++++ b/app/src/main/java/com/moonshine/Calls.java
+@@ -0,0 +1,998 @@
++package com.moonshine;
++
++import android.Manifest;
++import android.app.Activity;
++import android.content.Context;
++import android.content.pm.PackageManager;
++import android.media.AudioDeviceInfo;
++import android.media.AudioManager;
++import android.media.Ringtone;
++import android.media.RingtoneManager;
++import android.media.ToneGenerator;
++import android.os.Build;
++import android.os.Handler;
++import android.os.HandlerThread;
++import android.os.Looper;
++
++import org.json.JSONArray;
++import org.json.JSONException;
++import org.json.JSONObject;
++import org.webrtc.AudioSource;
++import org.webrtc.AudioTrack;
++import org.webrtc.DataChannel;
++import org.webrtc.IceCandidate;
++import org.webrtc.MediaConstraints;
++import org.webrtc.MediaStream;
++import org.webrtc.MediaStreamTrack;
++import org.webrtc.PeerConnection;
++import org.webrtc.PeerConnectionFactory;
++import org.webrtc.RTCStats;
++import org.webrtc.RtpReceiver;
++import org.webrtc.RtpTransceiver;
++import org.webrtc.SdpObserver;
++import org.webrtc.SessionDescription;
++import org.webrtc.audio.JavaAudioDeviceModule;
++
++import java.io.IOException;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.HashSet;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import java.util.concurrent.CopyOnWriteArrayList;
++
++import okhttp3.OkHttpClient;
++import okhttp3.Request;
++import okhttp3.Response;
++import okhttp3.WebSocket;
++import okhttp3.WebSocketListener;
++
++/**
++ * Voice calls on a phone: friend calls (one person or a group) and the voice chat of an Arcade party, the same
++ * as the PC app (app/lib/calls.js and renderer/call.js). The friends service's call room says who is in the
++ * call and passes the voice set-up between devices over a WebSocket; the voice goes straight between devices
++ * with WebRTC (or through the relay when they can't reach each other). TVs have no calls.
++ *
++ * Everything about the call runs on one thread of its own; screens read {@link #state()} and redraw
++ * when a listener fires.
++ */
++public final class Calls {
++    public static final int MIC_REQUEST = 7301;
++    private static final long RING_MS = 40_000;      // an incoming call rings this long
++    private static final long ANSWER_MS = 45_000;    // a caller gives up on someone this long after ringing them
++    private static final long TURN_KEEP_MS = 20 * 60_000;
++    private static final long LEVELS_MS = 400;
++    private static final double SPEAKING = 0.04;     // audio level (0 to 1) that counts as talking
++    private static final int RETRIES = 4;
++
++    /** One person in the call, as the screens show them. */
++    public static final class Person {
++        public final String peer;
++        public final long user;
++        public final String name;
++        public final boolean muted, deafened, speaking;
++        public final double volume;
++
++        Person(String peer, long user, String name, boolean muted, boolean deafened, boolean speaking, double volume) {
++            this.peer = peer;
++            this.user = user;
++            this.name = name;
++            this.muted = muted;
++            this.deafened = deafened;
++            this.speaking = speaking;
++            this.volume = volume;
++        }
++    }
++
++    /** The call this phone is in, as the screens show it. */
++    public static final class State {
++        public final String id, kind, title, status;
++        public final long since;
++        public final boolean muted, deafened, speaking, noMic;
++        public final List<Person> people;
++        public final List<String> ringing; // people being rung into the call
++
++        State(String id, String kind, String title, String status, long since, boolean muted, boolean deafened, boolean speaking,
++              boolean noMic, List<Person> people, List<String> ringing) {
++            this.id = id;
++            this.kind = kind;
++            this.title = title;
++            this.status = status;
++            this.since = since;
++            this.muted = muted;
++            this.deafened = deafened;
++            this.speaking = speaking;
++            this.noMic = noMic;
++            this.people = people;
++            this.ringing = ringing;
++        }
++
++        public boolean party() { return "party".equals(kind); }
++
++        public boolean has(String username) {
++            for (Person p : people) if (p.name.equalsIgnoreCase(username)) return true;
++            for (String r : ringing) if (r.equalsIgnoreCase(username)) return true;
++            return false;
++        }
++    }
++
++    /** A friend calling this phone. */
++    public static final class Ring {
++        public final String call, from;
++        public final List<String> others;
++        Runnable timeout;
++
++        Ring(String call, String from, List<String> others) {
++            this.call = call;
++            this.from = from;
++            this.others = others;
++        }
++    }
++
++    private static final class Peer {
++        final String peer;
++        final long user;
++        final String name;
++        boolean muted, deafened, initiator, remoteSet;
++        PeerConnection pc;
++        AudioTrack remote;
++        double level;
++        final List<IceCandidate> pending = new ArrayList<>();
++
++        Peer(JSONObject p) {
++            peer = p.optString("peer");
++            user = p.optLong("user");
++            name = Moonshine.clean(p.optString("name"), 40);
++            muted = p.optBoolean("muted");
++            deafened = p.optBoolean("deafened");
++        }
++    }
++
++    private static final class Call {
++        final String id, kind, title;
++        String status = "connecting";
++        WebSocket ws;
++        final Map<String, Peer> people = new LinkedHashMap<>();
++        final Map<String, Runnable> ringing = new LinkedHashMap<>();
++        boolean muted, deafened, hadOthers, speaking;
++        long since;
++        int attempt;
++        String ended;
++        List<PeerConnection.IceServer> ice;
++        Runnable retry;
++
++        Call(String id, String kind, String title) {
++            this.id = id;
++            this.kind = kind;
++            this.title = title;
++        }
++    }
++
++    private final Moonshine m;
++    private final Context ctx;
++    private final Handler h;
++    private final Handler main = new Handler(Looper.getMainLooper());
++    private final OkHttpClient http = Service.http.newBuilder().readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
++            .pingInterval(25, java.util.concurrent.TimeUnit.SECONDS).build();
++    private final CopyOnWriteArrayList<Runnable> listeners = new CopyOnWriteArrayList<>();
++    private final Map<String, Ring> rings = Collections.synchronizedMap(new LinkedHashMap<>());
++
++    private Call call;
++    private volatile State state;
++    private PeerConnectionFactory factory;
++    private AudioSource micSource;
++    private AudioTrack mic;
++    private List<PeerConnection.IceServer> turn;
++    private long turnAt;
++    private Ringtone ringtone;
++    private int savedMode = AudioManager.MODE_NORMAL;
++    private Runnable afterMic; // waiting for the microphone permission (only touched on the main thread)
++
++    Calls(Moonshine m, Context ctx) {
++        this.m = m;
++        this.ctx = ctx;
++        HandlerThread t = new HandlerThread("Moonshine calls");
++        t.start();
++        h = new Handler(t.getLooper());
++    }
++
++    // ---- what the screens read ---------------------------------------------------------------------
++
++    public State state() { return state; }
++
++    public boolean inCall() { return state != null; }
++
++    public List<Ring> rings() {
++        synchronized (rings) {
++            return new ArrayList<>(rings.values());
++        }
++    }
++
++    /** Called on the main thread whenever the call or the ringing changes (including who is talking). */
++    public void addListener(Runnable r) { listeners.add(r); }
++
++    public void removeListener(Runnable r) { listeners.remove(r); }
++
++    private void changed() {
++        String before = state == null ? "" : state.id;
++        state = call == null ? null : snapshot(call);
++        String after = state == null ? "" : state.id;
++        final State s = state;
++        main.post(() -> {
++            for (Runnable r : listeners) r.run();
++            CallService.sync(ctx, s);
++        });
++        if (!before.equals(after)) m.changed(); // joined or left: the call buttons on the screens change
++    }
++
++    private State snapshot(Call c) {
++        List<Person> people = new ArrayList<>();
++        for (Peer p : c.people.values()) {
++            people.add(new Person(p.peer, p.user, p.name, p.muted, p.deafened, p.level > SPEAKING, volumeOf(p.user)));
++        }
++        return new State(c.id, c.kind, c.title, c.status, c.since, c.muted, c.deafened, c.speaking, mic == null,
++                Collections.unmodifiableList(people), Collections.unmodifiableList(new ArrayList<>(c.ringing.keySet())));
++    }
++
++    // ---- the microphone permission -----------------------------------------------------------------
++
++    public boolean hasMic() {
++        return Build.VERSION.SDK_INT < 23 || ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
++    }
++
++    /** Run `then` once the microphone may be used (asking first); without it the call still works, but only to listen. */
++    public void withMic(Activity a, Runnable then) {
++        if (hasMic() || a == null || Build.VERSION.SDK_INT < 23) {
++            then.run();
++            return;
++        }
++        afterMic = then;
++        a.requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, MIC_REQUEST);
++    }
++
++    /** From an activity's onRequestPermissionsResult. */
++    public void onPermissionResult(int requestCode) {
++        if (requestCode != MIC_REQUEST) return;
++        Runnable r = afterMic;
++        afterMic = null;
++        if (r != null) r.run();
++        // Allowed in the middle of a call: start talking
++        h.post(() -> {
++            if (call != null && mic == null && hasMic()) {
++                attachMic();
++                changed();
++            }
++        });
++    }
++
++    // ---- starting, answering, leaving --------------------------------------------------------------
++
++    /** Call one friend or several. Shows what went wrong as a toast. */
++    public void start(List<String> usernames) {
++        m.run(() -> {
++            try {
++                JSONObject r = Service.call("POST", "/call/start", new JSONObject().put("usernames", new JSONArray(usernames)), m.token());
++                JSONArray unavailable = r.optJSONArray("unavailable");
++                if (unavailable != null && unavailable.length() > 0) {
++                    List<String> names = new ArrayList<>();
++                    for (int i = 0; i < unavailable.length(); i++) names.add(unavailable.optString(i));
++                    m.toast(android.text.TextUtils.join(", ", names) + " can’t take a call right now (Moonshine closed or not updated).");
++                }
++                String id = r.optString("call");
++                JSONArray rung = r.optJSONArray("rung");
++                List<String> ringing = new ArrayList<>();
++                for (int i = 0; rung != null && i < rung.length(); i++) ringing.add(rung.optString(i));
++                h.post(() -> join(id, "friend", "", ringing));
++            } catch (IOException | JSONException e) {
++                m.toast(e.getMessage() == null ? "Couldn’t start the call." : e.getMessage());
++            }
++        });
++    }
++
++    /** Ring one of your friends into the call you're in. */
++    public void invite(String username) {
++        State s = state;
++        if (s == null || s.party()) return;
++        m.run(() -> {
++            try {
++                Service.call("POST", "/call/invite", new JSONObject().put("call", s.id).put("username", username), m.token());
++                h.post(() -> {
++                    if (call != null && call.id.equals(s.id)) {
++                        expectAnswer(call, username);
++                        changed();
++                    }
++                });
++            } catch (IOException | JSONException e) {
++                m.toast(e.getMessage() == null ? "Couldn’t add them." : e.getMessage());
++            }
++        });
++    }
++
++    /** Join the voice chat of the Arcade party this account is in. */
++    public void joinParty() {
++        JSONObject p = m.arcade.party();
++        if (p == null || !"in".equals(p.optString("status"))) {
++            m.toast("You aren’t in a party.");
++            return;
++        }
++        String id = "p" + p.optLong("id");
++        String title = Moonshine.clean(p.optString("title"), 60);
++        h.post(() -> join(id, "party", title, Collections.emptyList()));
++    }
++
++    public void answer(String id, boolean yes) {
++        Ring r = rings.remove(id);
++        if (r == null) return;
++        stopRingtone();
++        m.cancelNotification("call:" + id);
++        ringsChanged();
++        if (yes) h.post(() -> join(id, "friend", "", Collections.emptyList()));
++        else decline(id);
++    }
++
++    private void decline(String id) {
++        m.run(() -> {
++            try {
++                Service.call("POST", "/call/decline", new JSONObject().put("call", id), m.token());
++            } catch (IOException | JSONException ignored) {
++                // the caller stops ringing us after a while anyway
++            }
++        });
++    }
++
++    public void leave() {
++        h.post(() -> leave("left", false));
++    }
++
++    public void setMuted(boolean on) {
++        h.post(() -> {
++            if (call == null) return;
++            call.muted = on;
++            if (!on) call.deafened = false; // unmuting while deafened turns both off, like Discord
++            pushState();
++        });
++    }
++
++    public void setDeafened(boolean on) {
++        h.post(() -> {
++            if (call == null) return;
++            call.deafened = on;
++            pushState();
++        });
++    }
++
++    /** How loud one person is for you (0 to 2), remembered per account. */
++    public void setVolume(long user, double value) {
++        double v = Math.max(0, Math.min(2, value));
++        android.content.SharedPreferences.Editor e = ctx.getSharedPreferences("moonshine", Context.MODE_PRIVATE).edit();
++        if (Math.abs(v - 1) < 0.02) e.remove("callVolume." + user);
++        else e.putFloat("callVolume." + user, (float) v);
++        e.apply();
++        h.post(() -> {
++            if (call == null) return;
++            for (Peer p : call.people.values()) if (p.user == user) applyVolume(p);
++            changed();
++        });
++    }
++
++    private double volumeOf(long user) {
++        return ctx.getSharedPreferences("moonshine", Context.MODE_PRIVATE).getFloat("callVolume." + user, 1f);
++    }
++
++    private void applyVolume(Peer p) {
++        if (p.remote == null) return;
++        p.remote.setVolume(call != null && call.deafened ? 0 : volumeOf(p.user));
++    }
++
++    private void pushState() {
++        if (mic != null) mic.setEnabled(!call.muted && !call.deafened);
++        for (Peer p : call.people.values()) applyVolume(p);
++        send(json("type", "state", "muted", call.muted || mic == null, "deafened", call.deafened));
++        changed();
++    }
++
++    // ---- the call room -----------------------------------------------------------------------------
++
++    private void join(String id, String kind, String title, List<String> ringing) {
++        if (call != null && call.id.equals(id)) return;
++        if (call != null) leave("left", true);
++        Ring r = rings.remove(id);
++        if (r != null) {
++            stopRingtone();
++            ringsChanged();
++        }
++        call = new Call(id, kind, title);
++        for (String name : ringing) expectAnswer(call, name);
++        startAudio();
++        changed();
++        connect(call);
++    }
++
++    private void connect(Call c) {
++        m.run(() -> {
++            String ticket;
++            List<PeerConnection.IceServer> ice;
++            try {
++                ticket = Service.call("POST", "/hub/ticket", null, m.token()).optString("ticket", "");
++                ice = iceServers();
++            } catch (IOException e) {
++                h.post(() -> retry(c, false));
++                return;
++            }
++            h.post(() -> {
++                if (call != c) return;
++                c.ice = ice;
++                String url = Service.base.replaceFirst("^http", "ws") + "/call/ws?call=" + c.id + "&ticket=" + ticket;
++                final boolean[] opened = { false };
++                c.ws = http.newWebSocket(new Request.Builder().url(url).build(), new WebSocketListener() {
++                    @Override public void onOpen(WebSocket ws, Response res) {
++                        h.post(() -> {
++                            if (call != c || c.ws != ws) return;
++                            opened[0] = true;
++                            c.attempt = 0;
++                            // Speak first: it says whether we joined muted, and lets the room's own close reach us
++                            ws.send(json("type", "state", "muted", c.muted || mic == null, "deafened", c.deafened).toString());
++                        });
++                    }
++                    @Override public void onMessage(WebSocket ws, String text) {
++                        h.post(() -> {
++                            if (call == c && c.ws == ws) onRoom(c, text);
++                        });
++                    }
++                    @Override public void onClosing(WebSocket ws, int code, String reason) {
++                        ws.close(1000, null);
++                        h.post(() -> roomClosed(c, ws, code, opened[0]));
++                    }
++                    @Override public void onFailure(WebSocket ws, Throwable t, Response res) {
++                        h.post(() -> roomClosed(c, ws, 1006, opened[0]));
++                    }
++                });
++            });
++        });
++    }
++
++    private void roomClosed(Call c, WebSocket ws, int code, boolean opened) {
++        if (call != c || c.ws != ws) return;
++        c.ws = null;
++        if (c.ended != null || code == 4001 || code == 4002) {
++            finish(c.ended != null ? c.ended : code == 4002 ? "moved" : "removed", false);
++            return;
++        }
++        retry(c, opened);
++    }
++
++    private void retry(Call c, boolean wasOpen) {
++        if (call != c) return;
++        c.attempt++;
++        // Turned away before ever getting in (the call ended, or we weren't let in): don't keep knocking
++        if ((!wasOpen && "connecting".equals(c.status) && c.attempt > 1) || c.attempt > RETRIES) {
++            finish("connecting".equals(c.status) ? "gone" : "lost", false);
++            return;
++        }
++        if ("live".equals(c.status)) c.status = "reconnecting";
++        closePeers(c);
++        c.people.clear();
++        changed();
++        c.retry = () -> connect(c);
++        h.postDelayed(c.retry, Math.min(10_000, 800L << c.attempt));
++    }
++
++    private void send(JSONObject msg) {
++        if (call != null && call.ws != null) call.ws.send(msg.toString());
++    }
++
++    private void onRoom(Call c, String raw) {
++        JSONObject msg;
++        try {
++            msg = new JSONObject(raw);
++        } catch (JSONException e) {
++            return;
++        }
++        switch (msg.optString("type")) {
++            case "welcome": {
++                closePeers(c);
++                c.people.clear();
++                JSONArray people = msg.optJSONArray("people");
++                if ("connecting".equals(c.status)) c.since = System.currentTimeMillis();
++                c.status = "live";
++                // The newcomer starts the voice set-up with everyone already here
++                for (int i = 0; people != null && i < people.length(); i++) {
++                    JSONObject o = people.optJSONObject(i);
++                    if (o == null) continue;
++                    Peer p = new Peer(o);
++                    c.people.put(p.peer, p);
++                    c.hadOthers = true;
++                    stopExpecting(c, p.name);
++                    connectPeer(c, p, true);
++                }
++                h.removeCallbacks(levels);
++                h.postDelayed(levels, LEVELS_MS);
++                break;
++            }
++            case "joined": {
++                JSONObject o = msg.optJSONObject("person");
++                if (o == null) return;
++                Peer p = new Peer(o);
++                Peer old = c.people.put(p.peer, p);
++                if (old != null && old.pc != null) old.pc.dispose();
++                c.hadOthers = true;
++                stopExpecting(c, p.name);
++                connectPeer(c, p, false);
++                tone(ToneGenerator.TONE_PROP_ACK);
++                break;
++            }
++            case "left": {
++                Peer p = c.people.remove(msg.optString("peer"));
++                if (p == null) return;
++                if (p.pc != null) p.pc.dispose();
++                tone(ToneGenerator.TONE_PROP_NACK);
++                if (endIfAlone(c, null)) return;
++                break;
++            }
++            case "state": {
++                Peer p = c.people.get(msg.optString("peer"));
++                if (p != null) {
++                    p.muted = msg.optBoolean("muted");
++                    p.deafened = msg.optBoolean("deafened");
++                }
++                break;
++            }
++            case "signal": {
++                JSONObject data = msg.optJSONObject("data");
++                if (data != null) onSignal(c, msg.optString("from"), data);
++                return;
++            }
++            case "ringing":
++                if (!msg.optString("name").isEmpty()) expectAnswer(c, Moonshine.clean(msg.optString("name"), 40));
++                break;
++            case "declined": {
++                String name = Moonshine.clean(msg.optString("name"), 40);
++                if (name.isEmpty()) return;
++                stopExpecting(c, name);
++                m.toast(name + " can’t talk right now.");
++                if (endIfAlone(c, null)) return;
++                break;
++            }
++            case "ended":
++                c.ended = msg.optString("reason", "removed");
++                finish(c.ended, false);
++                return;
++            default:
++                return;
++        }
++        changed();
++    }
++
++    private void expectAnswer(Call c, String name) {
++        stopExpecting(c, name);
++        Runnable giveUp = () -> {
++            if (call != c || c.ringing.remove(name) == null) return;
++            if (!endIfAlone(c, "no-answer")) changed();
++        };
++        c.ringing.put(name, giveUp);
++        h.postDelayed(giveUp, ANSWER_MS);
++    }
++
++    private void stopExpecting(Call c, String name) {
++        for (String k : new ArrayList<>(c.ringing.keySet())) {
++            if (k.equalsIgnoreCase(name)) h.removeCallbacks(c.ringing.remove(k));
++        }
++    }
++
++    /** A friend call with nobody else in it and nobody left to ring is over (a party's voice stays open). */
++    private boolean endIfAlone(Call c, String reason) {
++        if (!"friend".equals(c.kind) || !c.people.isEmpty() || !c.ringing.isEmpty() || !"live".equals(c.status)) return false;
++        leave(reason != null ? reason : c.hadOthers ? "everyone-left" : "no-answer", false);
++        return true;
++    }
++
++    private void leave(String reason, boolean quiet) {
++        Call c = call;
++        if (c == null) return;
++        send(json("type", "leave"));
++        c.ended = reason;
++        finish(reason, quiet);
++    }
++
++    private void finish(String reason, boolean quiet) {
++        Call c = call;
++        if (c == null) return;
++        call = null;
++        if (c.retry != null) h.removeCallbacks(c.retry);
++        for (Runnable r : c.ringing.values()) h.removeCallbacks(r);
++        h.removeCallbacks(levels);
++        if (c.ws != null) c.ws.close(1000, "bye");
++        closePeers(c);
++        stopAudio();
++        if (!quiet) {
++            boolean party = "party".equals(c.kind);
++            String text;
++            switch (reason) {
++                case "moved": text = "You joined this call on another device."; break;
++                case "removed": text = party ? "You left the party’s voice chat." : "You were removed from the call."; break;
++                case "party-closed": case "closed": text = "The party closed, so its voice chat ended."; break;
++                case "kicked": text = "The host removed you from the party."; break;
++                case "lost": text = "Lost the connection to the call."; break;
++                case "gone": text = party ? "Couldn’t join the party’s voice chat." : "That call has already ended."; break;
++                case "no-answer": text = "Nobody answered."; break;
++                case "everyone-left": text = "The call ended."; break;
++                default: text = null;
++            }
++            if (text != null) m.toast(text);
++            if (!"moved".equals(reason)) tone(ToneGenerator.TONE_PROP_NACK);
++        }
++        changed();
++        m.callEnded();
++    }
++
++    /** Leave the party's voice once we are no longer in that party (Arcade calls this when the party changes). */
++    void partyChanged() {
++        h.post(() -> {
++            if (call == null || !"party".equals(call.kind)) return;
++            JSONObject p = m.arcade.party();
++            if (p == null || !"in".equals(p.optString("status")) || !call.id.equals("p" + p.optLong("id"))) leave("removed", false);
++        });
++    }
++
++    /** Signed out, or the app is going away. */
++    void shutdown() {
++        h.post(() -> leave("left", true));
++        for (Ring r : rings()) onStopRinging(r.call, false);
++    }
++
++    // ---- ringing -----------------------------------------------------------------------------------
++
++    /** A friend is calling (the live link). */
++    void onRing(JSONObject msg) {
++        final String id = msg.optString("call", "");
++        JSONObject fromObj = msg.optJSONObject("from");
++        final String from = Moonshine.clean(fromObj == null ? "" : fromObj.optString("username"), 40);
++        if (!id.matches("f[A-Za-z0-9_-]{22}") || rings.containsKey(id) || (state != null && state.id.equals(id))) return;
++        final String label = from.isEmpty() ? "A friend" : m.friendLabel(from);
++        if (PcPrefs.get(ctx).dnd()) {
++            decline(id);
++            m.missedCall(label, "Do not disturb was on.");
++            return;
++        }
++        List<String> others = new ArrayList<>();
++        JSONArray people = msg.optJSONArray("people");
++        for (int i = 0; people != null && i < people.length(); i++) {
++            String n = Moonshine.clean(people.optString(i), 40);
++            if (!n.isEmpty() && !n.equalsIgnoreCase(from) && !n.equalsIgnoreCase(m.username())) others.add(n);
++        }
++        Ring r = new Ring(id, label, others);
++        r.timeout = () -> {
++            if (rings.get(id) != r) return;
++            rings.remove(id);
++            stopRingtone();
++            m.cancelNotification("call:" + id);
++            decline(id);
++            m.missedCall(label, null);
++            ringsChanged();
++        };
++        rings.put(id, r);
++        main.postDelayed(r.timeout, RING_MS);
++        startRingtone();
++        ringsChanged();
++        m.showRing(r);
++    }
++
++    /** Answered or declined on another device of ours ("taken"), or the caller gave up ("over": a missed call). */
++    void onStopRinging(String id, boolean over) {
++        Ring r = rings.remove(id);
++        if (r == null) return;
++        main.removeCallbacks(r.timeout);
++        if (rings.isEmpty()) stopRingtone();
++        m.cancelNotification("call:" + id);
++        if (over) m.missedCall(r.from, null);
++        ringsChanged();
++    }
++
++    private void ringsChanged() {
++        main.post(() -> {
++            for (Runnable r : listeners) r.run();
++        });
++    }
++
++    private void startRingtone() {
++        main.post(() -> {
++            if (ringtone != null && ringtone.isPlaying()) return;
++            try {
++                ringtone = RingtoneManager.getRingtone(ctx, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE));
++                if (ringtone == null) return;
++                if (Build.VERSION.SDK_INT >= 28) ringtone.setLooping(true);
++                ringtone.play(); // the ringer stream: a phone on silent stays silent
++            } catch (RuntimeException ignored) {
++                // no ringtone on this device
++            }
++        });
++    }
++
++    private void stopRingtone() {
++        main.post(() -> {
++            if (ringtone != null) ringtone.stop();
++            ringtone = null;
++        });
++    }
++
++    private void tone(int which) {
++        try {
++            ToneGenerator t = new ToneGenerator(AudioManager.STREAM_VOICE_CALL, 50);
++            t.startTone(which, 150);
++            h.postDelayed(t::release, 400);
++        } catch (RuntimeException ignored) {
++            // no tone generator: no sound
++        }
++    }
++
++    // ---- voice -------------------------------------------------------------------------------------
++
++    private PeerConnectionFactory factory() {
++        if (factory == null) {
++            PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(ctx).createInitializationOptions());
++            JavaAudioDeviceModule adm = JavaAudioDeviceModule.builder(ctx)
++                    .setUseHardwareAcousticEchoCanceler(true)
++                    .setUseHardwareNoiseSuppressor(true)
++                    .createAudioDeviceModule();
++            factory = PeerConnectionFactory.builder().setAudioDeviceModule(adm).createPeerConnectionFactory();
++        }
++        return factory;
++    }
++
++    /** Talking on a phone: call audio mode (for its echo cancelling), and the loudspeaker unless headphones are in. */
++    private void startAudio() {
++        AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
++        if (am != null) {
++            savedMode = am.getMode();
++            am.setMode(AudioManager.MODE_IN_COMMUNICATION);
++            am.setSpeakerphoneOn(!headphones(am));
++        }
++        attachMic();
++    }
++
++    private void attachMic() {
++        if (mic != null || !hasMic()) return;
++        MediaConstraints c = new MediaConstraints();
++        c.mandatory.add(new MediaConstraints.KeyValuePair("googEchoCancellation", "true"));
++        c.mandatory.add(new MediaConstraints.KeyValuePair("googNoiseSuppression", "true"));
++        c.mandatory.add(new MediaConstraints.KeyValuePair("googAutoGainControl", "true"));
++        micSource = factory().createAudioSource(c);
++        mic = factory().createAudioTrack("mic", micSource);
++        if (call != null) {
++            mic.setEnabled(!call.muted && !call.deafened);
++            for (Peer p : call.people.values()) {
++                if (p.pc == null) continue;
++                for (RtpTransceiver t : p.pc.getTransceivers()) {
++                    if (t.getMediaType() == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO) t.getSender().setTrack(mic, false);
++                }
++            }
++            send(json("type", "state", "muted", call.muted, "deafened", call.deafened));
++        }
++    }
++
++    private void stopAudio() {
++        if (mic != null) mic.dispose();
++        if (micSource != null) micSource.dispose();
++        mic = null;
++        micSource = null;
++        AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
++        if (am != null) {
++            am.setSpeakerphoneOn(false);
++            am.setMode(savedMode == AudioManager.MODE_IN_COMMUNICATION ? AudioManager.MODE_NORMAL : savedMode);
++        }
++    }
++
++    private static boolean headphones(AudioManager am) {
++        if (Build.VERSION.SDK_INT < 23) return am.isWiredHeadsetOn() || am.isBluetoothA2dpOn();
++        for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
++            switch (d.getType()) {
++                case AudioDeviceInfo.TYPE_WIRED_HEADSET:
++                case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
++                case AudioDeviceInfo.TYPE_BLUETOOTH_SCO:
++                case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
++                case AudioDeviceInfo.TYPE_USB_HEADSET:
++                    return true;
++                default:
++            }
++        }
++        return false;
++    }
++
++    private void connectPeer(Call c, Peer p, boolean initiator) {
++        PeerConnection.RTCConfiguration cfg = new PeerConnection.RTCConfiguration(c.ice == null ? new ArrayList<>() : c.ice);
++        cfg.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN;
++        cfg.continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY;
++        p.initiator = initiator;
++        p.pc = factory().createPeerConnection(cfg, new PeerConnection.Observer() {
++            @Override public void onIceCandidate(IceCandidate cand) {
++                JSONObject data = json("candidate", json("candidate", cand.sdp, "sdpMid", cand.sdpMid, "sdpMLineIndex", cand.sdpMLineIndex));
++                h.post(() -> {
++                    if (call == c && c.people.get(p.peer) == p) send(json("type", "signal", "to", p.peer, "data", data));
++                });
++            }
++            @Override public void onIceConnectionChange(PeerConnection.IceConnectionState s) {
++                // A broken connection: the one who started it tries again over a fresh route (or the relay)
++                if (s == PeerConnection.IceConnectionState.FAILED) h.post(() -> {
++                    if (call == c && c.people.get(p.peer) == p && p.initiator && p.pc != null) {
++                        p.pc.restartIce();
++                        offer(c, p);
++                    }
++                });
++            }
++            @Override public void onAddTrack(RtpReceiver receiver, MediaStream[] streams) {
++                MediaStreamTrack t = receiver.track();
++                if (t instanceof AudioTrack) h.post(() -> {
++                    p.remote = (AudioTrack) t;
++                    applyVolume(p);
++                });
++            }
++            @Override public void onSignalingChange(PeerConnection.SignalingState s) { }
++            @Override public void onIceConnectionReceivingChange(boolean b) { }
++            @Override public void onIceGatheringChange(PeerConnection.IceGatheringState s) { }
++            @Override public void onIceCandidatesRemoved(IceCandidate[] c) { }
++            @Override public void onAddStream(MediaStream s) { }
++            @Override public void onRemoveStream(MediaStream s) { }
++            @Override public void onDataChannel(DataChannel d) { }
++            @Override public void onRenegotiationNeeded() { }
++        });
++        if (p.pc == null) return;
++        if (initiator) {
++            RtpTransceiver t = p.pc.addTransceiver(MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,
++                    new RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV));
++            if (mic != null) t.getSender().setTrack(mic, false);
++            offer(c, p);
++        }
++    }
++
++    private void offer(Call c, Peer p) {
++        PeerConnection pc = p.pc;
++        pc.createOffer(new Sdp() {
++            @Override public void onCreateSuccess(SessionDescription d) {
++                pc.setLocalDescription(new Sdp() {
++                    @Override public void onSetSuccess() { sendSdp(c, p, d); }
++                }, d);
++            }
++        }, new MediaConstraints());
++    }
++
++    private void sendSdp(Call c, Peer p, SessionDescription d) {
++        JSONObject data = json("sdp", json("type", d.type.canonicalForm(), "sdp", d.description));
++        h.post(() -> {
++            if (call == c && c.people.get(p.peer) == p) send(json("type", "signal", "to", p.peer, "data", data));
++        });
++    }
++
++    private void onSignal(Call c, String from, JSONObject data) {
++        Peer p = c.people.get(from);
++        if (p == null || p.pc == null) return;
++        PeerConnection pc = p.pc;
++        JSONObject sdp = data.optJSONObject("sdp");
++        if (sdp != null) {
++            final String type = sdp.optString("type");
++            if (!"offer".equals(type) && !"answer".equals(type)) return;
++            SessionDescription d = new SessionDescription(SessionDescription.Type.fromCanonicalForm(type), sdp.optString("sdp"));
++            pc.setRemoteDescription(new Sdp() {
++                @Override public void onSetSuccess() {
++                    h.post(() -> {
++                        if (call != c || c.people.get(p.peer) != p) return;
++                        p.remoteSet = true;
++                        for (IceCandidate cand : p.pending) pc.addIceCandidate(cand);
++                        p.pending.clear();
++                        if (!"offer".equals(type)) return;
++                        // Answer on the transceiver they offered, sending our microphone on it
++                        for (RtpTransceiver t : pc.getTransceivers()) {
++                            if (t.getMediaType() != MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO) continue;
++                            t.setDirection(RtpTransceiver.RtpTransceiverDirection.SEND_RECV);
++                            if (mic != null) t.getSender().setTrack(mic, false);
++                        }
++                        pc.createAnswer(new Sdp() {
++                            @Override public void onCreateSuccess(SessionDescription a) {
++                                pc.setLocalDescription(new Sdp() {
++                                    @Override public void onSetSuccess() { sendSdp(c, p, a); }
++                                }, a);
++                            }
++                        }, new MediaConstraints());
++                    });
++                }
++            }, d);
++        } else {
++            JSONObject cand = data.optJSONObject("candidate");
++            if (cand == null || cand.optString("candidate").isEmpty()) return;
++            IceCandidate ic = new IceCandidate(cand.optString("sdpMid", "0"), cand.optInt("sdpMLineIndex", 0), cand.optString("candidate"));
++            if (p.remoteSet) pc.addIceCandidate(ic);
++            else p.pending.add(ic);
++        }
++    }
++
++    private void closePeers(Call c) {
++        for (Peer p : c.people.values()) {
++            if (p.pc != null) p.pc.dispose();
++            p.pc = null;
++            p.remote = null;
++        }
++    }
++
++    /** Who is talking: the audio levels WebRTC reports, a few times a second. */
++    private final Runnable levels = new Runnable() {
++        @Override public void run() {
++            final Call c = call;
++            if (c == null) return;
++            h.postDelayed(this, LEVELS_MS);
++            final Set<String> before = talking(c);
++            for (Peer p : new ArrayList<>(c.people.values())) {
++                if (p.pc == null) continue;
++                p.pc.getStats(report -> {
++                    double in = 0, out = -1;
++                    for (RTCStats s : report.getStatsMap().values()) {
++                        Object level = s.getMembers().get("audioLevel");
++                        if (!(level instanceof Number) || !"audio".equals(s.getMembers().get("kind"))) continue;
++                        if ("inbound-rtp".equals(s.getType())) in = Math.max(in, ((Number) level).doubleValue());
++                        else if ("media-source".equals(s.getType())) out = ((Number) level).doubleValue();
++                    }
++                    final double heard = in, said = out;
++                    h.post(() -> {
++                        if (call != c) return;
++                        p.level = c.deafened ? 0 : heard;
++                        if (said >= 0) c.speaking = mic != null && !c.muted && said > SPEAKING;
++                        if (!talking(c).equals(before)) changed();
++                    });
++                });
++            }
++        }
++    };
++
++    private static Set<String> talking(Call c) {
++        Set<String> s = new HashSet<>();
++        if (c.speaking) s.add("");
++        for (Peer p : c.people.values()) if (p.level > SPEAKING) s.add(p.peer);
++        return s;
++    }
++
++    /** Relay logins for when two devices can't reach each other directly (kept a while: the service limits them). */
++    private List<PeerConnection.IceServer> iceServers() {
++        List<PeerConnection.IceServer> out = new ArrayList<>();
++        List<String> stun = new ArrayList<>();
++        stun.add("stun:stun.cloudflare.com:3478");
++        stun.add("stun:stun.l.google.com:19302");
++        out.add(PeerConnection.IceServer.builder(stun).createIceServer());
++        synchronized (this) {
++            if (turn == null || System.currentTimeMillis() - turnAt > TURN_KEEP_MS) {
++                try {
++                    JSONObject t = Service.call("POST", "/turn", new JSONObject(), m.token());
++                    List<String> urls = new ArrayList<>();
++                    JSONArray a = t.optJSONArray("urls");
++                    if (a != null) for (int i = 0; i < a.length(); i++) urls.add(a.optString(i));
++                    else if (!t.optString("urls").isEmpty()) urls.add(t.optString("urls"));
++                    if (!urls.isEmpty()) {
++                        turn = Collections.singletonList(PeerConnection.IceServer.builder(urls)
++                                .setUsername(t.optString("username")).setPassword(t.optString("credential")).createIceServer());
++                        turnAt = System.currentTimeMillis();
++                    }
++                } catch (IOException ignored) {
++                    // direct only, or the last relay login
++                }
++            }
++            if (turn != null) out.addAll(turn);
++        }
++        return out;
++    }
++
++    private static JSONObject json(Object... kv) {
++        JSONObject o = new JSONObject();
++        try {
++            for (int i = 0; i + 1 < kv.length; i += 2) o.put((String) kv[i], kv[i + 1]);
++        } catch (JSONException ignored) {
++            // keys are plain strings
++        }
++        return o;
++    }
++
++    private abstract static class Sdp implements SdpObserver {
++        @Override public void onCreateSuccess(SessionDescription d) { }
++        @Override public void onSetSuccess() { }
++        @Override public void onCreateFailure(String e) { }
++        @Override public void onSetFailure(String e) { }
 +    }
 +}
 diff --git a/app/src/main/java/com/moonshine/Connect.java b/app/src/main/java/com/moonshine/Connect.java
@@ -12601,10 +14245,10 @@ index 00000000..17e7ce8f
 +}
 diff --git a/app/src/main/java/com/moonshine/FriendsActivity.java b/app/src/main/java/com/moonshine/FriendsActivity.java
 new file mode 100644
-index 00000000..d7306f66
+index 00000000..a2eee0ac
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/FriendsActivity.java
-@@ -0,0 +1,1933 @@
+@@ -0,0 +1,1901 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -12684,6 +14328,7 @@ index 00000000..d7306f66
 +    private TextView progressText;
 +    private Runnable afterBind;
 +    private int insetTop, insetBottom;
++    private CallUi.Bar callBar; // the call you're in and calls ringing (not on a TV)
 +    private final Map<String, PcSheets.Conn> conns = new HashMap<>();
 +    private final Map<String, Long> connAsked = new HashMap<>();
 +    private JSONObject filePc; // the PC the file picker is choosing files for
@@ -12734,6 +14379,20 @@ index 00000000..d7306f66
 +        navLp.leftMargin = Tv.sidePadding(this);
 +        navLp.rightMargin = Tv.sidePadding(this);
 +        root.addView(nav, navLp);
++        if (!Tv.is(this)) {
++            callBar = new CallUi.Bar(this);
++            FrameLayout.LayoutParams barLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
++            barLp.leftMargin = dp(12);
++            barLp.rightMargin = dp(12);
++            root.addView(callBar, barLp);
++            // Keep the list and the call bar clear of each other and of the floating bar
++            View.OnLayoutChangeListener relayout = (v, l, t, r, b, ol, ot, or, ob) -> {
++                if (b - t != ob - ot) v.post(this::applyInsets);
++            };
++            callBar.addOnLayoutChangeListener(relayout);
++            callBar.onShown = this::applyInsets;
++            nav.addOnLayoutChangeListener(relayout);
++        }
 +        setContentView(root);
 +        // System bars: keep the list below the status bar and the floating bar above the gesture bar
 +        root.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -12841,12 +14500,19 @@ index 00000000..d7306f66
 +        m.arcade.setChatListener(this::paintChat);
 +        m.refreshFriendsIfOld();
 +        render();
++        WhatsNew.showIfUpdated(this);
 +        // Messages and "join my game" invites arrive as notifications: Android 13+ asks once
 +        if (m.signedIn() && Build.VERSION.SDK_INT >= 33 && !getSharedPreferences("moonshine", MODE_PRIVATE).getBoolean("askedNotify", false)
 +                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
 +            getSharedPreferences("moonshine", MODE_PRIVATE).edit().putBoolean("askedNotify", true).apply();
 +            requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 1);
 +        }
++    }
++
++    @Override
++    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
++        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
++        m.calls.onPermissionResult(requestCode);
 +    }
 +
 +    @Override
@@ -12879,10 +14545,20 @@ index 00000000..d7306f66
 +        if (content == null || nav == null) return;
 +        boolean bar = nav.getVisibility() == View.VISIBLE;
 +        int side = Tv.sidePadding(this);
-+        content.setPadding(side, dp(16) + insetTop, side, (bar ? Ui.barSpace(this) : dp(16)) + insetBottom);
++        boolean call = callBar != null && callBar.getVisibility() == View.VISIBLE;
++        int callSpace = call ? callBar.getHeight() + dp(8) : 0;
++        content.setPadding(side, dp(16) + insetTop, side, (bar ? Ui.barSpace(this) : dp(16)) + insetBottom + callSpace);
 +        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) nav.getLayoutParams();
 +        lp.bottomMargin = dp(12) + insetBottom;
 +        nav.setLayoutParams(lp);
++        if (callBar != null) {
++            FrameLayout.LayoutParams cl = (FrameLayout.LayoutParams) callBar.getLayoutParams();
++            int want = dp(12) + insetBottom + (bar ? nav.getHeight() + dp(8) : 0);
++            if (cl.bottomMargin != want) {
++                cl.bottomMargin = want;
++                callBar.setLayoutParams(cl);
++            }
++        }
 +    }
 +
 +    private int dp(int v) {
@@ -13255,147 +14931,26 @@ index 00000000..d7306f66
 +            c.addView(text("No PC on your account yet", 16, TEXT, true));
 +            addSpaced(c, text("Install Moonshine on your PC and sign in with this same Discord account. It shows up here by itself, already paired.", 14, MUTED, false), 4);
 +        }
-+        if (Tv.is(this)) {
-+            renderTvHome(mine);
-+            return;
-+        }
++        // The TV shows the same cards as the phone (and the PC): its remote or controller moves between their buttons
 +        for (int i = 0; i < mine.length(); i++) {
 +            JSONObject pc = mine.optJSONObject(i);
 +            if (pc != null) renderMyPc(pc);
 +        }
 +        renderMyDevices();
 +        renderFriendsPcs();
-+    }
-+
-+    // ---- the TV's home: big tiles to pick with a remote or a controller ------------------------------
-+
-+    private void renderTvHome(JSONArray mine) {
-+        java.util.List<JSONObject> pcs = new java.util.ArrayList<>();
-+        java.util.List<String> owners = new java.util.ArrayList<>();
-+        for (int i = 0; i < mine.length(); i++) {
-+            JSONObject pc = mine.optJSONObject(i);
-+            if (pc != null) {
-+                pcs.add(pc);
-+                owners.add("");
-+            }
-+        }
-+        final java.util.List<View> tiles = new java.util.ArrayList<>();
-+        addTiles(pcs, owners, tiles);
-+        JSONObject f = m.friends();
-+        JSONArray list = f == null ? null : f.optJSONArray("friends");
-+        pcs = new java.util.ArrayList<>();
-+        owners = new java.util.ArrayList<>();
-+        for (int i = 0; list != null && i < list.length(); i++) {
-+            JSONObject friend = list.optJSONObject(i);
-+            JSONArray fp = friend == null ? null : friend.optJSONArray("pcs");
-+            if (friend == null || !"accepted".equals(friend.optString("status")) || fp == null) continue;
-+            String nick = Moonshine.clean(friend.optString("nickname"), 32);
-+            for (int k = 0; k < fp.length(); k++) {
-+                JSONObject pc = fp.optJSONObject(k);
-+                if (pc == null) continue;
-+                pcs.add(pc);
-+                owners.add(nick.isEmpty() ? friend.optString("username") : nick);
-+            }
-+        }
-+        addSpaced(content, label("Friends’ PCs"), 22);
-+        if (pcs.isEmpty()) {
-+            addSpaced(content, text("Your friends’ PCs show up here when they’re hosting. Add friends on the Friends tab.", 14, MUTED, false), 8);
-+        } else {
-+            addTiles(pcs, owners, tiles);
-+        }
-+        addSpaced(content, text("Press and hold OK on a PC for its settings.", 13, MUTED, false), 14);
-+        // Start on the first PC you can play on, not on the account picture at the top
-+        for (View t : tiles) {
-+            if (t.getTag() != null && "live".equals(t.getTag())) {
-+                t.post(() -> {
-+                    View now = content.getRootView().findFocus();
-+                    if (now == null || "tv_header".equals(now.getTag())) t.requestFocus();
-+                });
-+                break;
-+            }
++        if (Tv.is(this)) {
++            focusFirstLivePc();
 +        }
 +    }
 +
-+    /** PCs two to a row as big tiles. */
-+    private void addTiles(java.util.List<JSONObject> pcs, java.util.List<String> owners, java.util.List<View> out) {
-+        for (int i = 0; i < pcs.size(); i += 2) {
-+            LinearLayout rowView = new LinearLayout(this);
-+            rowView.setOrientation(LinearLayout.HORIZONTAL);
-+            for (int j = 0; j < 2; j++) {
-+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(150), 1f);
-+                lp.setMargins(dp(j == 0 ? 0 : 6), 0, dp(j == 0 ? 6 : 0), 0);
-+                if (i + j < pcs.size()) {
-+                    View t = pcTile(pcs.get(i + j), owners.get(i + j));
-+                    out.add(t);
-+                    rowView.addView(t, lp);
-+                } else {
-+                    rowView.addView(new View(this), lp);
-+                }
-+            }
-+            addSpaced(content, rowView, 8);
-+        }
-+    }
-+
-+    /** One PC as a big tile: OK connects (opens its games), a long press opens its settings. */
-+    private View pcTile(JSONObject pc, String owner) {
-+        final String uuid = pc.optString("hostUuid");
-+        final String defaultName = Moonshine.clean(pc.optString("name"), 60);
-+        final String pcName = PcPrefs.get(this).name(uuid, defaultName);
-+        final boolean live = pc.optBoolean("online") && pc.optBoolean("hosting");
-+        String game = Moonshine.clean(pc.optString("game"), 80);
-+        LinearLayout t = new LinearLayout(this);
-+        t.setOrientation(LinearLayout.VERTICAL);
-+        t.setBackground(Ui.shape(this, Ui.CARD, Ui.STROKE, 24));
-+        t.setPadding(dp(18), dp(16), dp(18), dp(16));
-+        t.setGravity(Gravity.CENTER_VERTICAL);
-+        LinearLayout top = row();
-+        top.addView(Ui.chip(this, R.drawable.ic_computer, 52, live));
-+        top.addView(gap(14));
-+        TextView nameView = text(pcName, 22, TEXT, true);
-+        nameView.setSingleLine(true);
-+        nameView.setEllipsize(TextUtils.TruncateAt.END);
-+        top.addView(nameView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-+        t.addView(top);
-+        String state = !pc.optBoolean("online") ? "Offline" : !pc.optBoolean("hosting") ? "Not hosting"
-+                : !game.isEmpty() ? (game.equalsIgnoreCase("desktop") ? "Streaming" : "Playing " + game) : pc.optBoolean("busy") ? "In use" : "Ready to play";
-+        LinearLayout stateLine = row();
-+        stateLine.addView(Ui.dot(this, live ? ONLINE : 0xFF6E6076, 10));
-+        stateLine.addView(gap(8));
-+        stateLine.addView(text(state, 16, live ? ONLINE : MUTED, false));
-+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-+        sp.topMargin = dp(14);
-+        t.addView(stateLine, sp);
-+        if (!owner.isEmpty()) t.addView(text(owner + "’s PC", 14, MUTED, false));
-+        if (live) {
-+            t.setTag("live");
-+            probeConn(pc);
-+        }
-+        t.setContentDescription(pcName + ", " + state);
-+        t.setFocusable(true);
-+        t.setOnClickListener(v -> {
-+            if (!live) {
-+                toast(pcName + (pc.optBoolean("online") ? " isn’t hosting right now." : " is offline."));
-+                return;
-+            }
-+            Tunnels.Target tg = pc.optBoolean("tunnel") && pc.optLong("device") > 0
-+                    ? new Tunnels.Target(uuid, pc.optLong("device"), pc.optInt("port", 47989), pcName, m.hub, m.token()) : null;
-+            connect(uuid, pcName, pc.optInt("port", 47989), pc.optJSONArray("addrs"), tg, "");
++    /** On the TV, start on the first PC you can play on, not on the account picture at the top. */
++    private void focusFirstLivePc() {
++        View first = content.findViewWithTag("live");
++        if (first == null) return;
++        first.post(() -> {
++            View now = content.getRootView().findFocus();
++            if (now == null || "tv_header".equals(now.getTag())) first.requestFocus();
 +        });
-+        t.setOnLongClickListener(v -> {
-+            PcSheets.pc(this, m, uuid, defaultName, live, new PcSheets.PcActions() {
-+                @Override
-+                public void sendFiles() {
-+                }
-+
-+                @Override
-+                public void changed() {
-+                    render();
-+                }
-+            });
-+            return true;
-+        });
-+        t.setOnFocusChangeListener((v, focus) -> v.animate().scaleX(focus ? 1.04f : 1f).scaleY(focus ? 1.04f : 1f).setDuration(120).start());
-+        return t;
 +    }
 +
 +    // ---- transfers ---------------------------------------------------------------------------------
@@ -13551,18 +15106,21 @@ index 00000000..d7306f66
 +        if (live) {
 +            probeConn(pc);
 +            r.addView(gap(8));
-+            r.addView(button("Connect", true, v -> {
-+                Tunnels.Target t = pc.optBoolean("tunnel") && pc.optLong("device") > 0
-+                        ? new Tunnels.Target(uuid, pc.optLong("device"), pc.optInt("port", 47989), pcName, m.hub, m.token())
-+                        : null;
-+                connect(uuid, pcName, pc.optInt("port", 47989), pc.optJSONArray("addrs"), t, "");
-+            }));
++            Button go = button("Connect", true, v -> connectPc(pc, uuid, pcName));
++            go.setTag("live");
++            r.addView(go);
 +        }
 +        r.addView(gap(6));
 +        View more = Ui.circleButton(this, R.drawable.ic_more, false, 38, v -> PcSheets.pc(this, m, uuid, defaultName, live, new PcSheets.PcActions() {
 +            @Override
 +            public void sendFiles() {
 +                pickFiles(pc);
++            }
++
++            @Override
++            public void watch() {
++                m.watchOnlyNext = true;
++                connectPc(pc, uuid, pcName);
 +            }
 +
 +            @Override
@@ -13573,6 +15131,14 @@ index 00000000..d7306f66
 +        more.setContentDescription("More for " + pcName);
 +        r.addView(more);
 +        return r;
++    }
++
++    /** Reach a friend's (or your own) PC from its row and open its games. */
++    private void connectPc(JSONObject pc, String uuid, String pcName) {
++        Tunnels.Target t = pc.optBoolean("tunnel") && pc.optLong("device") > 0
++                ? new Tunnels.Target(uuid, pc.optLong("device"), pc.optInt("port", 47989), pcName, m.hub, m.token())
++                : null;
++        connect(uuid, pcName, pc.optInt("port", 47989), pc.optJSONArray("addrs"), t, "");
 +    }
 +
 +    /** Find out, in the background, how this phone would reach the PC (and how long it takes), for the badge. */
@@ -13604,6 +15170,7 @@ index 00000000..d7306f66
 +
 +    private void renderFriendsTab() {
 +        renderHeader("Friends", "People you play with.");
++        if (Tv.is(this)) addSpaced(content, text(CallUi.TV_NOTE, 13, MUTED, false), 6);
 +        renderTransfersBanner();
 +        String err = m.lastError();
 +        if (!err.isEmpty()) addSpaced(content, text(err, 14, ACCENT, false), 8);
@@ -13795,6 +15362,11 @@ index 00000000..d7306f66
 +        who.addView(text(nick.isEmpty() ? u : nick, 16, TEXT, true));
 +        who.addView(text(online ? (nick.isEmpty() ? "Online" : u + " · Online") : (nick.isEmpty() ? "Offline" : u + " · Offline"), 13, online ? ONLINE : MUTED, false));
 +        head.addView(who, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++        Button call = CallUi.friendButton(this, friend);
++        if (call != null) {
++            head.addView(call);
++            head.addView(gap(8));
++        }
 +        View more = Ui.circleButton(this, R.drawable.ic_more, false, 38, v -> friendMenu(u, nick));
 +        more.setContentDescription("More for " + u);
 +        head.addView(more);
@@ -13803,13 +15375,14 @@ index 00000000..d7306f66
 +    }
 +
 +    private void friendMenu(String u, String nick) {
-+        String[] items = { "Send a message", "Set a nickname", "Remove friend" };
++        String[] items = { "Profile", "Send a message", "Set a nickname", "Remove friend" };
 +        new AlertDialog.Builder(this, R.style.MoonshineDialog)
 +                .setTitle(nick.isEmpty() ? u : nick)
 +                .setItems(items, (d, which) -> {
-+                    if (which == 0) promptText("Message " + (nick.isEmpty() ? u : nick), "Message", 200, "",
++                    if (which == 0) showProfile(u, nick.isEmpty() ? u : nick);
++                    else if (which == 1) promptText("Message " + (nick.isEmpty() ? u : nick), "Message", 200, "",
 +                            t -> friendAction("/messages/send", body("username", u, "text", t), "Sent."));
-+                    else if (which == 1) promptText("Nickname for " + u, "Nickname (empty to clear)", 32, nick,
++                    else if (which == 2) promptText("Nickname for " + u, "Nickname (empty to clear)", 32, nick,
 +                            t -> friendAction("/friends/nickname", body("username", u, "nickname", t), null));
 +                    else new AlertDialog.Builder(this, R.style.MoonshineDialog)
 +                                .setTitle("Remove " + u + "?")
@@ -13819,6 +15392,36 @@ index 00000000..d7306f66
 +                                .show();
 +                })
 +                .show();
++    }
++
++    /** What a friend plays most and played lately (only games they share). */
++    private void showProfile(String u, String title) {
++        m.run(() -> {
++            try {
++                JSONObject r = Service.call("GET", "/friends/profile?username=" + java.net.URLEncoder.encode(u, "UTF-8"), null, m.token());
++                StringBuilder sb = new StringBuilder("Plays most\n");
++                JSONArray fav = r.optJSONArray("favourites");
++                for (int i = 0; fav != null && i < fav.length(); i++) {
++                    JSONObject g = fav.getJSONObject(i);
++                    sb.append("• ").append(g.optString("game")).append(" (").append(g.optInt("plays")).append(g.optInt("plays") == 1 ? " time)\n" : " times)\n");
++                }
++                if (fav == null || fav.length() == 0) sb.append("Nothing yet.\n");
++                sb.append("\nPlayed lately\n");
++                JSONArray recent = r.optJSONArray("recent");
++                for (int i = 0; recent != null && i < recent.length(); i++) {
++                    JSONObject g = recent.getJSONObject(i);
++                    long days = (System.currentTimeMillis() - g.optLong("last")) / 86400000L;
++                    sb.append("• ").append(g.optString("game")).append(", ").append(days < 1 ? "today" : days == 1 ? "yesterday" : days + " days ago").append("\n");
++                }
++                if (recent == null || recent.length() == 0) sb.append("Nothing yet.\n");
++                sb.append("\nShown only for games they share with friends.");
++                runOnUiThread(() -> {
++                    if (!isFinishing()) new AlertDialog.Builder(this, R.style.MoonshineDialog).setTitle(title).setMessage(sb.toString()).setPositiveButton("Close", null).show();
++                });
++            } catch (IOException | JSONException e) {
++                runOnUiThread(() -> toast(e.getMessage()));
++            }
++        });
 +    }
 +
 +    private interface TextResult {
@@ -14194,8 +15797,17 @@ index 00000000..d7306f66
 +            r.addView(button("Play on TV", false, v -> m.playPartyOnTv(this, game)));
 +            r.addView(gap(8));
 +        }
++        Button voice = pending ? null : CallUi.partyButton(this);
++        if (voice != null) {
++            r.addView(voice);
++            r.addView(gap(8));
++        }
 +        r.addView(button("Leave", false, v -> m.run(m.arcade::leave)));
-+        addSpaced(c, r, 12);
++        android.widget.HorizontalScrollView rs = new android.widget.HorizontalScrollView(this);
++        rs.setHorizontalScrollBarEnabled(false);
++        rs.addView(r);
++        addSpaced(c, rs, 12);
++        if (!pending && Tv.is(this)) addSpaced(c, text(CallUi.TV_NOTE, 13, MUTED, false), 8);
 +
 +        // Who is here: the host first
 +        LinearLayout people = card();
@@ -14842,10 +16454,10 @@ index 00000000..395a0fe6
 +}
 diff --git a/app/src/main/java/com/moonshine/Logs.java b/app/src/main/java/com/moonshine/Logs.java
 new file mode 100644
-index 00000000..b7101c11
+index 00000000..f546f0be
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Logs.java
-@@ -0,0 +1,142 @@
+@@ -0,0 +1,194 @@
 +package com.moonshine;
 +
 +import android.content.Context;
@@ -14934,6 +16546,58 @@ index 00000000..b7101c11
 +        }
 +    }
 +
++    /** The app's recent log (the last part, addresses scrubbed) with the version and phone, for a problem report. */
++    private static String recentForReport(Context c) {
++        StringBuilder sb = new StringBuilder("Moonshine for Android " + BuildConfig.VERSION_NAME + (Tv.is(c) ? " (TV)" : "") + "\n"
++                + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n\n");
++        try (java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream()) {
++            copy(new File(dir(c), "moonshine.log"), bytes);
++            String text = bytes.toString("UTF-8");
++            sb.append(text.length() > 15000 ? text.substring(text.length() - 15000) : text);
++        } catch (IOException | RuntimeException ignored) {
++            sb.append("(no log)");
++        }
++        return sb.toString().replaceAll("\\b\\d{1,3}(\\.\\d{1,3}){3}\\b", "x.x.x.x");
++    }
++
++    /** "Report a problem": asks what happened, then sends that with the recent log to Moonshine's service. */
++    public static void report(android.app.Activity a) {
++        final Moonshine m = Moonshine.get(a);
++        if (!m.signedIn()) {
++            Toast.makeText(a, "Sign in to Moonshine first, so the report can reach us.", Toast.LENGTH_LONG).show();
++            return;
++        }
++        final android.widget.EditText note = new android.widget.EditText(a);
++        note.setHint("What went wrong?");
++        note.setMinLines(3);
++        note.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(1000) });
++        android.widget.FrameLayout wrap = new android.widget.FrameLayout(a);
++        wrap.setPadding(Ui.dp(a, 20), Ui.dp(a, 8), Ui.dp(a, 20), 0);
++        wrap.addView(note);
++        new android.app.AlertDialog.Builder(a, com.limelight.R.style.MoonshineDialog)
++                .setTitle("Report a problem")
++                .setMessage("Moonshine adds its version, your phone model and its recent log (addresses are scrubbed). Please don’t put passwords in the note.")
++                .setView(wrap)
++                .setPositiveButton("Send", (d, w) -> {
++                    final String text = note.getText().toString().trim();
++                    m.run(() -> {
++                        String result;
++                        try {
++                            org.json.JSONObject body = new org.json.JSONObject().put("platform", Tv.is(a) ? "tv" : "phone")
++                                    .put("version", BuildConfig.VERSION_NAME).put("note", text).put("log", recentForReport(a));
++                            Service.call("POST", "/report-problem", body, m.token());
++                            result = "Thank you. Your report was sent.";
++                        } catch (IOException | org.json.JSONException e) {
++                            result = e.getMessage();
++                        }
++                        final String shown = result;
++                        m.onMain(() -> Toast.makeText(a, shown, Toast.LENGTH_LONG).show());
++                    });
++                })
++                .setNegativeButton("Cancel", null)
++                .show();
++    }
++
 +    /** Write the log file and open the share sheet (on a TV, save it to Downloads instead). Runs on a background thread. */
 +    public static void export(Context c) {
 +        final Context app = c.getApplicationContext();
@@ -14990,10 +16654,10 @@ index 00000000..b7101c11
 +}
 diff --git a/app/src/main/java/com/moonshine/Moonshine.java b/app/src/main/java/com/moonshine/Moonshine.java
 new file mode 100644
-index 00000000..c7010fe6
+index 00000000..46659366
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Moonshine.java
-@@ -0,0 +1,1148 @@
+@@ -0,0 +1,1235 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -15097,13 +16761,18 @@ index 00000000..c7010fe6
 +    private final Set<String> seenInvites = Collections.synchronizedSet(new LinkedHashSet<>());
 +    private final Map<String, Long> reopenTried = new HashMap<>();
 +    private volatile String activeStream = ""; // the stand-in address a stream is using
++    private volatile String activeStreamUuid = ""; // and the id of the PC it comes from
 +
 +    /** Arcade parties (this phone or TV joins them; opening one needs a PC). */
 +    public final Arcade arcade;
 +
++    /** Voice calls with friends and party voice (never on a TV). */
++    public final Calls calls;
++
 +    private Moonshine(Context ctx) {
 +        this.ctx = ctx;
 +        arcade = new Arcade(this);
++        calls = new Calls(this, ctx);
 +        hub = new Hub(this::token);
 +        hub.addListener(this::onHubMessage);
 +        hub.addStateListener(this::changed);
@@ -15166,7 +16835,7 @@ index 00000000..c7010fe6
 +    }
 +
 +    private void wentBack() {
-+        if (started > 0 || keepOnline) return;
++        if (started > 0 || keepOnline || calls.inCall()) return; // a call keeps the live link (and the ringing of others) going
 +        // Out of sight for a minute: show offline to friends at once rather than after a timeout
 +        hub.stop(true);
 +        if (guestHub != null) guestHub.stop(true);
@@ -15182,6 +16851,32 @@ index 00000000..c7010fe6
 +            if (Tv.is(ctx)) syncStayOnline();
 +        }
 +        if (guestInvite() != null) ensureGuestHub().start();
++    }
++
++    /** A call ended: if nothing is on screen, go offline after the usual wait. */
++    void callEnded() {
++        main.post(() -> {
++            if (started == 0) {
++                main.removeCallbacks(goneBack);
++                main.postDelayed(goneBack, BACKGROUND_GRACE_MS);
++            }
++        });
++    }
++
++    /** A friend is calling: ask on screen (even over a stream), or a notification when nothing is open. */
++    void showRing(Calls.Ring r) {
++        main.post(() -> {
++            Activity a = resumed.get();
++            if (a != null && !a.isFinishing()) {
++                CallUi.askToAnswer(a, r);
++            } else {
++                notifyWith("call:" + r.call, r.from + " is calling", "Open Moonshine to answer.", "com.moonshine.CALL." + r.call, i -> { });
++            }
++        });
++    }
++
++    void missedCall(String from, String why) {
++        notify("missed:" + from, "Missed call from " + from, why == null ? "" : why, null);
 +    }
 +
 +    public Activity resumedActivity() {
@@ -15404,6 +17099,7 @@ index 00000000..c7010fe6
 +    }
 +
 +    private void signedOutLocally() {
++        calls.shutdown();
 +        keepOnline = false;
 +        StayOnlineService.sync(ctx, false);
 +        hub.stop(true);
@@ -15444,6 +17140,35 @@ index 00000000..c7010fe6
 +                body.put("hostUuid", uuid);
 +                body.put("name", name);
 +                Service.call("POST", "/pcnames", body, token);
++            } catch (IOException | JSONException ignored) {
++                // sent again the next time the lists sync
++            }
++        });
++    }
++
++    private final java.util.Map<String, Runnable> volumePending = new java.util.HashMap<>();
++
++    /** Keep your volume boost for a PC on the friends service; the slider moves a lot, so only the last value goes. */
++    void pushVolume(String uuid, float v) {
++        Runnable old = volumePending.remove(uuid);
++        if (old != null) main.removeCallbacks(old);
++        Runnable send = () -> {
++            volumePending.remove(uuid);
++            sendVolume(uuid, v);
++        };
++        volumePending.put(uuid, send);
++        main.postDelayed(send, 600);
++    }
++
++    void sendVolume(String uuid, float v) {
++        final String token = token();
++        if (token.isEmpty()) return;
++        run(() -> {
++            try {
++                JSONObject body = new JSONObject();
++                body.put("hostUuid", uuid);
++                body.put("value", v);
++                Service.call("POST", "/pcvolume", body, token);
 +            } catch (IOException | JSONException ignored) {
 +                // sent again the next time the lists sync
 +            }
@@ -15523,6 +17248,7 @@ index 00000000..c7010fe6
 +                if (me != null && !me.isNull("username")) prefs().edit().putString("username", me.optString("username", "")).apply();
 +                friends = f;
 +                PcPrefs.get(ctx).syncNames(f.optJSONObject("names"), this);
++                PcPrefs.get(ctx).syncVolumes(f.optJSONObject("volumes"), this);
 +                friendsAt = System.currentTimeMillis();
 +                lastError = "";
 +            } catch (Service.ServiceException e) {
@@ -15643,8 +17369,23 @@ index 00000000..c7010fe6
 +    }
 +
 +    /** A stream is using this address (or "" when it ended): its tunnel never closes as idle meanwhile. */
++    /** Set by "Connect, watch only" just before a stream starts; the next Game takes it (no controller, no input). */
++    public volatile boolean watchOnlyNext;
++
++    public boolean takeWatchOnly() {
++        boolean w = watchOnlyNext;
++        watchOnlyNext = false;
++        return w;
++    }
++
 +    public void setActiveStream(String address) {
++        setActiveStream(address, "");
++    }
++
++    /** The same, with the id of the PC being watched (a file its owner sends to whoever watches is for this device). */
++    public void setActiveStream(String address, String pcUuid) {
 +        activeStream = address == null ? "" : address;
++        activeStreamUuid = address == null || address.isEmpty() || pcUuid == null ? "" : pcUuid;
 +    }
 +
 +    // ---- invite links (guest) ----------------------------------------------------------------------
@@ -15765,6 +17506,13 @@ index 00000000..c7010fe6
 +                break;
 +            case "file-offer":
 +                onFileOffer(msg);
++                break;
++            case "call-ring":
++                if (!Tv.is(ctx)) calls.onRing(msg); // TVs have no calls
++                break;
++            case "call-taken":
++            case "call-over":
++                calls.onStopRinging(msg.optString("call"), "call-over".equals(msg.optString("type")));
 +                break;
 +            case "file-answer":
 +                onFileAnswer(msg);
@@ -15910,6 +17658,9 @@ index 00000000..c7010fe6
 +    /** A friend (or your other device) wants to send this phone or TV a file: a friend is always asked, never saved without a yes. */
 +    private void onFileOffer(JSONObject msg) {
 +        FileReceiver.Offer o = FileReceiver.parse(msg);
++        // Sent to whoever is watching a PC: only the device streaming that PC right now asks
++        boolean watching = !msg.optString("watching").isEmpty();
++        if (watching && (activeStreamUuid.isEmpty() || !activeStreamUuid.equalsIgnoreCase(msg.optString("watching")))) return;
 +        if (o == null || !seenInvites.add(o.id)) return;
 +        boolean own = o.from.equalsIgnoreCase(username());
 +        if (PcPrefs.get(ctx).dnd() && !own) { // do not disturb never turns away your own devices
@@ -15921,8 +17672,8 @@ index 00000000..c7010fe6
 +            return;
 +        }
 +        Activity a = resumed.get();
-+        if (a != null && !a.isFinishing() && !(a instanceof com.limelight.Game)) {
-+            FriendsActivity.askToReceive(a, o);
++        if (a != null && !a.isFinishing() && (watching || !(a instanceof com.limelight.Game))) {
++            FriendsActivity.askToReceive(a, o); // over the stream too, when it comes from the PC being watched
 +        } else {
 +            notifyWith("file:" + o.id, friendLabel(o.from) + " wants to send you a file", o.name, "com.moonshine.FILE_OFFER." + o.id, o::into);
 +        }
@@ -16274,10 +18025,10 @@ index 00000000..4ffd9cc7
 +}
 diff --git a/app/src/main/java/com/moonshine/PcPrefs.java b/app/src/main/java/com/moonshine/PcPrefs.java
 new file mode 100644
-index 00000000..9374581f
+index 00000000..82bbaaf3
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/PcPrefs.java
-@@ -0,0 +1,211 @@
+@@ -0,0 +1,240 @@
 +package com.moonshine;
 +
 +import android.content.Context;
@@ -16385,6 +18136,35 @@ index 00000000..9374581f
 +        v = clampBoost(v);
 +        if (v <= 1.001f) p.edit().remove("vol:" + uuid).apply();
 +        else p.edit().putFloat("vol:" + uuid, v).apply();
++        Moonshine.get(ctx).pushVolume(uuid, v);
++    }
++
++    /**
++     * Volume boosts are kept by the friends service, so every device you are signed in on plays them the same.
++     * The service's list wins; a boost only this phone has is sent up once; one the service dropped is dropped.
++     */
++    public synchronized void syncVolumes(JSONObject remote, Moonshine m) {
++        if (remote == null) return;
++        SharedPreferences.Editor e = p.edit();
++        java.util.Set<String> synced = new java.util.HashSet<>(p.getStringSet("volsSynced", new java.util.HashSet<>()));
++        java.util.Set<String> now = new java.util.HashSet<>();
++        java.util.Iterator<String> it = remote.keys();
++        while (it.hasNext()) {
++            String uuid = it.next();
++            e.putFloat("vol:" + uuid, clampBoost((float) remote.optDouble(uuid, 1)));
++            now.add(uuid);
++        }
++        for (String key : new java.util.ArrayList<>(p.getAll().keySet())) {
++            if (!key.startsWith("vol:")) continue;
++            String uuid = key.substring(4);
++            if (remote.has(uuid)) continue;
++            if (synced.contains(uuid)) e.remove(key);
++            else {
++                m.sendVolume(uuid, p.getFloat(key, 1f));
++                now.add(uuid);
++            }
++        }
++        e.putStringSet("volsSynced", now).apply();
 +    }
 +
 +    static float clampBoost(float v) {
@@ -16491,10 +18271,10 @@ index 00000000..9374581f
 +}
 diff --git a/app/src/main/java/com/moonshine/PcSheets.java b/app/src/main/java/com/moonshine/PcSheets.java
 new file mode 100644
-index 00000000..1f52a2e2
+index 00000000..178fc217
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/PcSheets.java
-@@ -0,0 +1,372 @@
+@@ -0,0 +1,378 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -16652,6 +18432,9 @@ index 00000000..1f52a2e2
 +        /** Pick files and send them to this PC. */
 +        void sendFiles();
 +
++        /** Connect to this PC to watch only: no controller, nothing sent from this phone. */
++        void watch();
++
 +        /** Something changed that the list should redraw (a new name). */
 +        void changed();
 +    }
@@ -16672,6 +18455,9 @@ index 00000000..1f52a2e2
 +                v -> String.format(java.util.Locale.US, "%.1fx", v), v -> p.setVolume(uuid, v));
 +        s.row(R.drawable.ic_tune, "Stream settings", p.streamSettings(uuid) == null ? "Using your defaults" : "This PC has its own", "", true,
 +                () -> streamSettings(a, m, uuid, name));
++        if (online) {
++            s.row(R.drawable.ic_tv, "Connect and watch only", "No controller, nothing is sent from here", "", true, actions::watch);
++        }
 +        if (online && !Tv.is(a) && !m.myTvs().isEmpty()) {
 +            java.util.List<org.json.JSONObject> tvs = m.myTvs();
 +            s.row(R.drawable.ic_tv, "Play on TV", tvs.size() == 1 ? "Opens this PC's games on " + Moonshine.clean(tvs.get(0).optString("name"), 40) : "Opens this PC's games on one of your TVs", "", true,
@@ -16797,7 +18583,7 @@ index 00000000..1f52a2e2
 +                    d.dismiss();
 +                    AlertDialog.Builder b = new AlertDialog.Builder(a, R.style.MoonshineDialog)
 +                            .setTitle(String.format(java.util.Locale.US, "%.0f Mbps", mbps))
-+                            .setMessage("A bitrate of " + suggest + " Mbps should stream well on this connection. Test again on the Wi-Fi or mobile data you’ll use.");
++                            .setMessage(SpeedTest.rating(mbps) + "\n\nA bitrate of " + suggest + " Mbps should stream well on this connection. Test again on the Wi-Fi or mobile data you’ll use.");
 +                    if (uuidOrNull != null) {
 +                        b.setPositiveButton("Use " + suggest + " Mbps", (x, w) -> {
 +                            PcPrefs p = PcPrefs.get(a);
@@ -16921,6 +18707,106 @@ index 00000000..309aa48d
 +        Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
 +        b.setPixels(pixels, 0, size, 0, 0, size, size);
 +        return b;
++    }
++}
+diff --git a/app/src/main/java/com/moonshine/Quality.java b/app/src/main/java/com/moonshine/Quality.java
+new file mode 100644
+index 00000000..b2c7ef5c
+--- /dev/null
++++ b/app/src/main/java/com/moonshine/Quality.java
+@@ -0,0 +1,94 @@
++package com.moonshine;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.net.ConnectivityManager;
++import android.net.NetworkCapabilities;
++
++import java.net.Inet4Address;
++import java.net.InterfaceAddress;
++import java.net.NetworkInterface;
++import java.util.Collections;
++import java.util.Map;
++
++/**
++ * The stream bitrate that worked better on a network, per PC. A long stream with a lot of "poor connection" time
++ * lowers what the next one on the same network starts at; a clean one raises it again until it is no longer a limit.
++ * Nothing is kept for more than 30 days. The PC app does the same (main.js, rememberQuality).
++ */
++public final class Quality {
++    private static final long KEEP_MS = 30L * 24 * 3600 * 1000;
++    private static final int AUTO_MBPS = 20; // what an unknown bitrate counts as when a stream had trouble
++    private static final int GONE_MBPS = 30; // a remembered rate this high is no longer a limit
++
++    private Quality() {
++    }
++
++    private static SharedPreferences prefs(Context c) {
++        return c.getApplicationContext().getSharedPreferences("moonshine_quality", Context.MODE_PRIVATE);
++    }
++
++    /** Mobile data, or the subnet of the Wi-Fi/Ethernet network ("" when unknown). */
++    private static String network(Context c) {
++        try {
++            ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
++            NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
++            if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "mobile";
++            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
++                if (!ni.isUp() || ni.isLoopback() || ni.getName().startsWith("tun")) continue;
++                for (InterfaceAddress ia : ni.getInterfaceAddresses()) {
++                    if (!(ia.getAddress() instanceof Inet4Address) || !ia.getAddress().isSiteLocalAddress()) continue;
++                    int ip = java.nio.ByteBuffer.wrap(ia.getAddress().getAddress()).getInt();
++                    int prefix = ia.getNetworkPrefixLength();
++                    return Integer.toHexString(ip & (prefix == 0 ? 0 : -1 << (32 - prefix))) + "/" + prefix;
++                }
++            }
++        } catch (Exception ignored) {
++            // no network name: nothing is remembered
++        }
++        return "";
++    }
++
++    private static String key(Context c, String uuid) {
++        String net = network(c);
++        return net.isEmpty() || uuid == null ? "" : "q:" + net + "|" + uuid;
++    }
++
++    /** What to start at, in Mbps, or 0 for no limit. */
++    public static int remembered(Context c, String uuid) {
++        String k = key(c, uuid);
++        if (k.isEmpty()) return 0;
++        String[] v = prefs(c).getString(k, "").split(",");
++        try {
++            return v.length == 2 && System.currentTimeMillis() - Long.parseLong(v[1]) < KEEP_MS ? Integer.parseInt(v[0]) : 0;
++        } catch (NumberFormatException e) {
++            return 0;
++        }
++    }
++
++    /** A stream ended: it ran durationMs at usedMbps (the settings said configuredMbps) with poorMs of poor connection. */
++    public static void learn(Context c, String uuid, int usedMbps, int configuredMbps, long durationMs, long poorMs) {
++        String k = key(c, uuid);
++        if (k.isEmpty() || durationMs < 3 * 60 * 1000) return;
++        SharedPreferences p = prefs(c);
++        SharedPreferences.Editor e = p.edit();
++        for (Map.Entry<String, ?> old : p.getAll().entrySet()) {
++            String[] v = String.valueOf(old.getValue()).split(",");
++            try {
++                if (v.length != 2 || System.currentTimeMillis() - Long.parseLong(v[1]) >= KEEP_MS) e.remove(old.getKey());
++            } catch (NumberFormatException bad) {
++                e.remove(old.getKey());
++            }
++        }
++        double troubled = (double) poorMs / durationMs;
++        long now = System.currentTimeMillis();
++        if (troubled > 0.1) {
++            e.putString(k, Math.max(4, Math.round((usedMbps > 0 ? usedMbps : AUTO_MBPS) * 0.7f)) + "," + now);
++        } else if (troubled < 0.02 && p.contains(k)) {
++            int raised = Math.round(usedMbps * 1.15f) + 1;
++            if (raised >= (configuredMbps > 0 ? configuredMbps : GONE_MBPS)) e.remove(k);
++            else e.putString(k, raised + "," + now);
++        }
++        e.apply();
 +    }
 +}
 diff --git a/app/src/main/java/com/moonshine/Reconnect.java b/app/src/main/java/com/moonshine/Reconnect.java
@@ -17498,10 +19384,10 @@ index 00000000..c03fd04f
 +}
 diff --git a/app/src/main/java/com/moonshine/SpeedTest.java b/app/src/main/java/com/moonshine/SpeedTest.java
 new file mode 100644
-index 00000000..7ad503cc
+index 00000000..be110dc7
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/SpeedTest.java
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,91 @@
 +package com.moonshine;
 +
 +import java.io.IOException;
@@ -17578,6 +19464,13 @@ index 00000000..7ad503cc
 +    private static double mbps(long bytes, long start) {
 +        double seconds = Math.max(0.001, (System.currentTimeMillis() - start - WARMUP_MS) / 1000.0);
 +        return (bytes * 8) / seconds / 1e6;
++    }
++
++    /** A plain verdict on a download speed, as a check before streaming. */
++    public static String rating(double mbps) {
++        if (mbps >= 60) return "Good: this connection can take high quality.";
++        if (mbps >= 20) return "OK: fine for most games. If it stutters, use Wi-Fi close to the router.";
++        return "Poor: close other downloads, move closer to the router and choose a lower bitrate.";
 +    }
 +
 +    /** A bitrate to suggest for this much download speed: about 70%, in steps of 5, from 5 to 150 Mbps. */
@@ -18219,10 +20112,10 @@ index 00000000..adefabf5
 +}
 diff --git a/app/src/main/java/com/moonshine/Tv.java b/app/src/main/java/com/moonshine/Tv.java
 new file mode 100644
-index 00000000..cffa730d
+index 00000000..62e5e54e
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Tv.java
-@@ -0,0 +1,198 @@
+@@ -0,0 +1,204 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -18369,11 +20262,17 @@ index 00000000..cffa730d
 +            if (t != null && t.requestFocus()) return;
 +        }
 +        View focused = decor.findFocus();
-+        // Start on the first thing you can press, not on the list that holds them (it would just turn grey)
-+        if ((focused == null || isScroller(focused)) && decor.hasWindowFocus()) {
++        // Start on the first thing you can press, not on the list that holds them (it would just turn grey).
++        // A grid of games is different: it moves its own highlight between the tiles, so it keeps the focus.
++        if ((focused == null || (isScroller(focused) && !picksItself(focused))) && decor.hasWindowFocus()) {
 +            View first = firstTarget(decor);
 +            if (first != null) first.requestFocus();
 +        }
++    }
++
++    /** A list or grid whose rows aren't buttons of their own: with the focus it highlights and presses its items. */
++    private static boolean picksItself(View v) {
++        return v instanceof android.widget.AbsListView && ((android.widget.AbsListView) v).getCount() > 0;
 +    }
 +
 +    private static boolean isScroller(View v) {
@@ -19120,6 +21019,116 @@ index 00000000..74cb7692
 +        } catch (RuntimeException ignored) {
 +            // no browser
 +        }
++    }
++}
+diff --git a/app/src/main/java/com/moonshine/WhatsNew.java b/app/src/main/java/com/moonshine/WhatsNew.java
+new file mode 100644
+index 00000000..088568bc
+--- /dev/null
++++ b/app/src/main/java/com/moonshine/WhatsNew.java
+@@ -0,0 +1,104 @@
++package com.moonshine;
++
++import android.app.Activity;
++import android.app.AlertDialog;
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.text.SpannableStringBuilder;
++import android.text.Spanned;
++import android.text.style.BulletSpan;
++import android.text.style.ForegroundColorSpan;
++import android.text.style.RelativeSizeSpan;
++import android.text.style.StyleSpan;
++
++import com.limelight.BuildConfig;
++import com.limelight.R;
++
++import org.json.JSONArray;
++import org.json.JSONObject;
++
++import java.io.InputStream;
++import java.nio.charset.StandardCharsets;
++
++/**
++ * "What's new": shown once after an update, with a bullet for each change under New and Fixes. The notes are
++ * the PC app's own (app/whatsnew/whatsnew.json, packed in as an asset), so both say the same thing.
++ */
++final class WhatsNew {
++    private static final String SEEN = "whatsNewSeen";
++    private static final int MAX_VERSIONS = 3;
++
++    private WhatsNew() { }
++
++    static void showIfUpdated(Activity a) {
++        SharedPreferences prefs = a.getSharedPreferences("moonshine", Context.MODE_PRIVATE);
++        String current = BuildConfig.VERSION_NAME;
++        String seen = prefs.getString(SEEN, "");
++        if (seen.isEmpty()) {
++            // First run of a version with notes: someone already signed in has updated; a fresh install shows nothing
++            if (!Moonshine.get(a).signedIn()) {
++                prefs.edit().putString(SEEN, current).apply();
++                return;
++            }
++            seen = "0.0.0";
++        }
++        if (Updates.compare(current, seen) <= 0) return;
++        CharSequence text = notes(a, seen, current);
++        prefs.edit().putString(SEEN, current).apply();
++        if (text == null) return;
++        new AlertDialog.Builder(a, R.style.MoonshineDialog)
++                .setTitle("What’s new in Moonshine " + current)
++                .setMessage(text)
++                .setPositiveButton("Got it", null)
++                .show();
++    }
++
++    /** The bullets of every version after `seen` up to `current` (newest first, a few at most); null if none. */
++    private static CharSequence notes(Context c, String seen, String current) {
++        JSONArray versions;
++        try (InputStream in = c.getAssets().open("whatsnew.json")) {
++            byte[] b = new byte[in.available()];
++            int n = 0;
++            while (n < b.length) {
++                int r = in.read(b, n, b.length - n);
++                if (r < 0) break;
++                n += r;
++            }
++            versions = new JSONObject(new String(b, 0, n, StandardCharsets.UTF_8)).optJSONArray("versions");
++        } catch (Exception e) {
++            return null;
++        }
++        SpannableStringBuilder out = new SpannableStringBuilder();
++        int shown = 0;
++        for (int i = 0; versions != null && i < versions.length() && shown < MAX_VERSIONS; i++) {
++            JSONObject v = versions.optJSONObject(i);
++            if (v == null) continue;
++            String ver = v.optString("version");
++            if (Updates.compare(ver, seen) <= 0 || Updates.compare(ver, current) > 0) continue;
++            shown++;
++            if (shown > 1) heading(out, ver, Ui.MUTED);
++            section(out, "New", v.optJSONArray("new"));
++            section(out, "Fixes", v.optJSONArray("fixes"));
++        }
++        return shown == 0 ? null : out;
++    }
++
++    private static void section(SpannableStringBuilder out, String title, JSONArray items) {
++        if (items == null || items.length() == 0) return;
++        heading(out, title, Ui.ACCENT);
++        for (int i = 0; i < items.length(); i++) {
++            int start = out.length();
++            out.append(items.optString(i)).append('\n');
++            out.setSpan(new BulletSpan(24), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        }
++    }
++
++    private static void heading(SpannableStringBuilder out, String text, int color) {
++        if (out.length() > 0) out.append('\n');
++        int start = out.length();
++        out.append(text).append('\n');
++        out.setSpan(new StyleSpan(android.graphics.Typeface.BOLD), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        out.setSpan(new ForegroundColorSpan(color), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        out.setSpan(new RelativeSizeSpan(0.95f), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
 +    }
 +}
 diff --git a/app/src/main/java/com/moonshine/tunnel/Stun.java b/app/src/main/java/com/moonshine/tunnel/Stun.java
@@ -45423,7 +47432,7 @@ index 5fd56e32..67bd83f3 100755
 +
 +</resources>
 diff --git a/app/src/main/res/xml/preferences.xml b/app/src/main/res/xml/preferences.xml
-index 9dae9034..61712003 100755
+index 9dae9034..925e9a8d 100755
 --- a/app/src/main/res/xml/preferences.xml
 +++ b/app/src/main/res/xml/preferences.xml
 @@ -9,7 +9,7 @@
@@ -45489,6 +47498,15 @@ index 9dae9034..61712003 100755
              android:defaultValue="0"
              android:entries="@array/mouse_mode_names"
              android:entryValues="@array/mouse_mode_values"
+@@ -473,7 +473,7 @@
+             app:iconSpaceReserved="false" />
+         <CheckBoxPreference
+             android:dependency="checkbox_enable_quit_dialog"
+-            android:defaultValue="false"
++            android:defaultValue="true"
+             android:key="checkbox_enable_floating_button"
+             android:summary="@string/summary_floating_button"
+             android:title="@string/title_floating_button"
 @@ -516,7 +516,7 @@
              android:title="@string/title_onscreen_keyboard_width"
              app:iconSpaceReserved="false"

@@ -67,7 +67,7 @@ async function connect(pc) {
     cert: id.cert, key: id.key, ca: [id.srv],
     checkServerIdentity: () => undefined, // the PC's certificate is trusted by itself, not by its name
   });
-  const call = (method, p, body) => new Promise((resolve, reject) => {
+  const call = (method, p, body, raw = false) => new Promise((resolve, reject) => {
     const req = https.request({
       host, port: port - 5, path: p, method, agent, timeout: 30000, // the HTTPS port is 5 below the HTTP one
       headers: body ? { 'Content-Type': 'application/octet-stream', 'Content-Length': body.length } : { 'Content-Length': 0 },
@@ -75,6 +75,7 @@ async function connect(pc) {
       const parts = [];
       res.on('data', (c) => parts.push(c));
       res.on('end', () => {
+        if (raw && res.statusCode === 200) return resolve(Buffer.concat(parts));
         let json = {};
         try { json = JSON.parse(Buffer.concat(parts).toString('utf8')); } catch { /* not JSON */ }
         if (res.statusCode === 200) return resolve(json);
@@ -94,6 +95,29 @@ async function connect(pc) {
     req.end();
   });
   return { call, close: () => agent.destroy() };
+}
+
+/**
+ * The picture a PC has for each of its games, saved into `dir` as <app id>.png (Moonlight only keeps the
+ * ones it has shown itself). Returns how many were saved; a game with no picture just stays a letter.
+ */
+async function fetchBoxArt(pc, apps, dir) {
+  const conn = await connect(pc);
+  let saved = 0;
+  try {
+    for (const a of apps) {
+      try {
+        const img = await conn.call('GET', `/appasset?appid=${encodeURIComponent(a.id)}&AssetType=2&AssetIdx=0`, null, true);
+        if (img.length < 8 || img[0] !== 0x89 || img[1] !== 0x50) continue; // not a PNG
+        await fs.promises.mkdir(dir, { recursive: true });
+        await fs.promises.writeFile(path.join(dir, `${a.id}.png`), img);
+        saved++;
+      } catch { /* no picture for this one */ }
+    }
+  } finally {
+    conn.close();
+  }
+  return saved;
 }
 
 /**
@@ -154,4 +178,4 @@ async function send(pc, file, onUpdate, signal = {}) {
   }
 }
 
-module.exports = { send };
+module.exports = { send, fetchBoxArt };

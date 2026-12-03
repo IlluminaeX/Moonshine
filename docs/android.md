@@ -36,7 +36,10 @@ The Arcade tab lists open parties (and your friends' private ones). Tap Join, or
 Someone without an account can send you an invite link. Open it, tap Join, and you're connected to their PC as a guest. It works once, and Leave ends it.
 
 ## Help
-- **Export log:** in Settings, Help. It saves a file you can send when something goes wrong.
+- **Report a problem:** in Settings, Help. It sends what you typed, the app version, your phone model and a short log (addresses removed) to Moonshine. **Export log** saves the same kind of file instead.
+- **Watch only:** tap the ⋮ on a PC and choose Connect and watch only. No controller is used and nothing you do reaches the PC.
+- **Profile:** in a friend's menu. It shows the games they play most and played lately (only games they share).
+- **Quality memory:** after a long stream that kept stuttering, Moonshine starts the next one on the same network at a lower bitrate and tells you so. The speed test says Good, OK or Poor.
 - **No PC shows up:** open Moonshine on the PC and check it's signed in with the same account. A friend's PC only shows while they're hosting.
 - **"Isn't connected right now":** their Moonshine isn't running or signed in.
 - **"Couldn't connect directly":** one of your networks blocks direct connections, which is common on mobile data. Try Wi-Fi, or install [Tailscale](https://tailscale.com) on both sides.

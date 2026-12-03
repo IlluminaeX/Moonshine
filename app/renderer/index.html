@@ -24,6 +24,10 @@
 
   <nav class="sidebar">
     <div class="brand"><img src="../assets/moonshine.png" alt=""><span>Moonshine</span></div>
+    <button class="tab" data-tab="host">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/><path d="M2 9a14.5 14.5 0 0 1 20 0"/></svg>
+      <span>Host</span>
+    </button>
     <button class="tab active" data-tab="friends">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="m10 8.5 4 2-4 2z" fill="currentColor"/></svg>
       <span>Connect</span>
@@ -31,10 +35,6 @@
     <button class="tab" data-tab="arcade">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="8" width="20" height="11" rx="4"/><path d="M7 11v5M4.5 13.5h5"/><circle cx="15.5" cy="12.5" r="1" fill="currentColor"/><circle cx="18" cy="15" r="1" fill="currentColor"/></svg>
       <span>Arcade</span>
-    </button>
-    <button class="tab" data-tab="host">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/><path d="M2 9a14.5 14.5 0 0 1 20 0"/></svg>
-      <span>Host</span>
     </button>
     <button class="tab" data-tab="settings">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
@@ -97,6 +97,7 @@
             <button id="quit-app" class="secondary">Close running game</button>
           </div>
         </header>
+        <label class="check small" title="Join without a controller or any control: you only see and hear the stream, and take no controller slot."><input type="checkbox" id="watch-only"> Watch only (no controller)</label>
         <div class="host-view-sub">
           <p id="host-view-meta" class="hint"></p>
           <label class="volume-boost" title="Makes this PC's stream louder, for when its own volume is turned down. Loud parts are kept from crackling.">
@@ -195,6 +196,14 @@
       <h2 class="settings-heading">Moonshine</h2>
       <div class="panel toggles">
         <label class="check"><input type="checkbox" id="start-at-login"> Start with Windows</label>
+        <label class="check">Open on
+          <select id="start-tab">
+            <option value="host">Host</option>
+            <option value="friends">Connect</option>
+            <option value="arcade">Arcade</option>
+            <option value="settings">Settings</option>
+          </select>
+        </label>
         <div class="diagnostics-row">
           <div>
             <div class="diagnostics-title">Copy diagnostics</div>
@@ -216,6 +225,13 @@
           </div>
           <button type="button" id="save-player-log" class="secondary">Save</button>
         </div>
+        <div class="diagnostics-row">
+          <div>
+            <div class="diagnostics-title">Report a problem</div>
+            <div class="hint">Tell us what went wrong. Moonshine sends your note with the same scrubbed info as the log, so you don’t have to find or attach anything.</div>
+          </div>
+          <button type="button" id="send-problem" class="secondary">Report</button>
+        </div>
       </div>
       <h2 class="settings-heading">Notifications</h2>
       <div class="panel notify-panel">
@@ -230,6 +246,23 @@
           <button type="button" id="join-sound-play" class="secondary">Play</button>
         </div>
         <p id="join-sound-desc" class="hint"></p>
+      </div>
+      <h2 class="settings-heading">Voice</h2>
+      <div class="panel voice-panel">
+        <div class="grid-form">
+          <label>Microphone <select id="voice-mic"></select></label>
+          <label>Speaker <select id="voice-speaker"></select></label>
+        </div>
+        <div class="voice-test">
+          <button type="button" id="voice-test" class="secondary">Test microphone</button>
+          <div class="voice-meter"><div id="voice-meter-fill"></div></div>
+        </div>
+        <p id="voice-hint" class="hint">Speak and the bar should move. You can hear your friends in your chosen speaker.</p>
+        <div class="toggles">
+          <label class="check"><input type="checkbox" id="voice-noise"> Reduce background noise from my microphone</label>
+          <label class="check"><input type="checkbox" id="voice-mutekey"> Ctrl+Shift+M mutes and unmutes me, even in a game</label>
+          <label class="check"><input type="checkbox" id="voice-streambutton"> Show a Moonshine button over streams, and over your screen during a call when Moonshine is closed (it fades when idle)</label>
+        </div>
       </div>
       <h2 class="settings-heading">Updates</h2>
       <div class="panel updates-panel">
@@ -682,20 +715,41 @@
     </form>
   </div>
 
-  <!-- Streaming -->
-  <div id="stream-overlay" class="overlay hidden">
+  <!-- Report a problem -->
+  <div id="problem-dialog" class="overlay hidden">
+    <form id="problem-form" class="dialog">
+      <h2>Report a problem</h2>
+      <p class="hint">What happened? Moonshine adds its version, what it was doing and its recent log (addresses and file paths are scrubbed). Please don’t put passwords in the note.</p>
+      <textarea id="problem-note" rows="5" maxlength="1000" placeholder="For example: the stream froze after a few minutes" required></textarea>
+      <div class="actions end">
+        <button type="button" id="problem-cancel" class="secondary">Cancel</button>
+        <button type="submit" id="problem-send">Send</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- A friend's profile -->
+  <div id="profile-dialog" class="overlay hidden">
     <div class="dialog">
-      <div id="stream-label" class="label">Streaming</div>
-      <h2 id="stream-title"></h2>
-      <p id="stream-hint" class="hint">The stream is full screen. If that PC asks its owner first, it starts once they allow it. Press Ctrl+Alt+Shift+Q to end it.</p>
-      <label class="volume-boost" title="Makes this PC's stream louder, for when its own volume is turned down. Loud parts are kept from crackling.">
-          <span>Volume boost</span>
-          <input type="range" id="stream-volume" min="1" max="10" step="0.25" value="1">
-          <output id="stream-volume-value">Off</output>
-        </label>
-      <p class="hint volume-keys">In the stream, Ctrl+Alt+Shift+Up and Down change the boost too.</p>
-      <button id="end-stream">End stream</button>
+      <h2 id="profile-title">Profile</h2>
+      <div id="profile-body"></div>
+      <div class="actions end"><button type="button" id="profile-close" class="secondary">Close</button></div>
     </div>
+  </div>
+
+  <!-- Streaming -->
+  <div id="stream-overlay" class="stream-banner hidden">
+    <div class="stream-banner-text">
+      <span id="stream-label" class="label">Streaming</span>
+      <span id="stream-title"></span>
+      <span id="stream-hint" class="stream-banner-hint"></span>
+    </div>
+    <label class="volume-boost" title="Makes this PC's stream louder, for when its own volume is turned down. Ctrl+Alt+Shift+Up and Down change it in the stream too.">
+      <span>Volume boost</span>
+      <input type="range" id="stream-volume" min="1" max="10" step="0.25" value="1">
+      <output id="stream-volume-value">Off</output>
+    </label>
+    <button id="end-stream" class="danger small">End stream</button>
   </div>
 
   <div id="drop-hint" class="drop-hint hidden"><div>Drop to send to <span id="drop-hint-name"></span></div></div>
@@ -703,10 +757,20 @@
     <div class="transfers-head"><span>Files</span><button id="transfers-clear" class="secondary small">Clear</button></div>
     <div id="transfers-list"></div>
   </div>
+  <div id="whats-new" class="overlay hidden">
+    <div class="dialog whats-new">
+      <div class="label">What’s new</div>
+      <h2 id="whats-new-title"></h2>
+      <div id="whats-new-list" class="whats-new-list"></div>
+      <button id="whats-new-ok">Got it</button>
+    </div>
+  </div>
+  <div id="call-bar" class="call-bar hidden" aria-live="polite"></div>
   <div id="toast" class="toast" role="status"></div>
   <script src="apollo-schema.js"></script>
   <script src="sounds.js"></script>
   <script src="app.js"></script>
+  <script src="callbar.js"></script>
 <div id="invite-dialog" class="overlay hidden">
   <div class="dialog">
     <h2>Invite <span id="invite-who"></span></h2>

@@ -803,6 +803,9 @@ body.prompt.compact .actions button { padding: 5px 12px; font-size: 12px; }
   transition: color 0.12s, filter 0.12s;
 }
 .input-icon.used svg { color: rgb(255 255 255 / 0.45); }
+.input-icon.allowed svg { color: rgb(255 255 255 / 0.85); }
+.input-icon { position: relative; }
+.input-icon.blocked::after { content: ''; position: absolute; width: 19px; height: 2px; border-radius: 1px; background: rgb(255 255 255 / 0.3); transform: rotate(-45deg); }
 .input-icon.active svg { color: var(--accent-bright); filter: drop-shadow(0 0 4px var(--accent)); transition: none; }
 .guest-card {
   position: absolute;
@@ -1209,3 +1212,79 @@ body.partybar.pb-min .pb-head { border-bottom: 0; }
 .pb-person { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 0; }
 .pb-form { padding: 8px 10px; border-top: 1px solid var(--border); }
 .pb-form input { width: 100%; box-sizing: border-box; }
+
+/* ---- Voice calls ---- */
+.call-bar {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  width: 300px;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  animation: pop-in 0.25s var(--ease);
+}
+.call-bar.hidden { display: none; }
+.call-title { font-weight: 700; font-size: 13px; color: var(--accent-bright); }
+.call-person, .call-ring { display: flex; align-items: center; gap: 10px; }
+.call-person.clickable { cursor: pointer; border-radius: 10px; }
+.call-person.clickable:hover { background: var(--surface-2); }
+.call-person.dim { color: var(--muted); font-size: 13px; }
+.call-person .avatar { width: 30px; height: 30px; flex: none; font-size: 13px; box-shadow: 0 0 0 2px transparent; transition: box-shadow 0.12s; }
+.call-person .avatar.speaking { box-shadow: 0 0 0 2px var(--ok); }
+.call-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-flags { color: var(--muted); font-size: 12px; }
+.call-volume { display: flex; align-items: center; gap: 8px; padding: 2px 4px 4px 40px; color: var(--muted); font-size: 12px; }
+.call-volume input { flex: 1; }
+.call-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.call-controls select { max-width: 100%; }
+.call-ring { padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+.voice-test { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+.voice-meter { flex: 1; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+#voice-meter-fill { height: 100%; width: 0; background: var(--ok); transition: width 0.08s linear; }
+
+/* ---- The Moonshine button over a stream ---- */
+body.sbtn { padding: 0; margin: 0; background: transparent; overflow: hidden; }
+.sb-orb { position: relative; width: 46px; height: 46px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgb(25 19 31 / 0.92); box-shadow: inset 0 0 0 1px var(--border-strong); opacity: 0.18; transition: opacity 0.3s; }
+body.sbtn.sb-awake .sb-orb, body.sbtn.sb-open .sb-orb, .sb-orb:hover { opacity: 1; }
+.sb-dot { position: absolute; right: 3px; bottom: 3px; width: 10px; height: 10px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px #19131f; }
+.sb-dot.talking { background: var(--accent-bright); }
+.sb-panel { position: absolute; top: 52px; left: 0; width: 290px; display: flex; flex-direction: column; gap: 10px; padding: 12px; background: rgb(25 19 31 / 0.97); border: 1px solid var(--border-strong); border-radius: 14px; }
+.sb-orb { position: absolute; top: 0; left: 0; }
+.sb-head { display: flex; align-items: center; gap: 8px; }
+.sb-title { flex: 1; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-small { padding: 5px 10px; font-size: 12px; }
+.sb-section { display: flex; flex-direction: column; gap: 6px; }
+.sb-callhead { font-size: 12px; font-weight: 700; color: var(--accent-bright); }
+.sb-person { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.sb-person.dim { color: var(--muted); }
+.sb-talk { width: 8px; height: 8px; border-radius: 50%; background: var(--surface-3); }
+.sb-person.speaking .sb-talk { background: var(--ok); }
+.sb-pname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-flag { color: var(--muted); font-size: 11px; }
+.sb-controls, .sb-foot { display: flex; flex-wrap: wrap; gap: 6px; }
+.sb-boost { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.sb-boost input { flex: 1; }
+
+/* ---- The stream notice (the app stays usable while streaming) ---- */
+.stream-banner { position: fixed; top: 38px; left: 0; right: 0; z-index: 8; display: flex; align-items: center; gap: 16px; padding: 8px 20px; background: var(--surface-solid); border-bottom: 1px solid var(--border-strong); box-shadow: var(--shadow); animation: fade-in 0.2s var(--ease); }
+.stream-banner.hidden { display: none; }
+.stream-banner-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; overflow: hidden; white-space: nowrap; }
+.stream-banner-hint { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.stream-banner.reconnecting { background: #3a2a14; }
+body:has(.stream-banner:not(.hidden)) main { padding-top: 76px; }
+
+/* ---- What's new ---- */
+.dialog.whats-new { width: min(460px, calc(100vw - 32px)); text-align: left; }
+.dialog.whats-new h2, .dialog.whats-new .label { text-align: center; }
+.whats-new-list { max-height: 52vh; overflow-y: auto; }
+.whats-new-list h3 { margin: 10px 0 4px; font-size: 13px; color: var(--accent-bright); text-transform: uppercase; letter-spacing: 0.06em; }
+.whats-new-list ul { margin: 0; padding-left: 18px; color: var(--text); line-height: 1.45; font-size: 14px; }
+.whats-new-list li + li { margin-top: 3px; }
+.whats-new-version { margin-top: 12px; font-weight: 700; color: var(--muted); }

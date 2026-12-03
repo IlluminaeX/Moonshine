@@ -55,8 +55,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Signing failed' }
 if ($SignOnly) { return }
 
 $tag = "v$version"
+# "gh release view" prints an error when there is no such release (the normal case), which Stop turns into a failure
+$ErrorActionPreference = 'Continue'
 & gh release view $tag 2>$null | Out-Null
-if ($LASTEXITCODE -eq 0) { throw "Release $tag already exists. Raise the version in app/package.json." }
+$exists = $LASTEXITCODE -eq 0
+$ErrorActionPreference = 'Stop'
+if ($exists) { throw "Release $tag already exists. Raise the version in app/package.json." }
 if (-not $Notes) { $Notes = "Moonshine $version" }
 $sigJson = (Get-Content "$installer.sig" -Raw | ConvertFrom-Json | ConvertTo-Json -Compress)
 $sigB64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sigJson))

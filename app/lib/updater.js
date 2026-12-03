@@ -10,10 +10,11 @@
 // below and whose signed version is newer than its own, so a tampered or old installer is refused
 // even if someone got hold of the GitHub account.
 //
-// Installing: a small PowerShell helper (not elevated) runs the installer silently behind a Windows
-// admin prompt while Moonshine stays open. The installer reports each step in a progress file, which
-// Moonshine shows; it updates the host and drivers first and writes "close" only when Moonshine's
-// own files are next. Moonshine then quits, and the helper starts it again once the installer is
+// Installing: a small hidden PowerShell helper (not elevated) runs the installer silently behind a
+// Windows admin prompt while Moonshine stays open. The installer reports each step in a progress file,
+// which Moonshine shows from 0 to 100. It does everything it can first (host, drivers, unpacking
+// Moonshine's own files beside the old ones) and writes "100|close" last. Moonshine then quits at
+// once, the installer only swaps the files in, and the helper starts Moonshine again the moment it is
 // done. A declined prompt, or a failure before that point, leaves Moonshine open and unchanged.
 const fs = require('fs');
 const os = require('os');
@@ -224,8 +225,10 @@ Start-Process -FilePath $App -ArgumentList "--updated=$result"
 
 // Windows closes every process Moonshine starts when Moonshine quits (Electron keeps its child
 // processes in a job that ends with it), so the helper is started by Windows itself instead (WMI's
-// Win32_Process.Create): same user and desktop session, but not tied to Moonshine.
-const LAUNCH = '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $env:MOONSHINE_HELPER }; '
+// Win32_Process.Create): same user and desktop session, but not tied to Moonshine. ShowWindow 0 makes
+// its console hidden from the start (-WindowStyle Hidden alone lets a PowerShell window flash up).
+const LAUNCH = '$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; '
+  + '$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $env:MOONSHINE_HELPER; ProcessStartupInformation = $si }; '
   + 'if ($r.ReturnValue -ne 0) { Write-Error "Win32_Process.Create failed: $($r.ReturnValue)"; exit 1 }; $r.ProcessId';
 
 function startOutsideMoonshine(commandLine) {
@@ -268,8 +271,8 @@ function followProgress(file, offer, quit) {
     const [pct, step] = text.split('|');
     if (step === 'close') {
       clearInterval(timer);
-      setState({ ...offer, status: 'installing', percent: Number(pct) || 85, step: 'Restarting Moonshine' });
-      setTimeout(quit, 400); // let the window show it first
+      setState({ ...offer, status: 'installing', percent: 100, step: 'Restarting Moonshine' });
+      setTimeout(quit, 150); // just long enough for the window to show 100%
       return;
     }
     setState({ ...offer, status: 'installing', percent: Number(pct) || 0, step: step || 'Installing' });

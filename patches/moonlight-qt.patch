@@ -4521,7 +4521,7 @@ index 29e218da..8b38ca09 100644
          SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                      "Detected keyboard grab toggle combo");
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59c..623d7a56 100644
+index 40c1e59c..e973aa8c 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -1,9 +1,11 @@
@@ -4593,7 +4593,20 @@ index 40c1e59c..623d7a56 100644
  #endif
  
      m_Window = SDL_CreateWindow(windowName.c_str(),
-@@ -2001,6 +2037,22 @@ void Session::exec()
+@@ -1995,12 +2031,35 @@ void Session::exec()
+             continue;
+         }
+ #endif
++        // Moonshine: watching only (MOONSHINE_WATCH_ONLY): nothing from this PC's keyboard, mouse, touch or
++        // controllers reaches the host, and no controller is registered, so the viewer takes no controller slot.
++        // Closing the window or Moonshine's button still leaves the stream.
++        static const bool moonshineWatchOnly = qEnvironmentVariableIsSet("MOONSHINE_WATCH_ONLY");
++        if (moonshineWatchOnly && ((event.type >= 0x300 && event.type < 0x500) || (event.type >= 0x600 && event.type < 0x800))) {
++            continue;
++        }
+         switch (event.type) {
+         case SDL_QUIT:
+             SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                          "Quit event received");
              goto DispatchDeferredCleanup;
  

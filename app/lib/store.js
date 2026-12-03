@@ -10,6 +10,8 @@ const defaults = {
   // Host device UUID -> { user }: the Tailscale user a paired device belongs to, shown in the Devices list
   pairedDevices: {},
   recentHosts: [],
+  // "network|PC" -> { mbps, at }: a lower stream bitrate that worked better on that network last time
+  networkQuality: {},
   // Host uuid -> the name you gave that PC in Moonshine (shown instead of its own name)
   pcNames: {},
   pcNamesSynced: [],
@@ -17,6 +19,14 @@ const defaults = {
   joinNotice: true, // show a popup when someone joins a stream on this PC
   joinSoundOn: true, // and play a sound with it
   joinSound: 'aurora', // which one (renderer/sounds.js)
+  // Voice calls: microphone and speaker ids ('' = the Windows default), noise suppression, the Ctrl+Shift+M mute key,
+  // each person's volume (user id -> 0 to 2), and the Moonshine button over a stream
+  callMic: '',
+  callSpeaker: '',
+  callNoise: true,
+  callMuteKey: true,
+  callVolumes: {},
+  streamButton: true,
   friendAlerts: true,
   // Tell friends what game you're playing or hosting
   shareGame: true,
@@ -33,7 +43,8 @@ const defaults = {
   // stand-in address (127.77.x.y:port) the same, so the player's saved PC stays valid.
   tunnelHosts: {},
   updateEvery: 'day', // how often to look for a new version besides at startup: day, 3days, week or launch
-  updateNotified: '', // the newest version a "new version" balloon was shown for
+  updateNotified: '',
+  whatsNewSeen: '', // the version whose "What's new" note was shown (none yet: a fresh install shows none) // the newest version a "new version" balloon was shown for
   // What a newly paired device may do: 'controller' (start apps, controller only), 'full', 'watch'
   newDevicePerm: 'controller',
   // Host device uuids seen so far; any other device is new and gets newDevicePerm (null: not looked yet)
@@ -46,6 +57,7 @@ const defaults = {
   pauseSkipped: {},
   // Do not disturb: until when (ms; -1 until turned off; 0 off)
   dndUntil: 0,
+  volumeSynced: [], // host uuids whose boost the friends service has (see syncVolumes)
   volumeBoost: {}, // host uuid (or address) -> how much louder its stream plays, 1 to 10
   invites: {}, // one-time invite links this PC made: id -> { id, url (until used), status, guestName, guestDevice, guestUuid, ... }
   guestInvite: null, // the invite this PC joined as a guest: { invite, host: { device, uuid, port, name, user } } (its login is a secret)
@@ -55,6 +67,7 @@ const defaults = {
   hostMacs: {}, // host uuid -> network (MAC) address, learned while the PC was on this network, to wake it later
   hostStreamSettings: {}, // host uuid (or address) -> { name, values: the stream settings that PC overrides }
   startAtLogin: false,
+  startTab: 'host', // the tab Moonshine opens on
 };
 
 let data = null;

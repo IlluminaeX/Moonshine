@@ -111,6 +111,14 @@ CREATE TABLE IF NOT EXISTS pc_names (
   PRIMARY KEY (user_id, host_uuid)
 );
 
+-- 0010: each person's volume boost per PC (shared across their devices)
+CREATE TABLE IF NOT EXISTS pc_volumes (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  host_uuid TEXT NOT NULL,
+  boost REAL NOT NULL,
+  PRIMARY KEY (user_id, host_uuid)
+);
+
 -- Arcade parties (see migrations/0009_parties.sql)
 
 CREATE TABLE IF NOT EXISTS parties (
@@ -163,3 +171,24 @@ CREATE INDEX IF NOT EXISTS logins_created ON logins(created);
 CREATE INDEX IF NOT EXISTS hub_tickets_created ON hub_tickets(created);
 CREATE INDEX IF NOT EXISTS message_log_at ON message_log(at);
 CREATE INDEX IF NOT EXISTS turn_log_at ON turn_log(at);
+
+
+-- Problem reports sent from inside the app, and what people play (for profiles)
+CREATE TABLE IF NOT EXISTS problem_reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  platform TEXT NOT NULL,
+  version TEXT NOT NULL,
+  note TEXT NOT NULL,
+  log TEXT NOT NULL DEFAULT '',
+  created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS problem_reports_created ON problem_reports(created);
+
+CREATE TABLE IF NOT EXISTS user_games (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  game TEXT NOT NULL,
+  plays INTEGER NOT NULL DEFAULT 1,
+  last INTEGER NOT NULL,
+  PRIMARY KEY (user_id, game)
+);

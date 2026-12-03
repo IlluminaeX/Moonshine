@@ -121,13 +121,18 @@ const request = (username) => call('POST', '/friends/request', { username });
 const respond = (username, accept) => call('POST', '/friends/respond', { username, accept });
 const remove = (username) => call('POST', '/friends/remove', { username });
 const setPcName = (hostUuid, name) => call('POST', '/pcnames', { hostUuid, name });
+const setPcVolume = (hostUuid, value) => call('POST', '/pcvolume', { hostUuid, value });
 const setNickname = (username, nickname) => call('POST', '/friends/nickname', { username, nickname });
+const reportProblem = (body) => call('POST', '/report-problem', body);
+const profile = (username) => call('GET', `/friends/profile?username=${encodeURIComponent(username)}`);
 const sendMessage = (username, text) => call('POST', '/messages/send', { username, text });
 // "Join my game" invites, carried by the live link so they work however two PCs are connected
 const sendPlayInvite = (body) => call('POST', '/friends/play-invite', body);
 const answerPlayInvite = (body) => call('POST', '/friends/play-answer', body);
 // Offering a file to a phone: only the offer goes through the service, the phone fetches the file from this PC
 const sendFileOffer = (body) => call('POST', '/friends/file-offer', body);
+/** Our answer to a file offered to us (accepted, declined, done or failed), back to the device that offered it. */
+const answerFileOffer = (body) => call('POST', '/friends/file-answer', body);
 
 // Direct connections (lib/tunnels.js): a one-time pass for the live link (lib/hub.js), and the
 // offer and answer two PCs swap to connect straight to each other.
@@ -146,6 +151,11 @@ const revokeInvite = (id) => call('POST', '/invites/revoke', { id });
 const endInvite = (id, asToken) => call('POST', '/invites/end', { id }, asToken);
 /** A guest opens a link: no login needed. Resolves { token, invite, host: { device, uuid, port, name, user } }. */
 const redeemInvite = (token, name) => call('POST', '/invites/redeem', { token, name });
+
+// Voice calls (see calls.js)
+const startCall = (usernames) => call('POST', '/call/start', { usernames });
+const inviteToCall = (id, username) => call('POST', '/call/invite', { call: id, username });
+const declineCall = (id) => call('POST', '/call/decline', { call: id });
 
 // Arcade parties (see arcade.js)
 const openParty = (p) => call('POST', '/party', p);
@@ -173,10 +183,11 @@ async function avatar(username) {
 }
 
 module.exports = {
-  configured, signedIn, signIn, cancelSignIn, signOut, setUsername, reportPresence, setPcName, friends, request, respond, remove,
-  setNickname, sendMessage, sendPlayInvite, answerPlayInvite, sendFileOffer, avatar,
+  configured, signedIn, signIn, cancelSignIn, signOut, setUsername, reportPresence, setPcName, setPcVolume, friends, request, respond, remove,
+  setNickname, reportProblem, profile, sendMessage, sendPlayInvite, answerPlayInvite, sendFileOffer, answerFileOffer, avatar,
   hubTicket, tunnelOffer, tunnelAnswer, tunnelRelay, turnCredentials, SERVICE_URL,
   createInvite, listInvites, revokeInvite, endInvite, redeemInvite,
+  startCall, inviteToCall, declineCall,
   openParty, beatParty, closeParty, parties, myParty, joinParty, leaveParty, answerParty, kickParty, muteParty, reportParty,
   username: () => store.get('serviceUsername') || '',
 };

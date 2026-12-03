@@ -80,9 +80,18 @@ function loadArcade() {
   refreshArcade();
 }
 
-function letterAvatar(name) {
+/** The first letter on a colour; `version` (their picture's version, from the service) swaps in their profile picture once it loads. */
+function letterAvatar(name, version = '') {
   const hue = [...String(name || '?')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0);
-  return el('div', { className: 'arcade-letter', textContent: String(name || '?').charAt(0).toUpperCase(), style: `background:hsl(${hue} 55% 42%)` });
+  const a = el('div', { className: 'arcade-letter', textContent: String(name || '?').charAt(0).toUpperCase(), style: `background:hsl(${hue} 55% 42%)` });
+  if (version && name) {
+    window.moonshine.friends.avatar(name, version).then((url) => {
+      if (!url) return;
+      a.textContent = '';
+      a.style.background = `center / cover no-repeat url(${url})`;
+    }).catch(() => { /* the letter stays */ });
+  }
+  return a;
 }
 
 async function refreshArcade() {
@@ -123,7 +132,7 @@ async function renderBrowse() {
   box.replaceChildren(...rows.map((p) => {
     const join = el('button', { textContent: p.mine === 'pending' ? 'Waiting…' : 'Join', disabled: p.mine === 'pending' });
     join.addEventListener('click', () => busy(join, 'Joining…', async () => { arcadeState = await arcade.join({ id: p.id }); refreshArcade(); }));
-    return el('div', { className: 'arcade-row' }, letterAvatar(p.host),
+    return el('div', { className: 'arcade-row' }, letterAvatar(p.host, p.hostAvatar),
       el('div', { className: 'grow' },
         el('div', { className: 'name', textContent: p.title }),
         el('div', { className: 'sub', textContent: `${p.game || 'A game'} · hosted by ${p.host || 'someone'} · ${p.players + 1}/${p.maxPlayers + 1} players${p.askFirst ? ' · asks first' : ''}${p.private ? ' · friends only' : ''}` })),
@@ -155,13 +164,15 @@ function renderParty(party) {
     link.addEventListener('click', () => { navigator.clipboard.writeText(`https://moonshine.moonshine-streaming.workers.dev/p?c=${party.code}`).then(() => toast('Link copied. Anyone who opens it lands on your party’s code.')); });
     actions.append(copy, link);
   }
+  const voice = party.status === 'in' || host ? window.callUi.partyButton(party) : null;
+  if (voice) actions.append(voice);
   const leave = el('button', { className: 'secondary', textContent: host ? 'Close party' : 'Leave' });
   leave.addEventListener('click', () => busy(leave, '…', async () => { await (host ? arcade.close() : arcade.leave()); refreshArcade(); }));
   actions.append(leave);
 
   const people = [];
-  if (host) people.push(memberRow({ username: `${arcadeState.username || 'You'} (you)`, status: 'in' }, party, 'self'));
-  else people.push(memberRow({ username: party.host.user || 'Host', user: party.host.userId, status: 'in' }, party, 'host'));
+  if (host) people.push(memberRow({ username: `${arcadeState.username || 'You'} (you)`, picture: arcadeState.username, avatar: party.host.avatar, status: 'in' }, party, 'self'));
+  else people.push(memberRow({ username: party.host.user || 'Host', user: party.host.userId, avatar: party.host.avatar, status: 'in' }, party, 'host'));
   for (const m of pending) people.push(memberRow(m, party));
   for (const m of inParty) people.push(memberRow(m, party));
 
@@ -176,7 +187,7 @@ function renderParty(party) {
 /** One person in the party. `kind`: 'self' (the host's own row), 'host' (the host, seen by a guest) or nothing. */
 function memberRow(m, party, kind = '') {
   const host = party.role === 'host';
-  const row = el('div', { className: 'arcade-row' }, letterAvatar(m.username),
+  const row = el('div', { className: 'arcade-row' }, letterAvatar(m.picture || m.username, m.avatar),
     el('div', { className: 'grow' }, el('div', { className: 'name', textContent: m.username }),
       el('div', { className: 'sub', textContent: m.status === 'pending' ? 'Wants to join' : kind === 'host' || kind === 'self' ? 'Host' : '' })));
   const btn = (label, fn, secondary = true) => {
@@ -984,18 +995,20 @@ function renderApps(h) {
     apps.replaceChildren(el('div', { className: 'empty', textContent: 'No games listed on this PC.' }));
     return;
   }
+  if (h.online && h.paired && h.apps.some((a) => !a.boxArt)) connect.fetchArt(h).catch(() => {});
   apps.replaceChildren(...h.apps.map((a) => {
     const art = el('div', { className: 'art' });
     if (a.boxArt) art.style.backgroundImage = `url("${a.boxArt}")`;
     else art.textContent = a.name.slice(0, 1).toUpperCase();
     const tile = el('button', { className: 'game', title: `Play ${a.name}` }, art, el('div', { className: 'title', textContent: a.name }));
-    tile.addEventListener('click', () => connect.stream({ uuid: h.uuid, name: h.name, address: h.address }, a.name));
+    tile.addEventListener('click', () => connect.stream({ uuid: h.uuid, name: h.name, address: h.address }, a.name, $('#watch-only').checked));
     return tile;
   }));
 }
 
 function openHost(h) {
   currentHost = h;
+  $('#watch-only').checked = false;
   $('#host-list-view').classList.add('hidden');
   $('#host-view').classList.remove('hidden');
   $('#host-view-name').textContent = h.name;
@@ -1043,6 +1056,12 @@ bindVolume('#stream-volume', () => streamVolumeKey);
 connect.onVolume(({ key, value }) => {
   if (key === streamVolumeKey) showVolume('#stream-volume', value);
   if (currentHost && (currentHost.uuid || currentHost.address) === key) showVolume('#host-volume', value);
+});
+
+connect.onArt(({ uuid, apps }) => {
+  if (!currentHost || currentHost.uuid !== uuid) return;
+  currentHost.apps = apps;
+  renderApps(currentHost);
 });
 
 $('#back-to-hosts').addEventListener('click', showHostList);
@@ -1200,7 +1219,7 @@ connect.onStreamState((state) => {
   $('#stream-label').textContent = state.reconnecting ? 'Reconnecting' : 'Streaming';
   $('#stream-hint').textContent = state.reconnecting
     ? `The connection dropped. Getting it back and picking up where you left off (try ${state.attempt} of ${state.attempts})…`
-    : 'The stream is full screen. If that PC asks its owner first, it starts once they allow it. Press Ctrl+Alt+Shift+Q to end it.';
+    : 'You can keep using Moonshine while it runs. Ctrl+Alt+Shift+Q ends it.';
   $('#end-stream').textContent = state.reconnecting ? 'Stop reconnecting' : 'End stream';
   $('#stream-overlay').classList.toggle('reconnecting', Boolean(state.reconnecting));
   if (state.active) {
@@ -1650,7 +1669,12 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
       const nick = el('button', { className: 'link-button neutral', textContent: 'Nickname' });
       nick.title = 'A name only you see for this friend';
       nick.addEventListener('click', () => openNickname(key, account.nickname || ''));
-      actions.append(message, nick);
+      const profile = el('button', { className: 'link-button neutral', textContent: 'Profile' });
+      profile.title = `What ${title} plays`;
+      profile.addEventListener('click', () => openProfile(key, title));
+      actions.append(message, nick, profile);
+      const callButton = window.callUi && window.callUi.friendButton(account, title);
+      if (callButton) actions.prepend(callButton);
       const remove = el('button', { className: 'link-button', textContent: 'Remove' });
       remove.title = `Stop being friends with ${key}`;
       remove.addEventListener('click', () => {
@@ -1845,6 +1869,28 @@ $('#nick-form').addEventListener('submit', (e) => {
     await loadFriends(false, true);
   });
 });
+// ---- A friend's profile: what they play most and lately ---------------------------------------
+
+async function openProfile(username, title) {
+  $('#profile-title').textContent = title;
+  $('#profile-body').replaceChildren(el('p', { className: 'hint', textContent: 'Loading…' }));
+  $('#profile-dialog').classList.remove('hidden');
+  try {
+    const { favourites, recent } = await window.moonshine.friends.profile(username);
+    const list = (heading, rows, note) => [el('h3', { textContent: heading }), rows.length
+      ? el('ul', {}, ...rows.map((r) => el('li', { textContent: note(r) })))
+      : el('p', { className: 'hint', textContent: 'Nothing yet.' })];
+    const ago = (t) => { const d = Math.floor((Date.now() - t) / 86400000); return d < 1 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
+    $('#profile-body').replaceChildren(
+      ...list('Plays most', favourites, (r) => `${gameLabel(r.game)} (${r.plays} ${r.plays === 1 ? 'time' : 'times'})`),
+      ...list('Played lately', recent, (r) => `${gameLabel(r.game)}, ${ago(r.last)}`),
+      el('p', { className: 'hint', textContent: 'Shown only for games they share with friends.' }));
+  } catch (err) {
+    $('#profile-body').replaceChildren(el('p', { className: 'hint', textContent: errorText(err) }));
+  }
+}
+$('#profile-close').addEventListener('click', () => $('#profile-dialog').classList.add('hidden'));
+
 // The service said something changed (a friend came online, started streaming, sent a request...)
 window.moonshine.friends.onChanged(() => loadFriends());
 window.moonshine.onSelectTab((name) => selectTab(name));
@@ -2351,6 +2397,7 @@ $('#login-form').addEventListener('submit', (e) => {
 });
 
 $('#open-webui').addEventListener('click', () => openSettings('host'));
+$('#start-tab').addEventListener('change', (e) => window.moonshine.setStartTab(e.target.value));
 $('#start-at-login').addEventListener('change', (e) => window.moonshine.setStartAtLogin(e.target.checked));
 $('#copy-diagnostics').addEventListener('click', (e) => busy(e.target, 'Copying…', async () => {
   await window.moonshine.copyDiagnostics();
@@ -2365,6 +2412,21 @@ $('#save-player-log').addEventListener('click', (e) => busy(e.target, 'Saving…
   if (res.ok) toast('Player log saved. Send it together with the host’s log.');
   else if (res.empty) toast('Watch a stream first, then save the log.');
 }));
+$('#send-problem').addEventListener('click', () => {
+  $('#problem-note').value = '';
+  $('#problem-dialog').classList.remove('hidden');
+  $('#problem-note').focus();
+});
+$('#problem-cancel').addEventListener('click', () => $('#problem-dialog').classList.add('hidden'));
+$('#problem-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  busy($('#problem-send'), 'Sending…', async () => {
+    await window.moonshine.sendProblem($('#problem-note').value.trim());
+    $('#problem-dialog').classList.add('hidden');
+    toast('Thank you. Your report was sent.');
+  });
+});
+
 // ---- Host: guests streaming right now, with live input and ping --------------------
 
 const ACTIVE_INPUT_MS = 350; // an icon lights up for this long after the input is used
@@ -2431,6 +2493,11 @@ function guestNode(g) {
   const permRow = el('div', { className: 'guest-perms hidden' }, ...toggles.map(([, , b]) => b));
   const showPerm = () => {
     permRow.classList.toggle('hidden', node.perm === null);
+    // The side icons: crossed out and grey while that input is blocked, whiter once it is allowed
+    for (const [kind, bit] of GUEST_INPUTS) {
+      icons[kind].classList.toggle('allowed', node.perm !== null && Boolean(node.perm & bit));
+      icons[kind].classList.toggle('blocked', node.perm !== null && !(node.perm & bit));
+    }
     for (const [bit, label, b] of toggles) {
       const on = Boolean(node.perm & bit);
       b.classList.toggle('on', on);
@@ -2448,8 +2515,19 @@ function guestNode(g) {
   const playerRow = el('div', { className: 'guest-pads hidden' });
   Object.assign(node, { player, playerRow });
 
+  // Files for this guest: drop them on their card, or pick them with Send file (friends and party members only)
+  const sendPaths = (paths) => window.moonshine.files.sendToGuest(node.user, name.textContent, paths).catch((err) => toast(errorText(err)));
+  const pick = el('input', { type: 'file', multiple: true, className: 'hidden' });
+  pick.addEventListener('change', () => {
+    const paths = window.moonshine.files.pathsOf(pick.files);
+    pick.value = '';
+    if (paths.length) sendPaths(paths);
+  });
+  const send = el('button', { className: 'secondary hidden', textContent: 'Send file', title: 'Send them a file. They get to say yes or no first.' });
+  send.addEventListener('click', () => pick.click());
+  node.send = send;
   const card = el('div', { className: 'guest-card' },
-    el('div', { className: 'guest-head' }, el('div', { className: 'guest-title' }, name, ping), kick), playerRow, permRow);
+    el('div', { className: 'guest-head' }, el('div', { className: 'guest-title' }, name, ping), send, pick, kick), playerRow, permRow);
   const avatarWrap = el('div', { className: 'avatar-wrap' }, avatar, player);
   const root = el('div', { className: 'guest', tabIndex: 0 }, avatarWrap,
     el('div', { className: 'guest-inputs' }, icons.controller, icons.keyboard, icons.mouse), card);
@@ -2457,6 +2535,7 @@ function guestNode(g) {
   root.addEventListener('focusin', (e) => { if (e.target === root) refreshPerm(); });
   refreshPerm();
   node.root = root;
+  acceptDrops(root, () => (node.user ? { name: name.textContent, sendPaths } : null));
   return node;
 }
 
@@ -2519,6 +2598,8 @@ function renderGuests(list) {
       box.append(node.root);
     }
     node.name.textContent = g.name || 'Unnamed device';
+    node.user = g.user || '';
+    node.send.classList.toggle('hidden', !node.user);
     // Their profile picture replaces the letter once it has loaded (and again if they change it)
     const photoKey = g.user && g.avatar ? `${g.user}|${g.avatar}` : '';
     if (photoKey && node.photo !== photoKey) {
@@ -2604,6 +2685,12 @@ const SPEED_TEXT = {
     note: 'Shared by everyone watching this PC.',
   },
 };
+/** A plain word and tip for a download speed, as a connection check before streaming. */
+function connectionRating(mbps) {
+  if (mbps >= 60) return 'Good. This connection can take high quality.';
+  if (mbps >= 20) return 'OK. Fine for most games; use a cable instead of Wi-Fi if it stutters.';
+  return 'Poor. Close downloads and other streams, move closer to the router or use a cable, and pick a lower bitrate.';
+}
 const roundMbps = (mbps) => (mbps >= 100 ? Math.round(mbps) : Math.round(mbps * 10) / 10);
 
 async function applySpeed(kind, recommended) {
@@ -2648,6 +2735,7 @@ document.querySelectorAll('.speed-test').forEach((box) => {
       result.replaceChildren(
         el('div', { className: 'speed-text' },
           el('strong', { textContent: SPEED_TEXT[kind].result(roundMbps(mbps), recommended) }),
+          ...(kind === 'download' ? [el('span', { textContent: connectionRating(mbps) })] : []),
           el('span', { className: 'hint', textContent: SPEED_TEXT[kind].note })),
         el('div', { className: 'speed-actions' }, apply, dismiss));
       result.classList.remove('hidden');
@@ -2908,3 +2996,21 @@ $('#gate-cancel').addEventListener('click', () => window.moonshine.account.cance
 
 loadFriends(true);
 host.status().then((s) => { $('#start-at-login').checked = s.startAtLogin; });
+window.moonshine.startTab().then((tab) => { $('#start-tab').value = tab; if (tab !== 'friends') selectTab(tab); });
+
+// ---- What's new (once, after an update) ------------------------------------------------------------
+window.moonshine.whatsNew().then((note) => {
+  if (!note) return;
+  $('#whats-new-title').textContent = `Moonshine ${note.version}`;
+  const section = (title, items) => (items && items.length
+    ? [el('h3', { textContent: title }), el('ul', {}, ...items.map((t) => el('li', { textContent: t })))] : []);
+  $('#whats-new-list').replaceChildren(...note.versions.flatMap((v) => [
+    ...(note.versions.length > 1 ? [el('div', { className: 'whats-new-version', textContent: v.version })] : []),
+    ...section('New', v.new), ...section('Fixes', v.fixes),
+  ]));
+  $('#whats-new').classList.remove('hidden');
+}).catch(() => {});
+$('#whats-new-ok').addEventListener('click', () => {
+  $('#whats-new').classList.add('hidden');
+  window.moonshine.whatsNewSeen();
+});

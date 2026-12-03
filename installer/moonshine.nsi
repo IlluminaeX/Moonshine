@@ -435,8 +435,9 @@ FunctionEnd
 
 ; ---- Install --------------------------------------------------------------------------
 
-; In-app updates pass /PROGRESS="file": each step writes "percent|what it's doing" there, and
-; "close" when Moonshine itself has to close (only its own files are in use while it runs).
+; In-app updates pass /PROGRESS="file": each step writes "percent|what it's doing" there. The last step
+; writes "100|close": Moonshine closes at once, and only a quick swap of its files is left (they were
+; already unpacked into update-stage while it was still open), so it reopens right away.
 !macro Progress PCT TEXT
   ${If} $ProgressFile != ""
     FileOpen $9 $ProgressFile w
@@ -464,9 +465,9 @@ Section "-Moonshine app" SEC_APP
     DetailPrint "Closing Moonshine..."
     nsExec::ExecToLog /TIMEOUT=30000 'taskkill /im Moonshine.exe /f'
   ${EndIf}
-  !insertmacro Progress 5 "Stopping the host"
+  !insertmacro Progress 3 "Stopping the host"
   nsExec::ExecToLog /TIMEOUT=90000 'net stop MoonshineHost'
-  !insertmacro Progress 10 "Preparing the host"
+  !insertmacro Progress 8 "Preparing the host"
 
   ; Move a separate Apollo in (then remove it), and put the host in managed mode.
   ; Run with 64-bit PowerShell and a time limit, so this step can never leave the installer stuck;
@@ -501,21 +502,21 @@ SectionEnd
 Section "-Host" SEC_HOST
   ; The host engine (same steps as Apollo's own installer, minus its PATH entry and web shortcut).
   ; Its config folder is never overwritten: that is the user's settings, apps and paired devices.
-  !insertmacro Progress 25 "Installing the host"
+  !insertmacro Progress 15 "Installing the host"
   DetailPrint "Installing the host..."
   SetOutPath "${HOST_DIR}"
   File /r /x config "${STAGE}\apollo\*.*"
   nsExec::ExecToLog /TIMEOUT=180000 'icacls "${HOST_DIR}" /reset'
-  !insertmacro Progress 40 "Installing the virtual display driver"
+  !insertmacro Progress 30 "Installing the virtual display driver"
   DetailPrint "Installing the virtual display driver..."
   nsExec::ExecToLog /TIMEOUT=180000 '"${HOST_DIR}\drivers\sudovda\install.bat"'
   ; Clear rules from earlier installs first, or every install would add another pair.
   nsExec::ExecToLog /TIMEOUT=180000 '"${HOST_DIR}\scripts\delete-firewall-rule.bat"'
   nsExec::ExecToLog /TIMEOUT=180000 '"${HOST_DIR}\scripts\add-firewall-rule.bat"'
-  !insertmacro Progress 55 "Installing the virtual gamepad driver"
+  !insertmacro Progress 45 "Installing the virtual gamepad driver"
   DetailPrint "Installing the virtual gamepad driver..."
   nsExec::ExecToLog /TIMEOUT=180000 'powershell.exe -ExecutionPolicy Bypass -File "${HOST_DIR}\scripts\install-gamepad.ps1"'
-  !insertmacro Progress 70 "Starting the host"
+  !insertmacro Progress 60 "Starting the host"
   DetailPrint "Starting the host..."
   nsExec::ExecToLog /TIMEOUT=180000 '"${HOST_DIR}\scripts\install-service.bat"'
   nsExec::ExecToLog /TIMEOUT=180000 '"${HOST_DIR}\scripts\autostart-service.bat"'
@@ -529,28 +530,14 @@ Section "-Host" SEC_HOST
 SectionEnd
 
 Section "-Moonshine files" SEC_FILES
-  ; Last, so an in-app update keeps Moonshine open (showing progress) until now.
-  ${If} $ProgressFile != ""
-    !insertmacro Progress 85 "close"
-    ; Moonshine closes itself when it reads "close"; give it 20 seconds, then make sure.
-    ${For} $0 1 40
-      nsExec::Exec 'cmd /c tasklist /FI "IMAGENAME eq Moonshine.exe" /NH | find /i "Moonshine.exe"'
-      Pop $1
-      ${If} $1 != "0"
-        ${Break}
-      ${EndIf}
-      Sleep 500
-    ${Next}
-    nsExec::ExecToLog /TIMEOUT=30000 'taskkill /im Moonshine.exe /f'
-  ${EndIf}
-  DetailPrint "Installing Moonshine..."
-  ; The stream player and app code are replaced whole, so files from an older version
-  ; (a different player build, removed scripts) can't linger and get loaded.
-  RMDir /r "$INSTDIR\moonlight"
-  RMDir /r "$INSTDIR\resources\app"
-  RMDir /r "$INSTDIR\locales" ; older versions shipped every language
-  SetOutPath "$INSTDIR"
+  ; Unpack Moonshine's own files next to the old ones first, so an in-app update keeps Moonshine open
+  ; (showing progress) and only has to swap them in at the very end.
+  !insertmacro Progress 70 "Getting Moonshine ready"
+  DetailPrint "Unpacking Moonshine..."
+  RMDir /r "$INSTDIR\update-stage"
+  SetOutPath "$INSTDIR\update-stage"
   File /r "${STAGE}\moonshine\*.*"
+  SetOutPath "$INSTDIR"
 
   ; Older versions had an invite service with its own firewall rule; it is part of the host now.
   nsExec::ExecToLog /TIMEOUT=180000 'netsh advfirewall firewall delete rule name="${INVITE_RULE}"'
@@ -589,6 +576,38 @@ Section "-Moonshine files" SEC_FILES
   WriteRegStr HKCR "moonshine" "URL Protocol" ""
   WriteRegStr HKCR "moonshine\DefaultIcon" "" "$INSTDIR\Moonshine.exe,0"
   WriteRegStr HKCR "moonshine\shell\open\command" "" '"$INSTDIR\Moonshine.exe" "%1"'
+
+  ; Everything else is done: close Moonshine (it closes itself on reading "close", then we make sure)
+  ${If} $ProgressFile != ""
+    !insertmacro Progress 100 "close"
+    ${For} $0 1 40
+      nsExec::Exec 'cmd /c tasklist /FI "IMAGENAME eq Moonshine.exe" /NH | find /i "Moonshine.exe"'
+      Pop $1
+      ${If} $1 != "0"
+        ${Break}
+      ${EndIf}
+      Sleep 250
+    ${Next}
+  ${EndIf}
+  nsExec::ExecToLog /TIMEOUT=30000 'taskkill /im Moonshine.exe /f'
+  DetailPrint "Installing Moonshine..."
+  ; The stream player and app code are replaced whole, so files from an older version
+  ; (a different player build, removed scripts) can't linger and get loaded.
+  RMDir /r "$INSTDIR\moonlight"
+  RMDir /r "$INSTDIR\resources\app"
+  RMDir /r "$INSTDIR\locales" ; older versions shipped every language
+  nsExec::ExecToLog /TIMEOUT=180000 'robocopy "$INSTDIR\update-stage" "$INSTDIR" /E /MOVE /R:5 /W:1 /NFL /NDL /NJH /NJS /NP'
+  Pop $0
+  ; robocopy: 0 to 7 means it copied (8 or more is a failure)
+  ${If} $0 == "timeout"
+  ${OrIf} $0 >= 8
+    FileOpen $2 "$INSTDIR\install.log" a
+    FileSeek $2 0 END
+    FileWrite $2 "moving Moonshine's files into place failed (robocopy result: $0)$\r$\n"
+    FileClose $2
+    SetErrorLevel 3
+  ${EndIf}
+  RMDir /r "$INSTDIR\update-stage"
 SectionEnd
 !endif
 

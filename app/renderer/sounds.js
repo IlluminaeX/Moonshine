@@ -90,9 +90,14 @@
       play: (c, o, rev) => { const [a, b, d, e] = seq(rev, ['A4', 'E5', 'A5', 'E6']); tone(c, o, { freq: NOTE[a], at: 0, dur: 1.6, gain: 0.13 }); tone(c, o, { freq: NOTE[b], at: 0.09, dur: 1.5, gain: 0.12 }); tone(c, o, { freq: NOTE[d], at: 0.18, dur: 1.7, gain: 0.12 }); tone(c, o, { freq: NOTE[e], at: 0.3, dur: 1.9, gain: 0.08, overtones: [] }); } },
   ];
 
+  /** The incoming-call ring (not one of the choices in Settings): two warm notes, repeated by the caller of it. */
+  const RING = {
+    play: (c, o) => { tone(c, o, { freq: NOTE.E5, at: 0, dur: 0.7, gain: 0.2 }); tone(c, o, { freq: NOTE.A5, at: 0.22, dur: 0.9, gain: 0.2 }); tone(c, o, { freq: NOTE.E5, at: 0.9, dur: 0.7, gain: 0.2 }); tone(c, o, { freq: NOTE.A5, at: 1.12, dur: 0.9, gain: 0.2 }); },
+  };
+
   /** Play a sound by id at a gentle volume; `rev` plays the opposite phrase (a descending "left" chime). */
   function play(id, rev) {
-    const sound = SOUNDS.find((s) => s.id === id) || SOUNDS[0];
+    const sound = id === 'ring' ? RING : SOUNDS.find((s) => s.id === id) || SOUNDS[0];
     try {
       const ctx = new AudioContext();
       // Everything goes through a small echo and a limiter, so overlapping notes never crackle

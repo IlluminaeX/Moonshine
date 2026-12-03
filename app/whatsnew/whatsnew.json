@@ -1,0 +1,32 @@
+{
+  "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
+  "versions": [
+    {
+      "version": "0.9.2",
+      "new": [
+        "Voice calls with friends, one-on-one or in a group. Anyone in a call can add their own friends.",
+        "Voice chat in Arcade parties: press Join voice and your microphone is on.",
+        "Talk while you stream: a Moonshine button in the corner of the stream has mute, deafen and hang up.",
+        "Moonshine stays usable while you stream, instead of showing only an End stream box.",
+        "Send files to people watching your PC: drop them on their picture in the Host tab, or use Send file.",
+        "Your volume boost for each PC now follows you to all your devices.",
+        "Join a friend’s stream to watch only: no controller is used and nothing you do reaches their PC.",
+        "A friend’s Profile shows the games they play most and played lately (only games they share).",
+        "Moonshine remembers a lower stream quality that worked better on a network, and says so when it starts.",
+        "The speed test now tells you if your connection is Good, OK or Poor.",
+        "A small call button floats over your screen when you are in a call and Moonshine is closed.",
+        "Report a problem sends us what went wrong, with a short log, in one step.",
+        "Invite pages now show how to get Moonshine.",
+        "A What’s new note like this one after each update."
+      ],
+      "fixes": [
+        "Updates now finish quietly in the background and Moonshine reopens by itself.",
+        "Missing game pictures are fetched from the PC you connect to.",
+        "Profile pictures show in Arcade parties.",
+        "The TV app uses the same PC cards as the phone, so the remote moves between them properly.",
+        "Permission icons on guests are clearer: grey and crossed out when blocked.",
+        "Fewer background requests, so Moonshine runs lighter on the free service."
+      ]
+    }
+  ]
+}

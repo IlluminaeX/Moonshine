@@ -38,9 +38,18 @@ class_name = "PartyRoom"
 tag = "v1"
 new_sqlite_classes = ["Hub"]
 
+# One per voice call (and per party's voice chat)
+[[durable_objects.bindings]]
+name = "CALL"
+class_name = "CallRoom"
+
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["PartyRoom"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["CallRoom"]
 
 # Closes parties whose host went quiet and forgets expired rows
 [triggers]

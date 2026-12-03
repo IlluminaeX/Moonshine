@@ -2761,7 +2761,7 @@ index 2073d593..0ec2f09d 100644
    void abs_mouse(input_t &input, const touch_port_t &touch_port, float x, float y);
    void button_mouse(input_t &input, int button, bool release);
 diff --git a/src/platform/windows/audio.cpp b/src/platform/windows/audio.cpp
-index b6853e4a..9cc7444f 100644
+index b6853e4a..83bb9674 100644
 --- a/src/platform/windows/audio.cpp
 +++ b/src/platform/windows/audio.cpp
 @@ -6,11 +6,17 @@
@@ -2939,7 +2939,7 @@ index b6853e4a..9cc7444f 100644
    device_t default_device(device_enum_t &device_enum) {
      device_t device;
      HRESULT status;
-@@ -351,6 +507,211 @@ namespace platf::audio {
+@@ -351,6 +507,212 @@ namespace platf::audio {
      return device;
    }
  
@@ -3076,10 +3076,11 @@ index b6853e4a..9cc7444f 100644
 +        plan.pids = {owner ? owner : GetCurrentProcessId()};
 +        return plan;
 +      }
-+      if (config::audio.capture_mode == "system") {
-+        return plan;
++      auto apps = config::audio.capture_mode == "system" ? std::vector<std::wstring> {} : configured_apps();
++      // Moonshine: Moonshine's own sounds (voice calls, ringing, notices) never go to the people watching
++      if (config::audio.capture_mode != "include" && config::sunshine.moonshine_managed) {
++        apps.push_back(L"Moonshine.exe");
 +      }
-+      auto apps = configured_apps();
 +      if (apps.empty()) {
 +        return plan;
 +      }
@@ -3151,7 +3152,7 @@ index b6853e4a..9cc7444f 100644
    class audio_notification_t: public ::IMMNotificationClient {
    public:
      audio_notification_t() {
-@@ -481,6 +842,12 @@ namespace platf::audio {
+@@ -481,6 +843,12 @@ namespace platf::audio {
          return -1;
        }
  
@@ -3164,7 +3165,7 @@ index b6853e4a..9cc7444f 100644
        for (const auto &format : formats) {
          if (format.channel_count != channels_out) {
            BOOST_LOG(debug) << "Skipping audio format ["sv << format.name << "] with channel count ["sv
-@@ -489,9 +856,24 @@ namespace platf::audio {
+@@ -489,9 +857,24 @@ namespace platf::audio {
          }
  
          BOOST_LOG(debug) << "Trying audio format ["sv << format.name << ']';
@@ -3190,7 +3191,7 @@ index b6853e4a..9cc7444f 100644
            BOOST_LOG(debug) << "Found audio format ["sv << format.name << ']';
            channels = channels_out;
            break;
-@@ -503,7 +885,8 @@ namespace platf::audio {
+@@ -503,7 +886,8 @@ namespace platf::audio {
          return -1;
        }
  
@@ -3200,7 +3201,7 @@ index b6853e4a..9cc7444f 100644
        audio_client->GetDevicePeriod(&default_latency, nullptr);
        default_latency_ms = default_latency / 1000;
  
-@@ -548,6 +931,21 @@ namespace platf::audio {
+@@ -548,6 +932,21 @@ namespace platf::audio {
          return -1;
        }
  
@@ -3222,7 +3223,7 @@ index b6853e4a..9cc7444f 100644
        return 0;
      }
  
-@@ -556,6 +954,10 @@ namespace platf::audio {
+@@ -556,6 +955,10 @@ namespace platf::audio {
          device_enum->UnregisterEndpointNotificationCallback(&endpt_notification);
        }
  
@@ -3233,7 +3234,7 @@ index b6853e4a..9cc7444f 100644
        if (audio_client) {
          audio_client->Stop();
        }
-@@ -591,6 +993,22 @@ namespace platf::audio {
+@@ -591,6 +994,22 @@ namespace platf::audio {
          return capture_e::reinit;
        }
  
@@ -3256,7 +3257,7 @@ index b6853e4a..9cc7444f 100644
        status = WaitForSingleObjectEx(audio_event.get(), default_latency_ms, FALSE);
        switch (status) {
          case WAIT_OBJECT_0:
-@@ -673,6 +1091,110 @@ namespace platf::audio {
+@@ -673,6 +1092,110 @@ namespace platf::audio {
  
      REFERENCE_TIME default_latency_ms;
  

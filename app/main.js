@@ -26,11 +26,13 @@ const tailscale = require('./lib/tailscale');
 const invite = require('./lib/invite');
 const prompts = require('./lib/prompts');
 const partyBar = require('./lib/partybar');
+const streamButton = require('./lib/streambutton');
 const localApi = require('./lib/local-api');
 const service = require('./lib/friends-service');
 const hub = require('./lib/hub');
 const tunnels = require('./lib/tunnels');
 const arcade = require('./lib/arcade');
+const calls = require('./lib/calls');
 const updater = require('./lib/updater');
 const speedtest = require('./lib/speedtest');
 
@@ -473,6 +475,70 @@ async function promptForFile(f) {
   if (choice.ok) setTransfer({ id: `in:${f.id}`, dir: 'in', name, pc: f.from, size: f.size, sent: 0, state: 'receiving' });
 }
 
+/**
+ * The PC we are streaming from offers a file (its user dropped it on us in their Host tab). Only the
+ * device watching that PC asks; the file comes straight from that PC's host, through the stream's own
+ * address (so it works over a direct connection or the relay too), and is saved in Downloads\Moonshine.
+ */
+async function onWatchingOffer(msg) {
+  const uuid = String(msg.watching || '').toUpperCase();
+  if (!uuid || !streamProcess || streamUuid.toUpperCase() !== uuid) return;
+  const from = (msg.from && msg.from.username) || 'The host';
+  const name = cleanFileName(String(msg.name || 'file'));
+  const size = Number(msg.size) || 0;
+  const ext = path.extname(name);
+  const answer = (status) => hub.isConnected() && service.answerFileOffer({ id: msg.id, device: msg.from && msg.from.device, status }).catch(() => {});
+  const choice = await prompts.ask({
+    key: `file:${msg.id}`,
+    title: `${from} wants to send you a file`,
+    details: [
+      `${name} (${fileSize(size)})`,
+      RISKY_TYPES.test(ext) ? `This is a ${ext.toLowerCase()} file: it can run programs. Only accept it if you trust ${from}.` : 'It will be saved in Downloads\\Moonshine.',
+    ],
+    accept: 'Accept',
+    decline: 'Decline',
+  });
+  if (!choice.ok) { answer('declined'); return; }
+  answer('accepted');
+  const address = streamAddress;
+  const plain = /^(\[.*\]|[^:]+):\d+$/.test(address);
+  const { host: hostName, port: addrPort } = library.splitAddress(address);
+  const base = `http://${hostName.includes(':') ? `[${hostName}]` : hostName}:${plain ? addrPort : Number(msg.port) || library.DEFAULT_PORT}`;
+  const id = `in:${msg.id}`;
+  const dir = path.join(app.getPath('downloads'), 'Moonshine');
+  let tmp = '';
+  try {
+    await fs.promises.mkdir(dir, { recursive: true });
+    let dest = path.join(dir, name);
+    for (let n = 2; fs.existsSync(dest); n++) dest = path.join(dir, `${path.basename(name, ext)} (${n})${ext}`);
+    tmp = `${dest}.moonshine-part`;
+    const fh = await fs.promises.open(tmp, 'w');
+    try {
+      for (let offset = 0; offset < size;) {
+        const q = new URLSearchParams({ id: msg.id, key: msg.key, offset: String(offset) });
+        const res = await fetch(`${base}/moonshine/take?${q}`, { signal: AbortSignal.timeout(30000) });
+        if (!res.ok) throw new Error(res.status === 404 ? 'The file isn’t offered any more.' : 'Couldn’t get the file.');
+        const piece = Buffer.from(await res.arrayBuffer());
+        if (!piece.length) throw new Error('The file ended early.');
+        await fh.write(piece, 0, piece.length, offset);
+        offset += piece.length;
+        setTransfer({ id, dir: 'in', name, pc: from, size, sent: offset, state: 'receiving' });
+      }
+    } finally {
+      await fh.close();
+    }
+    await fs.promises.rename(tmp, dest);
+    markDownloaded(dest);
+    setTransfer({ id, dir: 'in', name: path.basename(dest), pc: from, size, sent: size, state: 'done', path: dest });
+    notifyRenderer('app:toast', `${from} sent you ${path.basename(dest)}. It’s in Downloads\\Moonshine.`);
+    answer('done');
+  } catch (err) {
+    if (tmp) fs.rm(tmp, { force: true }, () => {});
+    setTransfer({ id, dir: 'in', name, pc: from, size, state: 'failed', error: err.message });
+    answer('failed');
+  }
+}
+
 /** A file has arrived on the host: copy it out to Downloads\Moonshine and let the host delete it. */
 async function takeFile(f) {
   if (taking.has(f.id)) return; // once only; if it fails, that is shown, and the host drops its copy after 15 minutes
@@ -540,15 +606,29 @@ async function sendFiles(pc, paths) {
 const phoneOffers = new Map(); // offer id -> { transfer id, name, pc, device, signal }
 
 async function sendToPhone(user, device, phoneName, paths) {
-  if (!hub.isConnected()) throw new Error('Moonshine isn’t connected to its service right now.');
   const ownPhone = user === 'me' || (Boolean(user) && Boolean(service.username()) && user.toLowerCase() === service.username().toLowerCase()); // 'me' is your own card
   if (isPaused() && !ownPhone) throw new Error('Hosting is off or paused, so files can’t be sent from this PC. Turn hosting on in the Host tab.');
-  if ((await apollo.serviceState()) !== 'running') throw new Error('Turn on hosting in the Host tab first. Phones get files from this PC’s host.');
+  await offerFiles(phoneName || user, paths, (self) => ({ device, hostUuid: self.uuid }));
+}
+
+/**
+ * Send files to someone watching this PC right now (a drop on them in the Host tab, or their Send file
+ * button). The offer goes to their account; only the device that is streaming this PC asks them, and it
+ * fetches the file from this PC's host over the stream's own connection.
+ */
+async function sendToGuest(user, label, paths) {
+  if (!user) throw new Error('Files can only be sent to friends and party members watching with a Moonshine account.');
+  await offerFiles(label || user, paths, (self) => ({ username: user, watching: self.uuid }));
+}
+
+/** Offer each file through the friends service: `target(self)` says who gets the offer. */
+async function offerFiles(who, paths, target) {
+  if (!hub.isConnected()) throw new Error('Moonshine isn’t connected to its service right now.');
+  if ((await apollo.serviceState()) !== 'running') throw new Error('Turn on hosting in the Host tab first. Files are fetched from this PC’s host.');
   const cfg = await apollo.getConfig().catch(() => ({}));
   const port = Number(cfg.port) || library.DEFAULT_PORT;
   const self = await library.serverInfo('127.0.0.1', port);
   if (!self) throw new Error('Turn on hosting in the Host tab first.');
-  const who = phoneName || user;
   for (const file of paths) {
     const offerId = crypto.randomBytes(12).toString('hex');
     const key = crypto.randomBytes(24).toString('base64url');
@@ -562,7 +642,7 @@ async function sendToPhone(user, device, phoneName, paths) {
       setTransfer({ id, dir: 'out', name, pc: who, size, sent: 0, state: 'asking' });
       sendSignals.set(id, signal);
       phoneOffers.set(offerId, { id, who, signal, accepted: false });
-      await service.sendFileOffer({ device, id: offerId, hostUuid: self.uuid, port, key, name, size });
+      await service.sendFileOffer({ ...target(self), id: offerId, port, key, name, size });
     } catch (err) {
       apollo.unshareFile(offerId).catch(() => {});
       phoneOffers.delete(offerId);
@@ -627,6 +707,7 @@ function onFileAnswer(msg) {
   }
 }
 
+ipcMain.handle('files:sendToGuest', (_e, user, label, paths) => sendToGuest(String(user || ''), String(label || ''), (paths || []).filter(Boolean)));
 ipcMain.handle('files:sendToPhone', (_e, user, device, name, paths) => sendToPhone(String(user || ''), Number(device), String(name || ''), (paths || []).filter(Boolean)));
 
 ipcMain.handle('files:list', () => [...transfers.values()].reverse());
@@ -849,6 +930,42 @@ ipcMain.handle('host:setNewDevicePerm', (_e, preset) => {
 });
 ipcMain.handle('beta:list', () => beta.list());
 ipcMain.handle('beta:set', (_e, id, on) => { beta.set(String(id), on); return beta.list(); });
+// Voice settings (Settings › Voice): microphone, speaker, noise suppression, the mute key and the stream button
+ipcMain.handle('call:getSettings', () => ({
+  mic: store.get('callMic'), speaker: store.get('callSpeaker'), noise: store.get('callNoise') !== false,
+  muteKey: store.get('callMuteKey') !== false, streamButton: store.get('streamButton') !== false,
+}));
+ipcMain.handle('call:setSettings', (_e, c) => {
+  if ('mic' in c) store.set('callMic', String(c.mic || ''));
+  if ('speaker' in c) store.set('callSpeaker', String(c.speaker || ''));
+  if ('noise' in c) store.set('callNoise', Boolean(c.noise));
+  if ('muteKey' in c) store.set('callMuteKey', Boolean(c.muteKey));
+  if ('streamButton' in c) store.set('streamButton', Boolean(c.streamButton));
+  calls.settingsChanged();
+});
+// "What's new": shown once in the main window after updating (whatsnew/whatsnew.json, also used by the Android app)
+function whatsNew() {
+  const current = app.getVersion();
+  let seen = store.get('whatsNewSeen');
+  if (!seen) {
+    // First run of a version with this note: only an update (not a fresh install) shows it. An update is a
+    // restart by the updater, or someone who has used Moonshine before (signed in, or streamed somewhere)
+    const used = Boolean(store.get('serviceToken')) || (store.get('recentHosts') || []).length > 0;
+    if (!used && !process.argv.some((a) => a === '--updated=done')) { store.set('whatsNewSeen', current); return null; }
+    seen = '0.0.0';
+  }
+  if (updater.compareVersions(current, seen) <= 0) return null;
+  let versions = [];
+  try {
+    versions = JSON.parse(fs.readFileSync(path.join(__dirname, 'whatsnew', 'whatsnew.json'), 'utf8')).versions || [];
+  } catch { /* no notes: nothing to show */ }
+  const shown = versions.filter((v) => updater.compareVersions(v.version, seen) > 0 && updater.compareVersions(v.version, current) <= 0).slice(0, 3);
+  if (!shown.length) { store.set('whatsNewSeen', current); return null; }
+  return { version: current, versions: shown };
+}
+ipcMain.handle('app:whatsNew', () => whatsNew());
+ipcMain.handle('app:whatsNewSeen', () => store.set('whatsNewSeen', app.getVersion()));
+
 ipcMain.handle('notify:get', () => ({ notice: store.get('joinNotice') !== false, soundOn: store.get('joinSoundOn') !== false, sound: store.get('joinSound') }));
 ipcMain.handle('notify:set', (_e, c) => {
   if ('notice' in c) store.set('joinNotice', Boolean(c.notice));
@@ -920,6 +1037,7 @@ let hostingSeen = null; // whether the host service was running at the last look
 let hostGame = ''; // the app running on this PC's host for a stream ('' when none)
 let streamApp = ''; // the app this PC is streaming from another PC ('' when not streaming)
 let streamHost = ''; // and the name of the PC it comes from
+let streamUuid = ''; // and its id (a file it offers us is for the stream from it)
 
 // ---- Discord status: what this PC is hosting or streaming, with a Join button -------------------
 // The status shows under the Discord application the Moonshine sign-in uses (its id is public).
@@ -1464,6 +1582,22 @@ ipcMain.handle('app:saveSupportLog', async () => {
   return { ok: true, path: res.filePath };
 });
 
+/** "Send a problem report": what the person wrote plus the scrubbed diagnostics, last stream's summary and the host's recent log. */
+ipcMain.handle('app:sendProblem', async (_e, note) => {
+  if (!service.signedIn()) throw new Error('Sign in to Moonshine first, so the report can reach us.');
+  let csv = '';
+  try { csv = fs.readFileSync(statsFile(), 'utf8'); } catch { /* no stream yet */ }
+  let hostLog = '';
+  if ((await apollo.serviceState().catch(() => '')) === 'running') {
+    try { hostLog = (await apollo.getLogs()).split(/\r?\n/).slice(-150).map(redact).join('\n'); } catch { /* none */ }
+  }
+  const log = `${await buildDiagnostics()}\n\n---- Last stream ----\n${playerLog.started ? summarizePlayerStats(csv) : '(none)'}\n${playerLog.lines.slice(-60).join('\n')}\n\n---- Host log (last 150 lines) ----\n${hostLog || '(none)'}`;
+  await service.reportProblem({ platform: 'pc', version: app.getVersion(), note: String(note || '').slice(0, 1000), log });
+  return true;
+});
+
+ipcMain.handle('friends:profile', (_e, username) => service.profile(String(username)));
+
 ipcMain.handle('apollo:browse', async (_e, kind) => {
   const filters = kind === 'image'
     ? [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }]
@@ -1521,6 +1655,9 @@ ipcMain.handle('update:install', async () => {
   return true;
 });
 
+const START_TABS = ['host', 'friends', 'arcade', 'settings'];
+ipcMain.handle('app:startTab', () => store.get('startTab'));
+ipcMain.handle('app:setStartTab', (_e, tab) => { if (START_TABS.includes(tab)) store.set('startTab', tab); });
 ipcMain.handle('app:setStartAtLogin', (_e, enabled) => {
   app.setLoginItemSettings({ openAtLogin: enabled, args: ['--hidden'] });
   store.set('startAtLogin', enabled);
@@ -1608,24 +1745,34 @@ let lastHosts = []; // what the Connect tab last showed
  * Your own PC names are kept by the friends service, so a PC renamed on your phone is renamed here too.
  * The service's list wins; a name only this PC has is sent up once, and one the service dropped is dropped here.
  */
-function syncPcNames(remote) {
-  if (!remote || typeof remote !== 'object') return;
-  const local = { ...store.get('pcNames') };
-  const synced = new Set(store.get('pcNamesSynced') || []);
+/**
+ * Merge a per-PC list the friends service keeps for you (names, volume boosts) into the one stored here.
+ * The service's list wins; an entry only this PC has is sent up once; one the service dropped is dropped here.
+ * Returns the new list when something changed here, else null.
+ */
+function mergeSynced(remote, valueKey, syncedKey, send, eligible = () => true) {
+  if (!remote || typeof remote !== 'object') return null;
+  const local = { ...store.get(valueKey) };
+  const synced = new Set(store.get(syncedKey) || []);
   let changed = false;
-  for (const [uuid, name] of Object.entries(remote)) {
-    if (local[uuid] !== name) { local[uuid] = name; changed = true; }
+  for (const [uuid, value] of Object.entries(remote)) {
+    if (local[uuid] !== value) { local[uuid] = value; changed = true; }
   }
   for (const uuid of Object.keys(local)) {
-    if (uuid in remote) continue;
-    if (synced.has(uuid)) { delete local[uuid]; changed = true; } else service.setPcName(uuid, local[uuid]).catch(() => {});
+    if (uuid in remote || !eligible(uuid)) continue;
+    if (synced.has(uuid)) { delete local[uuid]; changed = true; } else send(uuid, local[uuid]);
   }
-  store.set('pcNamesSynced', Object.keys(remote).concat(Object.keys(local).filter((u) => !(u in remote) && !synced.has(u))));
-  if (changed) {
-    store.set('pcNames', local);
-    lastHosts = lastHosts.map((h) => ({ ...h, name: local[h.uuid] || h.ownName || h.name }));
-    notifyRenderer('friends:changed');
-  }
+  store.set(syncedKey, Object.keys(remote).concat(Object.keys(local).filter((u) => !(u in remote) && !synced.has(u) && eligible(u))));
+  if (!changed) return null;
+  store.set(valueKey, local);
+  return local;
+}
+
+function syncPcNames(remote) {
+  const local = mergeSynced(remote, 'pcNames', 'pcNamesSynced', (uuid, name) => service.setPcName(uuid, name).catch(() => {}));
+  if (!local) return;
+  lastHosts = lastHosts.map((h) => ({ ...h, name: local[h.uuid] || h.ownName || h.name }));
+  notifyRenderer('friends:changed');
 }
 
 /** Give a PC your own name in Moonshine ('' goes back to the name it gives itself). */
@@ -1659,11 +1806,34 @@ function volumeFor(key) {
   return clampVolume(store.get('volumeBoost')[key]);
 }
 
+const isHostUuid = (key) => /^[0-9A-Za-z-]{8,64}$/.test(key);
+const volumePushes = new Map(); // host uuid -> timer: the slider moves a lot, so only the last value is sent
+
 function saveVolume(key, value) {
   const all = { ...store.get('volumeBoost') };
   if (value === 1) delete all[key];
   else all[key] = value;
   store.set('volumeBoost', all);
+  if (!isHostUuid(key) || !service.signedIn()) return;
+  clearTimeout(volumePushes.get(key));
+  volumePushes.set(key, setTimeout(() => {
+    volumePushes.delete(key);
+    service.setPcVolume(key, value).catch(() => {});
+  }, 600));
+}
+
+/** Your volume boosts are kept by the friends service, so every device you're signed in on plays them the same. */
+function syncVolumes(remote) {
+  const before = { ...store.get('volumeBoost') };
+  const local = mergeSynced(remote, 'volumeBoost', 'volumeSynced', (uuid, value) => service.setPcVolume(uuid, value).catch(() => {}), isHostUuid);
+  if (!local) return;
+  // Something changed on another device: the open sliders (and a running stream) follow
+  for (const key of new Set([...Object.keys(before), ...Object.keys(local)])) {
+    const value = clampVolume(local[key]);
+    if (value === clampVolume(before[key])) continue;
+    if (streamProcess && key === streamVolumeKey) writeVolumeFile(value);
+    notifyRenderer('stream:volume', { key, value });
+  }
 }
 
 function writeVolumeFile(value) {
@@ -1713,8 +1883,10 @@ function playerLogAdd(chunk) {
 }
 
 /** Totals over the per-second lines: time_ms, fps, received fps, lost frames, late frames, loss %, rtt, rtt variance, host ms, decode ms. */
+const parsePlayerStats = (csv) => csv.split(/\r?\n/).filter(Boolean).map((l) => l.split(',').map(Number)).filter((r) => r.length >= 10 && r.every((n) => !Number.isNaN(n)));
+
 function summarizePlayerStats(csv) {
-  const rows = csv.split(/\r?\n/).filter(Boolean).map((l) => l.split(',').map(Number)).filter((r) => r.length >= 10 && r.every((n) => !Number.isNaN(n)));
+  const rows = parsePlayerStats(csv);
   if (!rows.length) return 'No video statistics were recorded (the stream may not have started).';
   const col = (i) => rows.map((r) => r[i]);
   const avg = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
@@ -1845,8 +2017,45 @@ function scheduleReconnect(host, appName, reason) {
   }, RECONNECT_WAITS_MS[reconnectTries - 1]);
 }
 
-async function startStream(host, appName, { resumed = false } = {}) {
+// ---- Stream quality remembered per network (home Wi-Fi vs a hotspot) ------------------------------------
+// When a long stream had lost frames, the next one on the same network and PC starts lower; a clean one
+// raises it again until it is no longer needed. Nothing is remembered for more than 30 days.
+const QUALITY_KEEP_MS = 30 * 24 * 3600 * 1000;
+const QUALITY_AUTO_MBPS = 20; // what "automatic" counts as when a stream with automatic quality had trouble
+const QUALITY_GONE_MBPS = 30; // a remembered rate this high is no longer a limit
+function networkKey() {
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list || []) {
+      if (a.family !== 'IPv4' || a.internal || /^(100\.|169\.254\.)/.test(a.address)) continue; // not Tailscale or link-local
+      const mask = a.netmask.split('.').map(Number);
+      return a.address.split('.').map((n, i) => Number(n) & mask[i]).join('.');
+    }
+  }
+  return '';
+}
+function rememberQuality(key, used, configured, startedAt) {
+  if (!key || Date.now() - startedAt < 3 * 60 * 1000) return;
+  let csv = '';
+  try { csv = fs.readFileSync(statsFile(), 'utf8'); } catch { return; }
+  const rows = parsePlayerStats(csv);
+  if (rows.length < 120) return;
+  const troubled = rows.filter((r) => r[3] > 0).length / rows.length;
+  const all = Object.fromEntries(Object.entries(store.get('networkQuality') || {}).filter(([, v]) => Date.now() - v.at < QUALITY_KEEP_MS));
+  if (troubled > 0.1) {
+    all[key] = { mbps: Math.max(4, Math.round((used || QUALITY_AUTO_MBPS) * 0.7)), at: Date.now() };
+  } else if (all[key] && troubled < 0.02) {
+    const raised = Math.round(used * 1.15) + 1;
+    if (raised >= (configured || QUALITY_GONE_MBPS)) delete all[key];
+    else all[key] = { mbps: raised, at: Date.now() };
+  }
+  store.set('networkQuality', Object.fromEntries(Object.entries(all).slice(-30)));
+}
+
+let streamWatchOnly = false; // this stream only watches: no keyboard, mouse or controller is sent (kept when it reconnects)
+
+async function startStream(host, appName, { resumed = false, watchOnly = false } = {}) {
   if (streamProcess || streamStarting) return;
+  if (!resumed) streamWatchOnly = watchOnly;
   if (!resumed) stopReconnecting(); // a new stream replaces one being reconnected
   reconnectFor = null;
   endedByUser = false;
@@ -1882,10 +2091,17 @@ async function startStream(host, appName, { resumed = false } = {}) {
   const startedAt = Date.now();
   // This PC's own settings (if it has any) over the defaults. A direct connection's address is
   // local, so the PC is told apart by the uuid it was asked for with.
-  const forThisPc = streamSettings.getFor(requested.uuid ? requested : host);
+  let forThisPc = streamSettings.getFor(requested.uuid ? requested : host);
+  const qualityKey = `${networkKey()}|${requested.uuid || host.uuid || host.address}`;
+  const configuredMbps = forThisPc.bitrateMbps;
+  const remembered = (store.get('networkQuality') || {})[qualityKey];
+  if (remembered && (!configuredMbps || remembered.mbps < configuredMbps)) {
+    forThisPc = { ...forThisPc, bitrateMbps: remembered.mbps };
+    if (!resumed) notifyRenderer('app:toast', `Starting at ${remembered.mbps} Mbps, because that worked better on this network last time.`);
+  }
   playerLogStart(host.address, appName);
   streamProcess = moonlight.stream(host.address, appName, streamSettings.toArgs(forThisPc), {
-    ...streamSettings.toEnv(forThisPc), MOONSHINE_STATS_FILE: statsFile(), MOONSHINE_VOLUME_FILE: volumeFile(), MOONSHINE_DROP_FILE: dropFile(), ...(reconnects ? { MOONSHINE_RECONNECT: '1' } : {}),
+    ...streamSettings.toEnv(forThisPc), ...(streamWatchOnly ? { MOONSHINE_WATCH_ONLY: '1' } : {}), MOONSHINE_STATS_FILE: statsFile(), MOONSHINE_VOLUME_FILE: volumeFile(), MOONSHINE_DROP_FILE: dropFile(), ...(reconnects ? { MOONSHINE_RECONNECT: '1' } : {}),
   });
   watchVolumeFile(true);
   holdWifi(true);
@@ -1893,6 +2109,7 @@ async function startStream(host, appName, { resumed = false } = {}) {
   streamAddress = host.address;
   streamApp = appName;
   streamHost = host.name;
+  streamUuid = requested.uuid || host.uuid || '';
   presenceOnce();
   updateDiscord();
   streamProcess.stderr.on('data', (chunk) => {
@@ -1904,12 +2121,14 @@ async function startStream(host, appName, { resumed = false } = {}) {
     streamProcess = null;
     playerLog.ended = Date.now();
     playerLogAdd('Player closed (code ' + code + ')');
+    rememberQuality(qualityKey, forThisPc.bitrateMbps, configuredMbps, startedAt);
     watchVolumeFile(false);
     holdWifi(false);
     watchDropFile(null);
     streamAddress = '';
     streamApp = '';
     streamHost = '';
+    streamUuid = '';
     presenceOnce();
     updateDiscord();
     for (const ms of [4000, 10000]) setTimeout(() => { friendsCache = { ...friendsCache, at: 0 }; }, ms);
@@ -2053,6 +2272,7 @@ async function serviceFriends(fresh = false) {
     const data = await service.friends();
     friendsCache = { at: Date.now(), data, error: '' };
     syncPcNames(data.names);
+    syncVolumes(data.volumes);
     // Remember where friends' PCs connect from, to let their pairing requests through
     const addrs = new Map();
     for (const f of data.friends) {
@@ -2166,10 +2386,13 @@ async function accountFriends(fresh = false) {
   state.friends = data.friends.filter((f) => f.status === 'accepted').map((f) => ({
     username: f.username, nickname: f.nickname || '', avatar: f.avatar || '', online: f.online, unread: unread[f.username] || 0,
     mobileOnly: Boolean(f.online && !(f.pcs || []).some((p) => p.online) && (f.phones || []).length), // online on a phone only
+    canCall: Boolean(f.canCall), // has a PC or phone open that is new enough for voice calls
     phones: (f.phones || []).filter((p) => p.device && updater.compareVersions(p.version, '0.8.0') >= 0).map((p) => ({ device: p.device, name: p.name, kind: p.kind === 'tv' ? 'tv' : 'phone' })),
   }));
   state.myPhones = (data.minePhones || []).filter((p) => p.device && updater.compareVersions(p.version, '0.8.0') >= 0).map((p) => ({ device: p.device, name: p.name, kind: p.kind === 'tv' ? 'tv' : 'phone' }));
   const names = store.get('pcNames');
+  // A PC the player has a saved pairing with counts as paired before, even if this list never saw it online
+  const savedPaired = new Set((await library.readSavedHosts().catch(() => [])).filter((h) => h.paired).map((h) => String(h.uuid).toUpperCase()));
   const pcs = [];
   // Your own other PCs first (the service lists them as `mine`), then each friend's
   const owners = [{ username: state.username, own: true, pcs: data.mine || [] },
@@ -2202,7 +2425,7 @@ async function accountFriends(fresh = false) {
         guests: pc.guests,
         game: pc.game || '',
         version: pc.version || '',
-        everPaired: Boolean(store.get('friendPcsPaired')[pc.hostUuid]),
+        everPaired: Boolean(store.get('friendPcsPaired')[pc.hostUuid]) || savedPaired.has(String(pc.hostUuid).toUpperCase()),
         pairing: (autoPairs.get(pc.hostUuid) || {}).state === 'pairing',
       });
     }
@@ -2919,11 +3142,27 @@ ipcMain.handle('connect:cancelPair', () => {
   }
 });
 
+// Games Moonlight hasn't shown yet have no picture here: ask the PC for them (once per game), then tell the window
+const artTried = new Set(); // "host uuid:app id"
+ipcMain.handle('connect:fetchArt', async (_e, host) => {
+  const todo = (host.apps || []).filter((a) => !a.boxArt && !artTried.has(`${host.uuid}:${a.id}`));
+  if (!todo.length) return;
+  for (const a of todo) artTried.add(`${host.uuid}:${a.id}`);
+  try {
+    const address = await tunnels.ensureFor(host.address);
+    const saved = await files.fetchBoxArt({ uuid: host.uuid, name: host.name, address }, todo, path.join(BOX_ART_DIR, host.uuid));
+    if (saved) notifyRenderer('apps:art', { uuid: host.uuid, apps: withBoxArt(host.uuid, host.apps) });
+  } catch {
+    // the letters stay
+  }
+});
 ipcMain.handle('connect:apps', async (_e, host) => withBoxArt(host.uuid, (await moonlight.listApps(await tunnels.ensureFor(host.address))) || []));
 
-ipcMain.handle('connect:stream', (_e, host, appName) => startStream(host, appName));
+ipcMain.handle('connect:stream', (_e, host, appName, watchOnly) => startStream(host, appName, { watchOnly: Boolean(watchOnly) }));
 
-ipcMain.handle('connect:endStream', () => {
+ipcMain.handle('connect:endStream', () => endStream());
+
+function endStream() {
   endedByUser = true;
   if (!streamProcess) {
     // Waiting to reconnect: stop trying
@@ -2940,7 +3179,7 @@ ipcMain.handle('connect:endStream', () => {
   setTimeout(() => {
     if (streamProcess === child) execFile('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, () => {});
   }, 4000);
-});
+}
 
 ipcMain.handle('connect:quitApp', async (_e, host) => moonlight.quitApp(await tunnels.ensureFor(host.address)));
 
@@ -3328,7 +3567,26 @@ app.whenReady().then(() => {
   }
 
   arcade.init({ P, say, windowShareBusy, apollo, hub, store, tunnels, moonlight, notifyRenderer, showWindow, reachCache, pairWith: (t, o) => pairWith(t, o), startStream: (t, a) => startStream(t, a) });
+  calls.init({
+    service, prompts, store, notifyRenderer, arcade, isDnd,
+    toast: (text) => notifyRenderer('app:toast', text),
+    missed: (from, why) => {
+      notifyRenderer('app:toast', `Missed call from ${from}.${why ? ` ${why}` : ''}`);
+      if (mainWindow && !mainWindow.isVisible()) showBalloon('Missed call', `${from} called you.`);
+    },
+  });
   partyBar.init({ arcade, isStreaming: () => Boolean(streamProcess) });
+  streamButton.init({
+    calls, store,
+    isStreaming: () => Boolean(streamProcess),
+    mainHidden: () => !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized(),
+    info: () => ({ host: streamHost, app: streamApp, volume: volumeFor(streamVolumeKey) }),
+    setBoost: (v) => { const value = setVolume(streamVolumeKey, v); notifyRenderer('stream:volume', { key: streamVolumeKey, value }); return value; },
+    callable: () => ((friendsCache.data && friendsCache.data.friends) || []).filter((f) => f.status === 'accepted' && f.online && f.canCall)
+      .map((f) => ({ username: f.username, nickname: f.nickname || '' })),
+    openMoonshine: () => showWindow(),
+    endStream: () => endStream(),
+  });
   watchGuests();
   startInvites();
   startLocalApi();
@@ -3363,6 +3621,10 @@ app.whenReady().then(() => {
     else if (msg.type === 'play-invite') onPlayInvite(msg).catch(() => {});
     else if (msg.type === 'play-answer') onPlayAnswer(msg);
     else if (msg.type === 'file-answer') onFileAnswer(msg);
+    else if (msg.type === 'file-offer' && msg.watching) onWatchingOffer(msg).catch(() => {});
+    else if (msg.type === 'call-ring') calls.onRing(msg).catch(() => {});
+    else if (msg.type === 'call-taken') calls.onStopRinging(msg, false);
+    else if (msg.type === 'call-over') calls.onStopRinging(msg, true);
   });
   // Asleep, this PC can't be streamed from: show it offline now, and back online on waking
   powerMonitor.on('suspend', () => { hub.stop({ bye: true }); });
@@ -3388,6 +3650,8 @@ app.on('before-quit', (event) => {
     event.preventDefault();
     // A party this PC hosts is closed first (a few seconds at most), so nobody waits on one that's gone
     partyBar.shutdown();
+    streamButton.shutdown();
+    calls.shutdown();
     Promise.race([Promise.all([arcade.shutdown(), endInviteShare('')]), new Promise((r) => setTimeout(r, 3000))]).catch(() => {})
       .then(() => hub.stop({ bye: true })).finally(() => app.quit());
   }

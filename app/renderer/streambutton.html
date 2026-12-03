@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
+  <title>Moonshine button</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="sbtn">
+  <button type="button" id="sb-orb" class="sb-orb" title="Moonshine">
+    <img src="../assets/moonshine.png" alt="" width="26" height="26">
+    <span id="sb-dot" class="sb-dot hidden"></span>
+  </button>
+  <div id="sb-panel" class="sb-panel hidden">
+    <div class="sb-head">
+      <div class="sb-title" id="sb-title">Streaming</div>
+      <button type="button" id="sb-close" class="secondary sb-small" title="Close">✕</button>
+    </div>
+    <div id="sb-call" class="sb-section"></div>
+    <label class="sb-boost" title="Makes this stream louder">Volume boost
+      <input type="range" id="sb-boost" min="1" max="10" step="0.25" value="1">
+    </label>
+    <div class="sb-foot">
+      <button type="button" id="sb-open" class="secondary sb-small">Open Moonshine</button>
+      <button type="button" id="sb-end" class="danger sb-small">End stream</button>
+    </div>
+  </div>
+  <script src="streambutton.js"></script>
+</body>
+</html>
