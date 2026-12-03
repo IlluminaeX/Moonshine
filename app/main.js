@@ -1664,7 +1664,14 @@ function withBoxArt(uuid, apps) {
  * and tailnet peers. Hosts that are Moonshine themselves are marked `moonshine`.
  * This PC's own host is left out.
  */
-async function findHosts() {
+let hostSearch = null;
+/** Looks for PCs; a search already running is joined, not started twice. */
+function findHosts() {
+  hostSearch = hostSearch || searchHosts().finally(() => { hostSearch = null; });
+  return hostSearch;
+}
+
+async function searchHosts() {
   const [saved, lan, ts, self] = await Promise.all([
     library.readSavedHosts(), library.discoverLan(), tailscale.status(), library.serverInfo('127.0.0.1'),
   ]);
@@ -2200,7 +2207,13 @@ ipcMain.handle('connect:pair', async (_e, host) => {
 ipcMain.handle('friends:status', (_e, full, manual) => friendsStatus(full, manual));
 
 async function friendsStatus(full, manual = false) {
-  if (full || !lastHosts.length) await findHosts();
+  // The first look takes a while (it searches the network), so the list shows what the service knows meanwhile;
+  // the search keeps going and the next refresh has its results. Later searches are waited for.
+  if (full || !lastHosts.length) {
+    const search = findHosts();
+    if (lastHosts.length) await search;
+    else search.catch(() => {});
+  }
   const ts = await tailscale.status();
   const me = ts ? ts.self.user : '';
   const pcs = await Promise.all(lastHosts.map(async (h) => {
@@ -2331,15 +2344,15 @@ async function reachFriendPc(pc) {
   } else if (known) {
     result = { at: Date.now(), address: known.address, paired: known.paired, ms: await pingMs(known.address) };
   } else {
-    for (const a of pc.addrs) {
-      const info = await library.serverInfo(a, pc.port, 1200);
-      if (info && info.uuid === pc.hostUuid) {
-        const host = a.includes(':') ? `[${a}]` : a;
-        const address = pc.port === library.DEFAULT_PORT ? a : `${host}:${pc.port}`;
-        rememberMac(info, a);
-        result = { at: Date.now(), address, paired: Boolean(await moonlight.listApps(address)), ms: info.ms };
-        break;
-      }
+    // All its addresses at once (most are dead ends that only time out), then the first that answered as this PC
+    const infos = await Promise.all(pc.addrs.map((a) => library.serverInfo(a, pc.port, 1200)));
+    const at = infos.findIndex((info) => info && info.uuid === pc.hostUuid);
+    if (at >= 0) {
+      const a = pc.addrs[at];
+      const host = a.includes(':') ? `[${a}]` : a;
+      const address = pc.port === library.DEFAULT_PORT ? a : `${host}:${pc.port}`;
+      rememberMac(infos[at], a);
+      result = { at: Date.now(), address, paired: Boolean(await moonlight.listApps(address)), ms: infos[at].ms };
     }
   }
   reachCache.set(pc.hostUuid, result);
@@ -2381,9 +2394,11 @@ async function accountFriends(fresh = false) {
   // Your own other PCs first (the service lists them as `mine`), then each friend's
   const owners = [{ username: state.username, own: true, pcs: data.mine || [] },
     ...data.friends.filter((x) => x.status === 'accepted')];
+  // Every online PC is checked at the same time, so the list takes as long as the slowest one, not all of them added up
+  const reaches = new Map(await Promise.all(owners.flatMap((f) => f.pcs).map(async (pc) => [pc, pc.online && pc.hosting ? await reachFriendPc(pc) : { address: '', paired: false }])));
   for (const f of owners) {
     for (const pc of f.pcs) {
-      const reach = pc.online && pc.hosting ? await reachFriendPc(pc) : { address: '', paired: false };
+      const reach = reaches.get(pc);
       if (reach.paired) markFriendPcPaired(pc.hostUuid);
       const viaTunnel = tunnels.isTunnelAddress(reach.address);
       pcs.push({
@@ -3516,6 +3531,8 @@ app.whenReady().then(() => {
     const file = path.join(BOX_ART_DIR, hostname.toUpperCase(), `${pathname.replace(/\D/g, '')}.png`);
     return net.fetch(pathToFileURL(file).toString());
   });
+
+  setTimeout(() => findHosts().catch(() => {}), 2000); // so the Friends tab already has its answer when it is first opened
 
   tray = new Tray(icon);
   tray.setToolTip('Moonshine');

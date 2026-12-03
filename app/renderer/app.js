@@ -12,7 +12,8 @@ window.confirm = (message) => {
 
 const ICONS = {
   call: ['M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z'],
-  message: ['M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.5A8 8 0 1 1 21 12z'],
+  play: ['M6 3v18l15-9z'],
+  message: ['M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', 'M8 9h8', 'M8 13h5'],
   gear: ['M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'],
 };
 /** A small line icon (names in ICONS), drawn in the text colour. */
@@ -390,8 +391,101 @@ function showSettingsPane(name) {
   document.querySelectorAll('.pane').forEach((n) => n.classList.toggle('hidden', n.dataset.pane !== shown));
   $('#apollo-restart').classList.toggle('hidden', !HOST_PANES.includes(name));
   $('#apollo-message').classList.add('hidden');
+  $('#settings-results').classList.add('hidden');
   return apolloLoaders[name]();
 }
+
+// ---- Search: finds a setting in any section ----------------------------------------------------
+
+const paneLabel = (id) => SETTINGS_NAV.flatMap((g) => g.items).find(([p]) => p === id)[1];
+
+/** Every setting that can be searched: Moonshine's own (read from the page), then the host's (from its list). */
+function searchableSettings() {
+  const found = [];
+  for (const pane of ['moonshine', 'streaming']) {
+    document.querySelectorAll(`#pane-${pane} label`).forEach((node) => {
+      const copy = node.cloneNode(true);
+      copy.querySelectorAll('select, input, button, .hint').forEach((n) => n.remove());
+      const title = copy.textContent.replace(/\s+/g, ' ').trim();
+      if (!title) return;
+      let heading = node.closest('.panel') || node;
+      while (heading && !heading.matches('h2.settings-heading')) heading = heading.previousElementSibling;
+      const hint = node.querySelector('.hint') || node.nextElementSibling;
+      found.push({ pane, title, group: heading ? heading.textContent : '', desc: hint && hint.matches('.hint') ? hint.textContent.trim() : '', node });
+    });
+  }
+  const host = (pane, groups) => groups.forEach((g) => g.fields.forEach((f) => found.push({ pane, title: f.label, group: g.title, desc: f.desc || '', key: f.key })));
+  host('host', SETTINGS_PAGES.host.groups);
+  host('advanced', [...SETTINGS_PAGES.advanced.groups, ...SETTINGS_PAGES.encoders.map((e) => ({ title: e.title, fields: e.fields }))]);
+  for (const pane of ['apps', 'commands', 'logs', 'tools']) found.push({ pane, title: paneLabel(pane), group: '', desc: '' });
+  return found;
+}
+
+/** Open the section a result is in, and point at the setting. */
+async function openSearchResult(hit) {
+  $('#settings-search').value = '';
+  await showSettingsPane(hit.pane);
+  const target = hit.node || [...settingsFormEl.querySelectorAll('.field .name')].find((n) => n.title === hit.key);
+  if (!target) return;
+  target.closest('details')?.setAttribute('open', '');
+  const row = hit.node ? target : target.closest('.field');
+  row.scrollIntoView({ block: 'center' });
+  row.classList.add('search-hit');
+  setTimeout(() => row.classList.remove('search-hit'), 2000);
+}
+
+/** How many letters differ between two words (small words only, so it stays quick). */
+function editDistance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1); // two letters swapped
+    }
+  }
+  return d[a.length][b.length];
+}
+
+/** How well one typed word fits a setting: 0 = not at all. Exact and partial words score best; typos are forgiven. */
+function wordScore(word, title, rest) {
+  if (title.includes(word)) return 3;
+  if (rest.includes(word)) return 2;
+  const allowed = word.length <= 3 ? 0 : word.length <= 8 ? 1 : 2;
+  if (!allowed) return 0;
+  const near = `${title} ${rest}`.split(/[^a-z0-9]+/).some((t) => t && ((t.length >= 4 && word.startsWith(t)) || editDistance(word, t) <= allowed || editDistance(word, t.slice(0, word.length)) <= allowed));
+  return near ? 1 : 0;
+}
+
+function runSettingsSearch() {
+  const words = $('#settings-search').value.toLowerCase().split(/\s+/).filter(Boolean);
+  const box = $('#settings-results');
+  if (!words.length) {
+    if (!box.classList.contains('hidden')) showSettingsPane(settingsPane);
+    return;
+  }
+  const hits = searchableSettings().map((s) => {
+    const title = s.title.toLowerCase();
+    const rest = `${s.group} ${s.desc} ${paneLabel(s.pane)}`.toLowerCase();
+    const scores = words.map((w) => wordScore(w, title, rest));
+    return { s, score: scores.every(Boolean) ? scores.reduce((a, b) => a + b, 0) : 0 };
+  }).filter((x) => x.score).sort((a, b) => b.score - a.score).map((x) => x.s);
+  document.querySelectorAll('.pane').forEach((n) => n.classList.add('hidden'));
+  $('#apollo-message').classList.add('hidden');
+  $('#apollo-restart').classList.add('hidden');
+  box.classList.remove('hidden');
+  box.replaceChildren(...(hits.length ? hits.slice(0, 40).map((hit) => {
+    const where = [paneLabel(hit.pane), hit.group && hit.group !== paneLabel(hit.pane) ? hit.group : ''].filter(Boolean).join(' › ');
+    const row = el('button', { type: 'button', className: 'search-result' },
+      el('span', { className: 'search-title', textContent: hit.title }),
+      el('span', { className: 'search-where', textContent: where }),
+      ...(hit.desc ? [el('span', { className: 'search-desc', textContent: hit.desc.length > 140 ? `${hit.desc.slice(0, 140)}…` : hit.desc })] : []));
+    row.addEventListener('click', () => openSearchResult(hit));
+    return row;
+  }) : [el('div', { className: 'empty', textContent: 'No settings match that.' })]));
+}
+$('#settings-search').addEventListener('input', runSettingsSearch);
+$('#settings-search').addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.target.value = ''; runSettingsSearch(); } });
 
 /** Open the Settings tab on one of its sections. */
 function openSettings(pane) {
@@ -1431,6 +1525,15 @@ function friendPcRow(pc) {
     };
   });
   let button;
+  let play = null; // starts the whole screen at once, with no app list in between
+  const playButton = (start) => {
+    const b = iconButton('play', `Stream ${pc.name}’s whole screen now`, async () => {
+      b.disabled = true;
+      try { await start(); } catch (err) { toast(errorText(err)); } finally { b.disabled = false; }
+    });
+    b.classList.remove('secondary');
+    return b;
+  };
   if (pc.pairing) {
     // Pairing by itself in the background (main.js autoPairFriends)
     button = el('button', { className: 'secondary', textContent: 'Pairing…', disabled: true });
@@ -1438,8 +1541,16 @@ function friendPcRow(pc) {
   } else if (pc.account && (pc.direct || !pc.reachable)) {
     // No shared network: connect straight through both routers (opens the connection if needed)
     const paired = pc.paired || (!pc.reachable && pc.everPaired);
-    button = el('button', { className: paired ? '' : 'secondary', textContent: paired ? 'Connect' : 'Pair' });
+    button = el('button', { className: paired ? '' : 'secondary', textContent: paired ? 'View apps' : 'Pair' });
     button.title = 'Connects directly over the internet, no Tailscale or port forwarding needed';
+    if (paired) {
+      play = playButton(async () => {
+        const h = await window.moonshine.friends.connect(pc.uuid);
+        friendsFullAt = 0;
+        if (!h.paired) return pairHost(h);
+        connect.stream({ uuid: h.uuid, name: h.name, address: h.address }, 'Desktop');
+      });
+    }
     button.addEventListener('click', () => busy(button, 'Connecting…', async () => {
       const h = await window.moonshine.friends.connect(pc.uuid);
       friendsFullAt = 0;
@@ -1450,8 +1561,12 @@ function friendPcRow(pc) {
       }
     }));
   } else if (pc.paired) {
-    button = el('button', { textContent: 'Connect' });
+    button = el('button', { textContent: 'View apps' });
     button.addEventListener('click', () => openHost(host()));
+    play = playButton(async () => {
+      const h = host();
+      connect.stream({ uuid: h.uuid, name: h.name, address: h.address }, 'Desktop');
+    });
   } else {
     button = el('button', { className: 'secondary', textContent: 'Pair' });
     if (pc.moonshine) button.title = pc.account ? 'Pairing by itself didn’t work. Try again now.' : 'Their Moonshine asks them to accept.';
@@ -1476,6 +1591,7 @@ function friendPcRow(pc) {
     row.append(inviteButton);
   }
   row.append(button);
+  if (play && !pc.guest) row.append(play); // a guest invite is for one app, not the screen
   if (pc.guest) {
     const leave = el('button', { className: 'secondary', textContent: 'Leave' });
     leave.title = 'Give up this invite. The link can’t be used again.';
@@ -1835,10 +1951,7 @@ function chatBubble(m) {
 
 function showChatStatus() {
   const f = chatFriend();
-  const online = f && f.online;
-  $('#chat-status').textContent = online ? 'Online · messages arrive at once' : 'Offline · messages only reach friends who are online';
-  $('#chat-submit').disabled = !online;
-  for (const b of $('#chat-quick').children) b.disabled = !online;
+  $('#chat-status').textContent = f && f.online ? 'Online · messages arrive at once' : 'Offline · they’ll get your messages when they’re back';
 }
 
 async function openChat(username) {
@@ -2191,7 +2304,7 @@ async function updateGroup(g, change, message) {
   }
 }
 
-function groupDetails(g) {
+function groupDetails(g, person) {
   const first = g.devices[0];
   const own = g.devices.every((c) => c.own);
   const box = (checked, onChange, label, title) => {
@@ -2268,7 +2381,7 @@ function groupDetails(g) {
   });
   const option = (key, label) => box(g.devices.every((c) => c[key]), (on) => updateGroup(g, () => ({ [key]: on })), label);
   return el('div', { className: 'device-details' },
-    ...(g.devices.length === 1 ? [el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'Name' }), name, rename)] : []),
+    ...(g.devices.length === 1 && !person ? [el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'Name' }), name, rename)] : []),
     ...(g.user ? [] : [el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'Belongs to' }), belongs)]),
     el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'Only this app' }), only),
     el('div', { className: 'perm-grid' }, ...groups, files),
@@ -2277,6 +2390,7 @@ function groupDetails(g) {
       option('allow_client_commands', 'Run their devices’ own commands when they connect')));
 }
 
+let clientsPerson = ''; // the person whose settings the open window shows (their username, lower case), or '' for the list
 let clientsFilter = () => true; // which people the open Devices window shows
 let clientsEmpty = 'No paired devices yet.';
 let clientsSnapshot = '';
@@ -2286,15 +2400,17 @@ const clientsOpen = () => !$('#clients-dialog').classList.contains('hidden');
 function openClientsDialog(key, title) {
   const friends = new Set(((lastFriendsService && lastFriendsService.friends) || []).map((f) => f.username.toLowerCase()));
   const me = String((lastFriendsService && lastFriendsService.username) || '').toLowerCase();
+  clientsPerson = '';
   if (key === 'me') {
     clientsFilter = (g) => !g.user || g.key === me || !friends.has(g.key);
     clientsEmpty = 'No devices are paired with this PC yet.';
     $('#clients-hint').textContent = 'Your own devices never ask before sending or receiving files. A device you paired by hand isn’t tied to anyone: open Manage and choose who it belongs to.';
   } else {
     const wanted = key.toLowerCase();
-    clientsFilter = (g) => g.key === wanted;
+    clientsPerson = wanted;
+    clientsFilter = (g) => g.key === wanted || !g.user; // devices paired by hand are listed too, so they can be given to this person
     clientsEmpty = `${title} hasn’t paired any device with this PC yet.`;
-    $('#clients-hint').textContent = 'With “Ask before streaming” on, you get a popup to allow each stream. Remove them to revoke access completely.';
+    $('#clients-hint').textContent = 'With “Ask before streaming” on, you get a popup to allow each stream. Remove them to revoke access completely. A device not tied to anyone is listed too: open Manage and choose who it belongs to.';
   }
   $('#clients-title').textContent = key === 'me' ? title : `${title} on this PC`;
   clientsSnapshot = null;
@@ -2344,8 +2460,9 @@ async function loadClients(known) {
       if (!ok) ask.checked = !on;
     });
 
-    const details = groupDetails(g);
-    details.classList.toggle('hidden', !openDevices.has(g.key));
+    const solo = g.key === clientsPerson; // their own window: the settings, with no list in front
+    const details = groupDetails(g, solo);
+    details.classList.toggle('hidden', !solo && !openDevices.has(g.key));
     const manage = el('button', { className: 'secondary', textContent: openDevices.has(g.key) ? 'Done' : 'Manage' });
     manage.addEventListener('click', () => {
       const open = details.classList.toggle('hidden') === false;
@@ -2379,6 +2496,11 @@ async function loadClients(known) {
     });
     buttons.push(remove);
 
+    if (solo) {
+      return el('div', { className: 'device' },
+        el('div', { className: 'item' }, el('span', { className: 'check small' }, ask, 'Ask before streaming'), el('div', { className: 'grow' }), ...buttons.slice(1)),
+        details);
+    }
     const own = g.devices.every((c) => c.own);
     const status = [g.user ? g.devices.map((c) => c.name).join(', ') : '', own ? 'Your devices' : '', live.length ? 'Streaming now' : ''].filter(Boolean).join(' · ');
     return el('div', { className: 'device' },

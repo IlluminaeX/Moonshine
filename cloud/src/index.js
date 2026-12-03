@@ -19,7 +19,7 @@
 //   POST /friends/respond {username, accept}
 //   POST /friends/remove {username}
 //   POST /friends/nickname {username, nickname}   your name for a friend ('' clears it); only you see it
-//   POST /messages/send {username, text}          a quick message to a friend's online PCs (not stored)
+//   POST /messages/send {username, text}          a quick message to a friend; held for them if they are offline
 //   POST /hub/ticket                     { ticket }: a one-time pass for the live link below
 //   GET  /hub?ticket=T                   WebSocket: the service pushes direct-connection requests and
 //                                        "friends-changed" notices here; the PC sends "bye" before it quits
@@ -462,7 +462,10 @@ async function setNickname(env, ctx, me, body) {
   return json({ nickname: nick });
 }
 
-/** A quick message, pushed to the friend's online PCs. Nothing is kept but when it was sent. */
+const PENDING_MAX = 50; // held messages per person
+const PENDING_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** A quick message, pushed to the friend's online PCs. If they're offline it waits (a few days) until Moonshine connects. */
 async function sendMessage(env, me, body) {
   if (!me.username) return fail(400, 'Pick a username first.');
   const them = await acceptedFriend(env, me, body.username);
@@ -474,8 +477,7 @@ async function sendMessage(env, me, body) {
   if (sent.n >= MESSAGES_PER_MINUTE) return fail(429, 'That’s a lot of messages. Wait a minute.');
   const { results: pcs } = await env.DB.prepare('SELECT version FROM devices WHERE user_id = ? AND tunnel = 1 AND last_seen > ?')
     .bind(them.id, now - ONLINE_MS).all();
-  if (!pcs.length) return fail(409, `${them.username} isn’t online right now.`);
-  if (!pcs.some((p) => compareVersions(p.version, MESSAGES_SINCE) >= 0)) {
+  if (pcs.length && !pcs.some((p) => compareVersions(p.version, MESSAGES_SINCE) >= 0)) {
     return fail(409, `${them.username}’s Moonshine is too old for messages. Ask them to update it.`);
   }
   await env.DB.batch([
@@ -487,8 +489,12 @@ async function sendMessage(env, me, body) {
     method: 'POST', body: JSON.stringify({ type: 'message', from: me.username, text, at: now }),
   });
   const { sent: delivered } = await res.json();
-  if (!delivered) return fail(409, `${them.username} isn’t online right now.`);
-  return json({ ok: true, at: now });
+  if (delivered) return json({ ok: true, at: now });
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO pending_messages (recipient, sender, text, at) VALUES (?, ?, ?, ?)').bind(them.id, me.username, text, now),
+    env.DB.prepare('DELETE FROM pending_messages WHERE recipient = ?1 AND id NOT IN (SELECT id FROM pending_messages WHERE recipient = ?1 ORDER BY id DESC LIMIT ?2)').bind(them.id, PENDING_MAX),
+  ]);
+  return json({ ok: true, at: now, queued: true });
 }
 
 const FILE_OFFERS_SINCE = '0.8.0'; // the first Moonshine for Android that can receive a file
@@ -1037,6 +1043,9 @@ export class Hub extends DurableObject {
       this.ctx.acceptWebSocket(pair[1], [device]);
       pair[1].serializeAttachment({ device: Number(device), user: Number(user) });
       await this.ctx.storage.delete([`offline:${device}`, `bye:${device}`]); // back before its grace period ran out
+      // Messages that came in while nobody was connected (taken from the list as they're sent, so two PCs never both get them)
+      const { results: held } = await this.env.DB.prepare('DELETE FROM pending_messages WHERE recipient = ? RETURNING sender, text, at').bind(Number(user)).all();
+      for (const m of held.sort((a, b) => a.at - b.at)) pair[1].send(JSON.stringify({ type: 'message', from: m.sender, text: m.text, at: m.at }));
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
     if (url.pathname === '/send' && request.method === 'POST') {
@@ -1981,6 +1990,7 @@ async function cleanup(env) {
     env.DB.prepare('DELETE FROM logins WHERE created < ?').bind(now - LOGIN_TTL_MS),
     env.DB.prepare('DELETE FROM hub_tickets WHERE created < ?').bind(now - TICKET_TTL_MS),
     env.DB.prepare('DELETE FROM message_log WHERE at < ?').bind(now - 60000),
+    env.DB.prepare('DELETE FROM pending_messages WHERE at < ?').bind(now - PENDING_KEEP_MS),
     env.DB.prepare('DELETE FROM turn_log WHERE at < ?').bind(now - 60 * 60 * 1000),
     env.DB.prepare('DELETE FROM reports WHERE created < ?').bind(now - 90 * 24 * 60 * 60 * 1000),
     env.DB.prepare('DELETE FROM problem_reports WHERE created < ?').bind(now - 90 * 24 * 60 * 60 * 1000),

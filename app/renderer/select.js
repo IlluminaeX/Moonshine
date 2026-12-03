@@ -10,6 +10,7 @@
     menu = null;
     document.removeEventListener('mousedown', outside, true);
     document.removeEventListener('keydown', keys, true);
+    document.removeEventListener('scroll', follow, true);
     window.removeEventListener('resize', close);
     window.removeEventListener('blur', close);
     owner = null;
@@ -80,22 +81,49 @@
       } else if (child.tagName === 'OPTION') add(menu, child, false);
     }
     document.body.append(menu);
+    place(true);
+    const current = menu.querySelector('.dd-item.selected');
+    if (current) current.scrollIntoView({ block: 'nearest' });
+    document.addEventListener('mousedown', outside, true);
+    document.addEventListener('keydown', keys, true);
+    document.addEventListener('scroll', follow, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('blur', close);
+  }
+
+  /** The part of the window where `node` can be seen: inside every scrolling parent, and below the title bar. */
+  function visibleArea(node) {
+    const bar = document.querySelector('.titlebar');
+    const area = { top: bar ? bar.getBoundingClientRect().bottom : 0, bottom: window.innerHeight };
+    for (let n = node.parentElement; n && n !== document.body; n = n.parentElement) {
+      if (getComputedStyle(n).overflowY === 'visible') continue;
+      const r = n.getBoundingClientRect();
+      area.top = Math.max(area.top, r.top);
+      area.bottom = Math.min(area.bottom, r.bottom);
+    }
+    return area;
+  }
+
+  /** Put the list under the select (above it when there is no room), and keep it there as the page scrolls. */
+  function place(first) {
+    const select = owner;
     const box = select.getBoundingClientRect();
+    if (!first) { // the list goes when its box is cut off by the page it scrolls in (or the title bar), like the box itself
+      const view = visibleArea(select);
+      if (box.top < view.top - 1 || box.bottom > view.bottom + 1) return close();
+    }
     menu.style.minWidth = `${box.width}px`;
     menu.style.maxWidth = `${Math.max(box.width, 420)}px`;
     const room = window.innerHeight - box.bottom - 12;
     const above = box.top - 12;
     const up = room < 180 && above > room;
+    menu.classList.toggle('up', up); // the edge next to the box is squared off, so the two read as one
     menu.style.maxHeight = `${Math.max(120, Math.min(340, up ? above : room))}px`;
     menu.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - menu.offsetWidth - 8))}px`;
-    menu.style.top = up ? `${Math.max(8, box.top - menu.offsetHeight - 4)}px` : `${box.bottom + 4}px`;
-    const current = menu.querySelector('.dd-item.selected');
-    if (current) current.scrollIntoView({ block: 'nearest' });
-    document.addEventListener('mousedown', outside, true);
-    document.addEventListener('keydown', keys, true);
-    window.addEventListener('resize', close);
-    window.addEventListener('blur', close);
+    menu.style.top = up ? `${Math.max(8, box.top - menu.offsetHeight - 2)}px` : `${box.bottom + 2}px`;
   }
+
+  const follow = (e) => { if (menu && !menu.contains(e.target)) place(false); };
 
   const plain = (s) => s && s.tagName === 'SELECT' && !s.multiple && !(s.size > 1) && !s.disabled;
 

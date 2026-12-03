@@ -4495,10 +4495,18 @@ index 2597f998..615beb44 100644
      m_OldIgnoreDevicesExcept = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT);
  
 diff --git a/app/streaming/input/input.h b/app/streaming/input/input.h
-index 151c69c4..928ac85e 100644
+index 151c69c4..a1f4b3e4 100644
 --- a/app/streaming/input/input.h
 +++ b/app/streaming/input/input.h
-@@ -168,6 +168,8 @@ private:
+@@ -95,6 +95,7 @@ public:
+     void handleMouseButtonEvent(SDL_MouseButtonEvent* event);
+ 
+     void handleMouseMotionEvent(SDL_MouseMotionEvent* event);
++    void hideIdleCursor(); // Moonshine
+ 
+     void handleMouseWheelEvent(SDL_MouseWheelEvent* event);
+ 
+@@ -168,6 +169,8 @@ private:
          KeyComboTogglePointerRegionLock,
          KeyComboQuitAndExit,
          KeyComboToggleKeyboardGrab,
@@ -4507,6 +4515,14 @@ index 151c69c4..928ac85e 100644
          KeyComboMax
      };
  
+@@ -212,6 +215,7 @@ private:
+ 
+     bool m_NeedsManualCaptureOnLeave;
+     bool m_MouseWasInVideoRegion;
++    Uint32 m_LastMouseMoveTick = 0; // Moonshine
+     bool m_PendingMouseButtonsAllUpOnVideoRegionLeave;
+     bool m_PointerRegionLockActive;
+     bool m_PointerRegionLockToggledByUser;
 diff --git a/app/streaming/input/keyboard.cpp b/app/streaming/input/keyboard.cpp
 index 29e218da..8b38ca09 100644
 --- a/app/streaming/input/keyboard.cpp
@@ -4536,8 +4552,36 @@ index 29e218da..8b38ca09 100644
      case KeyComboToggleKeyboardGrab:
          SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                      "Detected keyboard grab toggle combo");
+diff --git a/app/streaming/input/mouse.cpp b/app/streaming/input/mouse.cpp
+index c5bd1fdd..7433fd08 100644
+--- a/app/streaming/input/mouse.cpp
++++ b/app/streaming/input/mouse.cpp
+@@ -176,6 +176,23 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
+     else {
+         LiSendMouseMoveEvent(xrel, yrel);
+     }
++
++    // Moonshine: show the cursor while it moves, and hide it again after 5 seconds (see hideIdleCursor)
++    m_LastMouseMoveTick = SDL_GetTicks();
++    if (m_MouseCursorCapturedVisibilityState == SDL_DISABLE && !SDL_GetRelativeMouseMode() &&
++            SDL_ShowCursor(SDL_QUERY) == SDL_DISABLE && (!m_AbsoluteMouseMode || m_MouseWasInVideoRegion)) {
++        SDL_ShowCursor(SDL_ENABLE);
++    }
++}
++
++// Moonshine: called from the stream's event loop
++void SdlInputHandler::hideIdleCursor()
++{
++    if (m_MouseCursorCapturedVisibilityState == SDL_DISABLE && isCaptureActive() && !SDL_GetRelativeMouseMode() &&
++            SDL_GetTicks() - m_LastMouseMoveTick > 5000 && SDL_ShowCursor(SDL_QUERY) == SDL_ENABLE &&
++            (!m_AbsoluteMouseMode || m_MouseWasInVideoRegion)) {
++        SDL_ShowCursor(SDL_DISABLE);
++    }
+ }
+ 
+ void SdlInputHandler::handleMouseWheelEvent(SDL_MouseWheelEvent* event)
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59c..623d7a56 100644
+index 40c1e59c..4ceab662 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -1,9 +1,11 @@
@@ -4609,7 +4653,23 @@ index 40c1e59c..623d7a56 100644
  #endif
  
      m_Window = SDL_CreateWindow(windowName.c_str(),
-@@ -2001,6 +2037,22 @@ void Session::exec()
+@@ -1976,6 +2012,7 @@ void Session::exec()
+         // and other problems.
+         if (!SDL_WaitEventTimeout(&event, 1000)) {
+             presence.runCallbacks();
++            if (m_InputHandler) m_InputHandler->hideIdleCursor(); // Moonshine
+             continue;
+         }
+ #else
+@@ -1992,6 +2029,7 @@ void Session::exec()
+             SDL_Delay(10);
+ #endif
+             presence.runCallbacks();
++            if (m_InputHandler) m_InputHandler->hideIdleCursor(); // Moonshine
+             continue;
+         }
+ #endif
+@@ -2001,6 +2039,22 @@ void Session::exec()
                          "Quit event received");
              goto DispatchDeferredCleanup;
  

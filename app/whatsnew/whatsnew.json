@@ -2,6 +2,23 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.5",
+      "new": [
+        "Message friends who are offline: they get it the next time Moonshine opens.",
+        "Search box in Settings that finds any setting, even if you misspell it.",
+        "Updates now sit at the top of Settings > General.",
+        "Your mouse cursor shows while you move it over a stream and hides after 5 seconds.",
+        "Friends’ PCs: a View apps button, and a play button that connects straight to the whole screen."
+      ],
+      "fixes": [
+        "Opening a party for a launcher that closes right away now tells you, instead of leaving friends at a quit prompt.",
+        "Friends joining a party ask for the party’s own app.",
+        "The Moonshine stream button moved to the top-right and is easier to see, and Call a friend works.",
+        "Settings for a friend’s devices now open cleanly in a window that fits, and dropdowns follow the page when you scroll.",
+        "The Friends tab loads much faster, the chat icon looks better, and the Connect button stays in place."
+      ]
+    },
+    {
       "version": "0.9.4",
       "new": [
         "Updating now shows one progress bar for the whole update, then Moonshine closes and restarts by itself.",

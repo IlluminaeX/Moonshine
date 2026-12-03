@@ -1,4 +1,4 @@
-// The Moonshine button over a stream (like Parsec's): a small round button at the top-left of the screen
+// The Moonshine button over a stream (like Parsec's): a small round button at the top-right of the screen (the stream's own stats sit top-left)
 // the stream is on. It fades when you are not using it. Clicking it opens a panel with the voice call
 // (mute, deafen, who is talking, call a friend, hang up), the stream's volume boost, and buttons to open
 // Moonshine or end the stream, so none of that needs the stream to be left.
@@ -32,7 +32,7 @@ function init(d) {
 function bounds() {
   const w = expanded ? PANEL_WIDTH : SIZE;
   const h = expanded ? panelHeight : SIZE;
-  return { x: area.x + MARGIN, y: area.y + MARGIN, width: w, height: h };
+  return { x: area.x + area.width - w - MARGIN, y: area.y + MARGIN, width: w, height: h };
 }
 
 function create() {

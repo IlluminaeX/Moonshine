@@ -181,6 +181,7 @@
       <header>
         <h1>Settings</h1>
         <div class="actions">
+          <input type="search" id="settings-search" class="settings-search" placeholder="Search settings" autocomplete="off" aria-label="Search settings">
           <button id="apollo-restart" class="secondary hidden" title="Restart the host program (ends any stream)">Restart host</button>
         </div>
       </header>
@@ -191,7 +192,33 @@
             <p id="apollo-message-text"></p>
             <button id="apollo-message-action" class="secondary"></button>
           </div>
+          <div id="settings-results" class="panel hidden"></div>
           <div id="pane-moonshine" class="pane" data-pane="moonshine">
+      <h2 class="settings-heading">Updates</h2>
+      <div class="panel updates-panel">
+        <div class="updates-top">
+          <div class="updates-info">
+            <div id="upd-version" class="updates-version"></div>
+            <div id="upd-status" class="hint"></div>
+            <div id="upd-bar" class="update-bar hidden"><div></div></div>
+          </div>
+          <div class="updates-buttons">
+            <button type="button" id="upd-check" class="secondary">Check for updates</button>
+            <button type="button" id="upd-install" class="hidden">Update now</button>
+          </div>
+        </div>
+        <div class="grid-form">
+          <label>Look for new versions
+            <select id="upd-every">
+              <option value="day">Every day</option>
+              <option value="3days">Every 3 days</option>
+              <option value="week">Every week</option>
+              <option value="launch">Only when Moonshine starts</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint">Moonshine always looks when it starts. Updates are checked against Moonshine’s signature before they install.</p>
+      </div>
       <h2 class="settings-heading">Moonshine</h2>
       <div class="panel toggles">
         <label class="check"><input type="checkbox" id="start-at-login"> Start with Windows</label>
@@ -262,31 +289,6 @@
           <label class="check"><input type="checkbox" id="voice-mutekey"> Ctrl+Shift+M mutes and unmutes me, even in a game</label>
           <label class="check"><input type="checkbox" id="voice-streambutton"> Show a Moonshine button over streams, and over your screen during a call when Moonshine is closed (it fades when idle)</label>
         </div>
-      </div>
-      <h2 class="settings-heading">Updates</h2>
-      <div class="panel updates-panel">
-        <div class="updates-top">
-          <div class="updates-info">
-            <div id="upd-version" class="updates-version"></div>
-            <div id="upd-status" class="hint"></div>
-            <div id="upd-bar" class="update-bar hidden"><div></div></div>
-          </div>
-          <div class="updates-buttons">
-            <button type="button" id="upd-check" class="secondary">Check for updates</button>
-            <button type="button" id="upd-install" class="hidden">Update now</button>
-          </div>
-        </div>
-        <div class="grid-form">
-          <label>Look for new versions
-            <select id="upd-every">
-              <option value="day">Every day</option>
-              <option value="3days">Every 3 days</option>
-              <option value="week">Every week</option>
-              <option value="launch">Only when Moonshine starts</option>
-            </select>
-          </label>
-        </div>
-        <p class="hint">Moonshine always looks when it starts. Updates are checked against Moonshine’s signature before they install.</p>
       </div>
           </div>
           <div id="pane-streaming" class="pane hidden" data-pane="streaming">
@@ -756,11 +758,6 @@
   </div>
   <div id="call-bar" class="call-bar hidden" aria-live="polite"></div>
   <div id="toast" class="toast" role="status"></div>
-  <script src="apollo-schema.js"></script>
-  <script src="sounds.js"></script>
-  <script src="select.js"></script>
-  <script src="app.js"></script>
-  <script src="callbar.js"></script>
 <div id="clients-dialog" class="overlay hidden">
   <div class="dialog wide">
     <h2 id="clients-title">Devices</h2>
@@ -777,5 +774,10 @@
     <div class="actions"><button id="invite-send">Invite</button><button id="invite-cancel" class="secondary">Cancel</button></div>
   </div>
 </div>
+  <script src="apollo-schema.js"></script>
+  <script src="sounds.js"></script>
+  <script src="select.js"></script>
+  <script src="app.js"></script>
+  <script src="callbar.js"></script>
 </body>
 </html>

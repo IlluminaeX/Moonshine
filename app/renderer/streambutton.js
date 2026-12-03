@@ -6,6 +6,7 @@ const IDLE_MS = 3000;
 let state = null;
 let idle = null;
 let height = 0; // the panel's height the window was last asked for
+let picking = false; // the list of friends to call is open
 
 function awake() {
   document.body.classList.add('sb-awake');
@@ -64,19 +65,14 @@ function paintCall() {
     rows.push(controls);
   }
   if (state.friends.length && (!call || call.kind === 'friend')) {
-    const pick = document.createElement('select');
-    pick.title = 'Call a friend';
-    const first = document.createElement('option');
-    first.value = '';
-    first.textContent = call ? 'Add a friend…' : 'Call a friend…';
-    pick.append(first, ...state.friends.map((f) => {
-      const o = document.createElement('option');
-      o.value = f.username;
-      o.textContent = f.nickname || f.username;
-      return o;
-    }));
-    pick.addEventListener('change', () => { if (pick.value) api.call(pick.value); });
-    rows.push(pick);
+    // A list in the panel, not a drop-down: this window never takes focus, so a native menu can't open
+    rows.push(button(call ? 'Add a friend…' : 'Call a friend…', 'Call a friend', () => { picking = !picking; paint(); }));
+    if (picking) {
+      const list = document.createElement('div');
+      list.className = 'sb-friends';
+      list.append(...state.friends.map((f) => button(f.nickname || f.username, '', () => { picking = false; api.call(f.username); })));
+      rows.push(list);
+    }
   }
   box.replaceChildren(...rows);
 }
@@ -101,8 +97,8 @@ function paint() {
 }
 
 api.onState((s) => { state = s; paint(); });
-$('#sb-orb').addEventListener('click', () => { awake(); height = 0; api.expand(!state.expanded, 200); });
-$('#sb-close').addEventListener('click', () => api.expand(false));
+$('#sb-orb').addEventListener('click', () => { awake(); height = 0; picking = false; api.expand(!state.expanded, 200); });
+$('#sb-close').addEventListener('click', () => { picking = false; api.expand(false); });
 $('#sb-boost').addEventListener('input', (e) => api.boost(Number(e.target.value)));
 $('#sb-open').addEventListener('click', () => api.open());
 $('#sb-end').addEventListener('click', () => api.end());
