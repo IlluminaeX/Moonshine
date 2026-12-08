@@ -83,7 +83,7 @@ index bec1ac95..a42d7a78 100644
      bool enable_pairing;
      bool enable_discovery;
 diff --git a/src/confighttp.cpp b/src/confighttp.cpp
-index e270dd76..1c650a6f 100644
+index e270dd76..9d0593a2 100644
 --- a/src/confighttp.cpp
 +++ b/src/confighttp.cpp
 @@ -34,6 +34,12 @@
@@ -182,7 +182,7 @@ index e270dd76..1c650a6f 100644
        send_response(response, output_tree);
      } catch (std::exception &e) {
        BOOST_LOG(warning) << "SavePin: "sv << e.what();
-@@ -1297,6 +1331,381 @@ namespace confighttp {
+@@ -1297,6 +1331,413 @@ namespace confighttp {
      }
    }
  
@@ -535,6 +535,38 @@ index e270dd76..1c650a6f 100644
 +  }
 +
 +  /**
++   * @brief Moonshine: register the certificate of a Moonshine browser player, without a PIN.
++   *
++   * @api_examples{/api/moonshine/add-client| POST| {"name":"...","cert":"-----BEGIN CERTIFICATE-----...","perm":33554688,"require_approval":true,"only_app":""}}
++   */
++  void addClient(resp_https_t response, req_https_t request) {
++    if (!validateContentType(response, request, "application/json") || !authenticate(response, request)) {
++      return;
++    }
++
++    try {
++      std::stringstream ss;
++      ss << request->content.rdbuf();
++      nlohmann::json input_tree = nlohmann::json::parse(ss.str());
++      auto perm = static_cast<crypto::PERM>(input_tree.value("perm", static_cast<uint32_t>(crypto::PERM::_no)) & static_cast<uint32_t>(crypto::PERM::_all));
++      auto uuid = nvhttp::add_client_cert(
++        input_tree.value("name", std::string {}),
++        input_tree.value("cert", std::string {}),
++        perm,
++        input_tree.value("require_approval", true),
++        input_tree.value("only_app", std::string {})
++      );
++      nlohmann::json output_tree;
++      output_tree["status"] = !uuid.empty();
++      output_tree["uuid"] = uuid;
++      send_response(response, output_tree);
++    } catch (std::exception &e) {
++      BOOST_LOG(warning) << "AddClient: "sv << e.what();
++      bad_request(response, request, e.what());
++    }
++  }
++
++  /**
 +   * @brief Moonshine: give exactly these controllers the player numbers, in this order.
 +   *
 +   * @api_examples{/api/moonshine/pad-order| POST| {"pads":[{"uuid":"...","index":0}]}}
@@ -564,7 +596,7 @@ index e270dd76..1c650a6f 100644
    /**
     * @brief Reset the display device persistence.
     * @param response The HTTP response object.
-@@ -1444,6 +1853,8 @@ namespace confighttp {
+@@ -1444,6 +1885,8 @@ namespace confighttp {
        nlohmann::json output_tree;
        nlohmann::json input_tree = nlohmann::json::parse(ss.str());
        std::string uuid = input_tree.value("uuid", "");
@@ -573,7 +605,7 @@ index e270dd76..1c650a6f 100644
        output_tree["status"] = nvhttp::find_and_stop_session(uuid, true);
        send_response(response, output_tree);
      } catch (std::exception &e) {
-@@ -1508,6 +1919,14 @@ namespace confighttp {
+@@ -1508,6 +1951,14 @@ namespace confighttp {
      auto port_https = net::map_port(PORT_HTTPS);
      auto address_family = net::af_from_enum_string(config::sunshine.address_family);
      https_server_t server { config::nvhttp.cert, config::nvhttp.pkey };
@@ -588,7 +620,7 @@ index e270dd76..1c650a6f 100644
      server.default_resource["DELETE"] = [](resp_https_t response, req_https_t request) {
        bad_request(response, request);
      };
-@@ -1531,6 +1950,22 @@ namespace confighttp {
+@@ -1531,6 +1982,23 @@ namespace confighttp {
      server.resource["^/troubleshooting/?$"]["GET"] = getTroubleshootingPage;
      server.resource["^/api/login"]["POST"] = login;
      server.resource["^/api/pin$"]["POST"] = savePin;
@@ -606,6 +638,7 @@ index e270dd76..1c650a6f 100644
 +    server.resource["^/api/moonshine/bandwidth$"]["POST"] = setBandwidth;
 +    server.resource["^/api/moonshine/player-order$"]["POST"] = setPlayerOrder;
 +    server.resource["^/api/moonshine/pad-order$"]["POST"] = setPadOrder;
++    server.resource["^/api/moonshine/add-client$"]["POST"] = addClient;
 +    server.resource["^/api/moonshine/windows$"]["GET"] = getWindows;
 +    server.resource["^/api/moonshine/window-share$"]["POST"] = setWindowShare;
      server.resource["^/api/otp$"]["POST"] = getOTP;
@@ -1339,7 +1372,7 @@ index a4615a84..109b3e6f 100644
      uint32_t minimum_api_version = 0;
  
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index e6df1c0b..3b3741f6 100644
+index e6df1c0b..336f4070 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -6,9 +6,19 @@
@@ -1388,7 +1421,42 @@ index e6df1c0b..3b3741f6 100644
          // Load command entries for "do" and "undo" keys.
          named_cert_p->do_cmds = extract_command_entries(el, "do");
          named_cert_p->undo_cmds = extract_command_entries(el, "undo");
-@@ -388,7 +403,8 @@ namespace nvhttp {
+@@ -378,6 +393,34 @@ namespace nvhttp {
+     }
+   }
+ 
++  // Moonshine: register a certificate Moonshine made for its browser player, without the PIN exchange.
++  std::string add_client_cert(const std::string &name, const std::string &cert, crypto::PERM perm, bool require_approval, const std::string &only_app) {
++    if (!crypto::x509(cert)) {
++      return {};
++    }
++    for (auto &existing : client_root.named_devices) {
++      if (existing->cert == cert) {
++        return existing->uuid;
++      }
++    }
++    auto named_cert_p = std::make_shared<crypto::named_cert_t>();
++    named_cert_p->name = name;
++    for (char &c : named_cert_p->name) {
++      if (c == '(') c = '[';
++      else if (c == ')') c = ']';
++    }
++    named_cert_p->cert = cert;
++    named_cert_p->uuid = uuid_util::uuid_t::generate().string();
++    named_cert_p->perm = perm;
++    named_cert_p->enable_legacy_ordering = true;
++    named_cert_p->allow_client_commands = false;
++    named_cert_p->always_use_virtual_display = false;
++    named_cert_p->require_approval = require_approval;
++    named_cert_p->only_app = only_app;
++    add_authorized_client(named_cert_p);
++    return named_cert_p->uuid;
++  }
++
+   std::shared_ptr<rtsp_stream::launch_session_t> make_launch_session(bool host_audio, bool input_only, const args_t &args, const crypto::named_cert_t* named_cert_p) {
+     auto launch_session = std::make_shared<rtsp_stream::launch_session_t>();
+ 
+@@ -388,7 +431,8 @@ namespace nvhttp {
        auto rikey = util::from_hex_vec(get_arg(args, "rikey"), true);
        std::copy(rikey.cbegin(), rikey.cend(), std::back_inserter(launch_session->gcm_key));
  
@@ -1398,7 +1466,7 @@ index e6df1c0b..3b3741f6 100644
  
        // Encrypted RTSP is enabled with client reported corever >= 1
        auto corever = util::from_view(get_arg(args, "corever", "0"));
-@@ -460,6 +476,7 @@ namespace nvhttp {
+@@ -460,6 +504,7 @@ namespace nvhttp {
      launch_session->enable_hdr = util::from_view(get_arg(args, "hdrMode", "0"));
      launch_session->virtual_display = util::from_view(get_arg(args, "virtualDisplay", "0")) || named_cert_p->always_use_virtual_display;
      launch_session->scale_factor = util::from_view(get_arg(args, "scaleFactor", "100"));
@@ -1406,7 +1474,7 @@ index e6df1c0b..3b3741f6 100644
  
      launch_session->client_do_cmds = named_cert_p->do_cmds;
      launch_session->client_undo_cmds = named_cert_p->undo_cmds;
-@@ -625,7 +642,12 @@ namespace nvhttp {
+@@ -625,7 +670,12 @@ namespace nvhttp {
        named_cert_p->cert = std::move(client.cert);
        named_cert_p->uuid = uuid_util::uuid_t::generate().string();
        // If the device is the first one paired with the server, assign full permission.
@@ -1420,7 +1488,7 @@ index e6df1c0b..3b3741f6 100644
          named_cert_p->perm = PERM::_all;
        } else {
          named_cert_p->perm = PERM::_default;
-@@ -634,6 +656,7 @@ namespace nvhttp {
+@@ -634,6 +684,7 @@ namespace nvhttp {
        named_cert_p->enable_legacy_ordering = true;
        named_cert_p->allow_client_commands = true;
        named_cert_p->always_use_virtual_display = false;
@@ -1428,7 +1496,7 @@ index e6df1c0b..3b3741f6 100644
  
        auto it = map_id_sess.find(client.uniqueID);
        map_id_sess.erase(it);
-@@ -746,9 +769,14 @@ namespace nvhttp {
+@@ -746,9 +797,14 @@ namespace nvhttp {
          sess.client.cert = util::from_hex_vec(get_arg(args, "clientcert"), true);
  
          BOOST_LOG(debug) << sess.client.cert;
@@ -1443,7 +1511,7 @@ index e6df1c0b..3b3741f6 100644
  
          auto it = args.find("otpauth");
          if (it != std::end(args)) {
-@@ -827,7 +855,7 @@ namespace nvhttp {
+@@ -827,7 +883,7 @@ namespace nvhttp {
      }
    }
  
@@ -1452,7 +1520,7 @@ index e6df1c0b..3b3741f6 100644
      pt::ptree tree;
      if (map_id_sess.empty()) {
        return false;
-@@ -852,7 +880,34 @@ namespace nvhttp {
+@@ -852,7 +908,34 @@ namespace nvhttp {
        return false;
      }
  
@@ -1488,7 +1556,7 @@ index e6df1c0b..3b3741f6 100644
      getservercert(sess, tree, pin);
  
      if (!name.empty()) {
-@@ -1025,6 +1080,8 @@ namespace nvhttp {
+@@ -1025,6 +1108,8 @@ namespace nvhttp {
        named_cert_node["enable_legacy_ordering"] = named_cert->enable_legacy_ordering;
        named_cert_node["allow_client_commands"] = named_cert->allow_client_commands;
        named_cert_node["always_use_virtual_display"] = named_cert->always_use_virtual_display;
@@ -1497,7 +1565,7 @@ index e6df1c0b..3b3741f6 100644
  
        // Add "do" commands if available
        if (!named_cert->do_cmds.empty()) {
-@@ -1065,6 +1122,29 @@ namespace nvhttp {
+@@ -1065,6 +1150,29 @@ namespace nvhttp {
      return named_cert_nodes;
    }
  
@@ -1527,7 +1595,7 @@ index e6df1c0b..3b3741f6 100644
    void applist(resp_https_t response, req_https_t request) {
      print_req<SunshineHTTPS>(request);
  
-@@ -1098,6 +1178,9 @@ namespace nvhttp {
+@@ -1098,6 +1206,9 @@ namespace nvhttp {
        for (size_t i = 0; i < app_list.size(); i++) {
          auto& app = app_list[i];
          auto appid = util::from_view(app.id);
@@ -1537,7 +1605,7 @@ index e6df1c0b..3b3741f6 100644
          if (should_hide_inactive_apps) {
            if (
              appid != current_appid
-@@ -1147,6 +1230,889 @@ namespace nvhttp {
+@@ -1147,6 +1258,889 @@ namespace nvhttp {
  
    }
  
@@ -2427,7 +2495,7 @@ index e6df1c0b..3b3741f6 100644
    void launch(bool &host_audio, resp_https_t response, req_https_t request) {
      print_req<SunshineHTTPS>(request);
  
-@@ -1192,6 +2158,39 @@ namespace nvhttp {
+@@ -1192,6 +2186,39 @@ namespace nvhttp {
  
        return;
      }
@@ -2467,7 +2535,17 @@ index e6df1c0b..3b3741f6 100644
      if (
        args.find("rikey"s) == std::end(args) ||
        args.find("rikeyid"s) == std::end(args) ||
-@@ -1368,6 +2367,23 @@ namespace nvhttp {
+@@ -1267,7 +2294,8 @@ namespace nvhttp {
+         }
+       }
+     } else if (appid > 0 || !appuuid_str.empty()) {
+-      if (appid == current_appid || (!appuuid_str.empty() && appuuid_str == current_app_uuid)) {
++      // Moonshine: a launch by uuid alone has appid 0, which matched "nothing running" (0) and resumed nothing
++      if ((appid > 0 && appid == current_appid) || (!appuuid_str.empty() && appuuid_str == current_app_uuid)) {
+         // We're basically resuming the same app
+ 
+         BOOST_LOG(debug) << "Resuming app [" << proc::proc.get_last_run_app_name() << "] from launch app path...";
+@@ -1368,6 +2396,23 @@ namespace nvhttp {
        return;
      }
  
@@ -2491,7 +2569,7 @@ index e6df1c0b..3b3741f6 100644
      auto args = request->parse_query_string();
      if (
        args.find("rikey"s) == std::end(args) ||
-@@ -1380,13 +2396,13 @@ namespace nvhttp {
+@@ -1380,13 +2425,13 @@ namespace nvhttp {
        return;
      }
  
@@ -2510,7 +2588,7 @@ index e6df1c0b..3b3741f6 100644
      auto launch_session = make_launch_session(host_audio, false, args, named_cert_p);
  
      if (!proc::proc.allow_client_commands || !named_cert_p->allow_client_commands) {
-@@ -1462,6 +2478,15 @@ namespace nvhttp {
+@@ -1462,6 +2507,15 @@ namespace nvhttp {
        return;
      }
  
@@ -2526,7 +2604,7 @@ index e6df1c0b..3b3741f6 100644
      tree.put("root.cancel", 1);
      tree.put("root.<xmlattr>.status_code", 200);
  
-@@ -1702,15 +2727,23 @@ namespace nvhttp {
+@@ -1702,15 +2756,23 @@ namespace nvhttp {
      https_server.resource["^/pair$"]["GET"] = pair<SunshineHTTPS>;
      https_server.resource["^/applist$"]["GET"] = applist;
      https_server.resource["^/appasset$"]["GET"] = appasset;
@@ -2554,7 +2632,7 @@ index e6df1c0b..3b3741f6 100644
  
      https_server.config.reuse_address = true;
      https_server.config.address = net::af_to_any_address_string(address_family);
-@@ -1719,6 +2752,12 @@ namespace nvhttp {
+@@ -1719,6 +2781,12 @@ namespace nvhttp {
      http_server.default_resource["GET"] = not_found<SimpleWeb::HTTP>;
      http_server.resource["^/serverinfo$"]["GET"] = serverinfo<SimpleWeb::HTTP>;
      http_server.resource["^/pair$"]["GET"] = pair<SimpleWeb::HTTP>;
@@ -2567,7 +2645,7 @@ index e6df1c0b..3b3741f6 100644
  
      http_server.config.reuse_address = true;
      http_server.config.address = net::af_to_any_address_string(address_family);
-@@ -1814,7 +2853,9 @@ namespace nvhttp {
+@@ -1814,7 +2882,9 @@ namespace nvhttp {
      const crypto::PERM newPerm,
      const bool enable_legacy_ordering,
      const bool allow_client_commands,
@@ -2578,7 +2656,7 @@ index e6df1c0b..3b3741f6 100644
    ) {
      find_and_udpate_session_info(uuid, name, newPerm);
  
-@@ -1831,6 +2872,10 @@ namespace nvhttp {
+@@ -1831,6 +2901,10 @@ namespace nvhttp {
          named_cert_p->enable_legacy_ordering = enable_legacy_ordering;
          named_cert_p->allow_client_commands = allow_client_commands;
          named_cert_p->always_use_virtual_display = always_use_virtual_display;
@@ -2590,7 +2668,7 @@ index e6df1c0b..3b3741f6 100644
          return true;
        }
 diff --git a/src/nvhttp.h b/src/nvhttp.h
-index 6d2c6e06..81c48f5f 100644
+index 6d2c6e06..1f11ad04 100644
 --- a/src/nvhttp.h
 +++ b/src/nvhttp.h
 @@ -9,6 +9,7 @@
@@ -2631,7 +2709,21 @@ index 6d2c6e06..81c48f5f 100644
  
    std::string request_otp(const std::string& passphrase, const std::string& deviceName);
  
-@@ -280,6 +289,68 @@ namespace nvhttp {
+@@ -206,6 +215,13 @@ namespace nvhttp {
+    */
+   bool unpair_client(std::string_view uuid);
+ 
++  /**
++   * @brief Moonshine: register a client certificate without pairing (Moonshine's browser player).
++   * @return The device's uuid (the existing one if the certificate is already registered), or empty if the
++   *         certificate is not valid.
++   */
++  std::string add_client_cert(const std::string &name, const std::string &cert, crypto::PERM perm, bool require_approval, const std::string &only_app);
++
+   /**
+    * @brief Get all paired clients.
+    * @return The list of all paired clients.
+@@ -280,6 +296,68 @@ namespace nvhttp {
      const crypto::PERM newPerm,
      const bool enable_legacy_ordering,
      const bool allow_client_commands,
@@ -2762,7 +2854,7 @@ index 2073d593..0ec2f09d 100644
    void abs_mouse(input_t &input, const touch_port_t &touch_port, float x, float y);
    void button_mouse(input_t &input, int button, bool release);
 diff --git a/src/platform/windows/audio.cpp b/src/platform/windows/audio.cpp
-index b6853e4a..83bb9674 100644
+index b6853e4a..b6196d3a 100644
 --- a/src/platform/windows/audio.cpp
 +++ b/src/platform/windows/audio.cpp
 @@ -6,11 +6,17 @@
@@ -3235,14 +3327,17 @@ index b6853e4a..83bb9674 100644
        if (audio_client) {
          audio_client->Stop();
        }
-@@ -591,6 +994,22 @@ namespace platf::audio {
+@@ -591,6 +994,25 @@ namespace platf::audio {
          return capture_e::reinit;
        }
  
 +      // Reinitialize if an app to include or exclude started or exited, or another app started playing
 +      if (config::audio.capture_mode != "system" || platf::window_share_get() || !plan.pids.empty()) {
 +        auto now = std::chrono::steady_clock::now();
-+        if (now - last_target_check > 2s) {
++        // Moonshine: when "everything except" lists apps that are playing (the keep-list plan), a game that starts
++        // making sound must join quickly or its first seconds are silent, so look more often then
++        const auto every = config::audio.capture_mode == "exclude" && plan.include && !plan.pids.empty() ? 500ms : 2s;
++        if (now - last_target_check > every) {
 +          last_target_check = now;
 +          if (!(capture_plan::current() == plan)) {
 +            BOOST_LOG(info) << "Apps to capture audio from changed, reinitializing"sv;
@@ -3258,7 +3353,7 @@ index b6853e4a..83bb9674 100644
        status = WaitForSingleObjectEx(audio_event.get(), default_latency_ms, FALSE);
        switch (status) {
          case WAIT_OBJECT_0:
-@@ -673,6 +1092,110 @@ namespace platf::audio {
+@@ -673,6 +1095,110 @@ namespace platf::audio {
  
      REFERENCE_TIME default_latency_ms;
  

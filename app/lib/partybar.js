@@ -79,7 +79,7 @@ function tick() {
   }
   if (!win) create();
   if (win && !win.isDestroyed()) {
-    win.moveTop(); // a full-screen game can pull itself back to the front
+    win.setAlwaysOnTop(true, 'screen-saver'); // a full-screen game can pull itself back to the front (moveTop() could minimise it)
     const payload = { ...snap, minimized };
     const text = JSON.stringify(payload);
     if (text !== lastSent && !win.webContents.isLoading()) {

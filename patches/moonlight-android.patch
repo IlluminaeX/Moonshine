@@ -1,16 +1,19 @@
 diff --git a/app/build.gradle b/app/build.gradle
-index c706dbff..e6ebca4a 100644
+index c706dbff..bf4b6bc5 100644
 --- a/app/build.gradle
 +++ b/app/build.gradle
-@@ -1,5 +1,17 @@
+@@ -1,5 +1,20 @@
  apply plugin: 'com.android.application'
  
 +// Moonshine: the version is the Moonshine desktop app's (app/package.json at the repo root), so a phone
 +// and a PC on the same release report the same version to the friends service.
 +def moonshineVersion = new groovy.json.JsonSlurper().parse(rootProject.file('../../app/package.json')).version
 +def moonshineVersionCode = { String v ->
++    // Five parts, two digits each (more than five are ignored here; the version name still tells them apart)
 +    def p = v.split('-')[0].tokenize('.').collect { it as int }
-+    return p[0] * 1000000 + p[1] * 10000 + p[2] * 100 + (p.size() > 3 ? p[3] : 0)
++    long code = 0
++    for (int i = 0; i < 5; i++) code = code * 100 + (i < p.size() ? Math.min(p[i], 99) : 0)
++    return Math.min(code, 2100000000L) as int
 +}
 +// Release signing: a key kept outside the repo (scripts/build-android.ps1 makes it on first use)
 +def signingProps = new Properties()
@@ -20,7 +23,7 @@ index c706dbff..e6ebca4a 100644
  android {
      ndkVersion "27.0.12077973"
  
-@@ -11,8 +23,8 @@ android {
+@@ -11,8 +26,8 @@ android {
          minSdk 21
          targetSdk 34
  
@@ -31,7 +34,7 @@ index c706dbff..e6ebca4a 100644
  
          // Generate native debug symbols to allow Google Play to symbolicate our native crashes
          ndk.debugSymbolLevel = 'FULL'
-@@ -36,11 +48,7 @@ android {
+@@ -36,11 +51,7 @@ android {
                  }
              }
  
@@ -44,7 +47,7 @@ index c706dbff..e6ebca4a 100644
              dimension "root"
              buildConfigField "boolean", "ROOT_BUILD", "true"
          }
-@@ -52,11 +60,7 @@ android {
+@@ -52,11 +63,7 @@ android {
                  }
              }
  
@@ -57,7 +60,7 @@ index c706dbff..e6ebca4a 100644
              dimension "root"
              buildConfigField "boolean", "ROOT_BUILD", "false"
          }
-@@ -68,6 +72,11 @@ android {
+@@ -68,6 +75,11 @@ android {
          targetCompatibility JavaVersion.VERSION_11
      }
  
@@ -69,7 +72,7 @@ index c706dbff..e6ebca4a 100644
      lint {
          disable 'MissingTranslation'
          lintConfig file('lint.xml')
-@@ -93,12 +102,23 @@ android {
+@@ -93,12 +105,23 @@ android {
          }
      }
  
@@ -97,7 +100,7 @@ index c706dbff..e6ebca4a 100644
  
              minifyEnabled true
              proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-@@ -134,10 +154,12 @@ android {
+@@ -134,10 +157,12 @@ android {
              // is to please change the applicationId before you publish.
              //
              // TL;DR: Leave the following line alone!
@@ -114,7 +117,7 @@ index c706dbff..e6ebca4a 100644
  
              minifyEnabled true
              proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-@@ -160,6 +182,8 @@ dependencies {
+@@ -160,6 +185,8 @@ dependencies {
      implementation 'org.bouncycastle:bcpkix-jdk18on:1.81'
      implementation 'org.jcodec:jcodec:0.2.5'
      implementation 'com.squareup.okhttp3:okhttp:4.12.0'
@@ -123,7 +126,7 @@ index c706dbff..e6ebca4a 100644
      implementation 'org.jmdns:jmdns:3.6.1'
      implementation 'com.github.cgutman:ShieldControllerExtensions:1.0.1'
      implementation 'com.google.code.gson:gson:2.13.1'
-@@ -176,4 +200,5 @@ dependencies {
+@@ -176,4 +203,5 @@ dependencies {
      testImplementation 'androidx.test:core:1.6.1'
      testImplementation 'org.robolectric:robolectric:4.15.1'
      testImplementation 'org.mockito:mockito-core:5.18.0'
@@ -20568,7 +20571,7 @@ index 00000000..e4d03fb0
 +}
 diff --git a/app/src/main/java/com/moonshine/Updates.java b/app/src/main/java/com/moonshine/Updates.java
 new file mode 100644
-index 00000000..74cb7692
+index 00000000..1f123b0d
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Updates.java
 @@ -0,0 +1,445 @@
@@ -20796,7 +20799,7 @@ index 00000000..74cb7692
 +    static Found newer(JSONObject release, String current) {
 +        if (release.optBoolean("draft") || release.optBoolean("prerelease")) return null;
 +        String tag = release.optString("tag_name", "");
-+        if (!tag.matches("v\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}(\\.\\d{1,4})?")) return null;
++        if (!tag.matches("v\\d{1,4}(\\.\\d{1,4}){2,7}")) return null;
 +        String version = tag.substring(1);
 +        if (compare(version, current) <= 0) return null;
 +        JSONArray assets = release.optJSONArray("assets");
@@ -20812,11 +20815,11 @@ index 00000000..74cb7692
 +        return null;
 +    }
 +
-+    /** Compare x.y.z.w versions (anything after a dash, as in 0.5.1-debug, is ignored). */
++    /** Compare versions with any number of parts (anything after a dash, as in 0.5.1-debug, is ignored). */
 +    static int compare(String a, String b) {
 +        String[] x = a.split("-")[0].split("\\.");
 +        String[] y = b.split("-")[0].split("\\.");
-+        for (int i = 0; i < 4; i++) {
++        for (int i = 0; i < Math.max(x.length, y.length); i++) {
 +            int p = i < x.length ? parse(x[i]) : 0;
 +            int q = i < y.length ? parse(y[i]) : 0;
 +            if (p != q) return p < q ? -1 : 1;

@@ -33,6 +33,8 @@ const hub = require('./lib/hub');
 const tunnels = require('./lib/tunnels');
 const arcade = require('./lib/arcade');
 const calls = require('./lib/calls');
+const webplay = require('./lib/webplay');
+const settingsSync = require('./lib/settings-sync');
 const updater = require('./lib/updater');
 const speedtest = require('./lib/speedtest');
 
@@ -187,7 +189,9 @@ const invitedUsers = new Map();
 /** Was whoever is behind this address invited to play (a friend's tunnel or Tailscale/LAN address)? */
 function wasInvitedUser(address) {
   const src = tunnels.friendForSource(address);
-  const who = (src && src.username) || friendAddresses.get(address);
+  return userInvited((src && src.username) || friendAddresses.get(address));
+}
+function userInvited(who) {
   const until = who && invitedUsers.get(who);
   return Boolean(until && until > Date.now());
 }
@@ -296,7 +300,8 @@ async function promptForOffer(offer) {
       }
       // A phone or PC on your own account is yours: it streams without asking each time
       const ownDevice = Boolean(friend) && friend === service.username();
-      await setUpNewDevice(added, choice.checked || asGuest || ownDevice ? { require_approval: false } : {});
+      await setUpNewDevice(added, ownDevice ? { require_approval: false, perm: NEW_DEVICE_PERMS.full >>> 0 }
+        : choice.checked || asGuest ? { require_approval: false } : {});
       if (!asGuest) await replaceStaleDevice(added, friend || (device && device.user)).catch(() => {});
     }
     await apollo.decidePair(offer.id, true);
@@ -329,7 +334,8 @@ async function promptForPin(request) {
     const friendUser = (tunnels.friendForSource(request.address) || {}).username;
     const owner = friendUser || (device && device.user);
     rememberUser(added.uuid, owner);
-    await setUpNewDevice(added).catch(() => {});
+    // Your own devices get everything; the PIN way still asks before each stream
+    await setUpNewDevice(added, friendUser && friendUser === service.username() ? { perm: NEW_DEVICE_PERMS.full >>> 0 } : {}).catch(() => {});
     await replaceStaleDevice(added, owner).catch(() => {});
     notifyRenderer('app:toast', `Paired with ${added.name}. It will ask before each stream.`);
     notifyRenderer('host:changed');
@@ -340,7 +346,9 @@ async function promptForPin(request) {
 
 /** A paired device set to "ask before streaming" wants to start or rejoin a stream. */
 async function promptForStream(request) {
-  const src = tunnels.friendForSource(request.address);
+  // A browser (lib/webplay.js) asks from this PC itself, so it is known by its device, not its address
+  const web = webplay.viewerFor(request.uuid);
+  const src = web || tunnels.friendForSource(request.address);
   if (src && src.invite) { // an invite guest: the link was the yes, for as long as it lasts
     const ok = inviteLive(src.invite) && !isHostingOff();
     if (ok) letIn.set(request.uuid, Date.now());
@@ -353,16 +361,16 @@ async function promptForStream(request) {
     await apollo.decideStream(request.id, ok);
     return;
   }
-  if (wasInvited(request.address) || wasInvitedUser(request.address)) {
+  if (web ? userInvited(web.username) : wasInvited(request.address) || wasInvitedUser(request.address)) {
     letIn.set(request.uuid, Date.now());
     await apollo.decideStream(request.id, true);
     return;
   }
-  const device = await tailnetDevice(request.address);
+  const device = web ? null : await tailnetDevice(request.address);
   const choice = await prompts.ask({
     key: `stream:${request.id}`,
-    title: `${request.name || 'A device'} wants to stream from this PC`,
-    details: [request.app ? `App: ${request.app}` : '', fromLine(request.address, device)],
+    title: web ? `${web.username || 'Someone'} wants to play on this PC in a browser` : `${request.name || 'A device'} wants to stream from this PC`,
+    details: [request.app ? `App: ${request.app}` : '', web ? `${web.name || 'A web browser'}, from Moonshine’s web player` : fromLine(request.address, device)],
     accept: 'Allow',
     decline: 'Decline',
     checkbox: 'Don’t ask again for this device',
@@ -824,7 +832,11 @@ async function setUpUnknownDevices(clients) {
     markKnown(clients.map((c) => c.uuid)); // first look: everything already paired keeps its settings
     return;
   }
-  for (const c of clients) if (!known.includes(c.uuid)) await setUpNewDevice(c).catch(() => {});
+  for (const c of clients) {
+    // Checked again each time: a browser being added (lib/webplay.js) gets its own settings, not these
+    if (webplay.pairing() || (store.get('knownDevices') || []).includes(c.uuid)) continue;
+    await setUpNewDevice(c).catch(() => {});
+  }
 }
 
 // ---- Host: pausing, and do not disturb ---------------------------------------------------------
@@ -2572,12 +2584,14 @@ ipcMain.handle('service:signIn', async () => {
   friendsCache = { at: 0, data: null, error: '' };
   hub.restart();
   presenceOnce();
+  settingsSync.sync().catch(() => {});
   return res;
 });
 ipcMain.handle('service:cancelSignIn', () => service.cancelSignIn());
 ipcMain.handle('service:signedIn', () => service.signedIn()); // local only: lets the window open without waiting for the network
 ipcMain.handle('service:signOut', async () => {
   tunnels.closeAll();
+  webplay.stopAll();
   await hub.stop({ bye: true });
   await service.signOut();
   friendsCache = { at: 0, data: null, error: '' };
@@ -3578,6 +3592,11 @@ app.whenReady().then(() => {
     },
   });
   partyBar.init({ arcade, isStreaming: () => Boolean(streamProcess) });
+  settingsSync.start();
+  webplay.init({
+    apollo, store, arcade, P, newDevicePerm, markKnown, rememberUser, inviteAllowed, attachInviteDevice, isHostingOff, notifyRenderer,
+    pcName: () => hostName || os.hostname(),
+  });
   streamButton.init({
     calls, store,
     isStreaming: () => Boolean(streamProcess),
@@ -3627,6 +3646,7 @@ app.whenReady().then(() => {
     else if (msg.type === 'call-ring') calls.onRing(msg).catch(() => {});
     else if (msg.type === 'call-taken') calls.onStopRinging(msg, false);
     else if (msg.type === 'call-over') calls.onStopRinging(msg, true);
+    else if (msg.type === 'web-start') webplay.onStart(msg);
   });
   // Asleep, this PC can't be streamed from: show it offline now, and back online on waking
   powerMonitor.on('suspend', () => { hub.stop({ bye: true }); });
@@ -3646,6 +3666,7 @@ app.on('before-quit', (event) => {
   quitting = true;
   if (stopLocalApi) { stopLocalApi(); stopLocalApi = null; }
   tunnels.closeAll();
+  webplay.stopAll();
   // Say "bye" on the live link first, so friends see this PC go offline straight away
   if (!saidBye && hub.isConnected()) {
     saidBye = true;

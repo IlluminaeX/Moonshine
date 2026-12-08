@@ -1,0 +1,1416 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0e0a14">
+<title>Moonshine in your browser</title>
+<style>
+  :root {
+    --bg: #0e0a14; --card: #1b1422; --card2: #271e30; --line: #3d2c40; --field: #2b2134;
+    --text: #f7f1f3; --muted: #b6a6bd; --pink: #f0708c; --button: #d6405f; --button-hover: #e4536f; --good: #5fd08a; --warn: #f2b25c;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { overflow-x: hidden; }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 0; border-radius: 12px; padding: 10px 18px; font-weight: 600; background: var(--card2); color: var(--text); }
+  button:hover { filter: brightness(1.15); }
+  button:disabled { opacity: .45; cursor: default; filter: none; }
+  button.main { background: var(--button); color: #fff; }
+  button.main:hover { background: var(--button-hover); filter: none; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
+  input, select { background: var(--field); border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; }
+  h1 { color: var(--pink); font-size: 26px; margin: 0 0 6px; }
+  h2 { font-size: 17px; margin: 0 0 10px; }
+  p { margin: 6px 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: 14px; }
+  .hidden { display: none !important; }
+  .page { max-width: 760px; margin: 0 auto; padding: 28px 16px 60px; }
+  .center { min-height: 100vh; display: grid; place-items: center; text-align: center; padding: 24px 16px; }
+  .center > div { max-width: 460px; }
+  .top { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+  .top .who { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .logo { font-weight: 800; font-size: 20px; color: var(--pink); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .pc { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .pc:first-of-type { border-top: 0; }
+  .pc .info { flex: 1; min-width: 0; }
+  .pc .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pc .sub { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .badge { width: 40px; height: 40px; border-radius: 50%; background: var(--card2); display: grid; place-items: center; font-weight: 700; color: var(--pink); flex: none; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--good); margin-right: 6px; vertical-align: middle; }
+  .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .settings label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+  .spinner { width: 42px; height: 42px; border-radius: 50%; border: 4px solid var(--card2); border-top-color: var(--pink); margin: 0 auto 18px; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .note { background: var(--card2); border-radius: 12px; padding: 10px 14px; font-size: 14px; color: var(--muted); margin-top: 14px; }
+  .error { color: #ff9aa9; }
+
+  /* The player */
+  #player { position: fixed; inset: 0; background: #000; }
+  #screen { position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; }
+  #screen.nocursor { cursor: none; }
+  #video { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; background: #000; }
+  #bar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; align-items: center; padding: 6px; border-radius: 16px;
+         background: rgba(27, 20, 34, .92); border: 1px solid var(--line); transition: opacity .25s; z-index: 3; max-width: calc(100% - 20px); flex-wrap: wrap; justify-content: center; }
+  #bar.faded { opacity: 0; pointer-events: none; }
+  #bar button { padding: 7px 12px; font-size: 14px; border-radius: 10px; }
+  #bar .title { font-size: 14px; color: var(--muted); padding: 0 8px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #reveal { position: absolute; top: 0; left: 0; right: 0; height: 14px; z-index: 2; }
+  #hint { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); background: rgba(27, 20, 34, .92); border: 1px solid var(--line);
+          border-radius: 12px; padding: 8px 14px; font-size: 14px; color: var(--muted); z-index: 3; pointer-events: none; text-align: center; max-width: calc(100% - 32px); }
+  #menuBtn { position: absolute; top: 10px; left: 10px; z-index: 4; width: 40px; height: 40px; padding: 0; border-radius: 50%; font-size: 20px; line-height: 1; opacity: .6; background: rgba(27, 20, 34, .92); border: 1px solid var(--line); }
+  #stats { position: absolute; top: 58px; left: 10px; background: rgba(0, 0, 0, .7); border-radius: 10px; padding: 8px 12px; font: 12px/1.5 ui-monospace, Consolas, monospace;
+           color: #e8e0ea; z-index: 2; pointer-events: none; white-space: pre; }
+  #poor { position: absolute; top: 10px; right: 10px; background: rgba(0, 0, 0, .7); border-radius: 10px; padding: 6px 10px; font-size: 13px; color: var(--warn); z-index: 2; pointer-events: none; }
+  #touchpad { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+  #touchpad.hidden { display: none; }
+  #touchpad .t { position: absolute; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; display: grid; place-items: center;
+                 background: rgba(27, 20, 34, .55); border: 1px solid rgba(255, 255, 255, .25); color: #e8e0ea; font: 600 15px system-ui, sans-serif; opacity: .8; }
+  #touchpad .t.on { background: rgba(201, 167, 255, .55); }
+  #touchpad .b { width: 52px; height: 52px; border-radius: 50%; }
+  #touchpad .sm { width: 56px; height: 34px; border-radius: 12px; font-size: 13px; }
+  #touchpad .stick { width: 124px; height: 124px; border-radius: 50%; }
+  #touchpad .knob { width: 54px; height: 54px; border-radius: 50%; background: rgba(232, 224, 234, .55); pointer-events: none; }
+  #tapsound { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4; }
+</style>
+</head>
+<body>
+
+<!-- Signing in -->
+<section id="signin" class="center hidden"><div>
+  <h1>Play in your browser</h1>
+  <p class="muted">Stream a game from your friend’s PC (or your own) straight into this tab. Nothing to install.</p>
+  <p style="margin-top:20px"><button class="main" id="signinBtn">Sign in with Discord</button></p>
+  <p class="muted small">Got an invite link from a friend? Just open it: you don’t need to sign in.</p>
+  <p class="error small" id="signinError"></p>
+</div></section>
+
+<!-- An invite link: play as a guest -->
+<section id="guest" class="center hidden"><div>
+  <h1>You’re invited to play</h1>
+  <p class="muted">Your friend’s game will stream into this tab. The link works once.</p>
+  <p style="margin-top:16px"><input id="guestName" maxlength="40" placeholder="Your name" autocomplete="nickname" style="width:100%;text-align:center"></p>
+  <p style="margin-top:12px"><button class="main" id="guestPlay">Play</button></p>
+  <p class="error small" id="guestError"></p>
+</div></section>
+
+<!-- Signed in: what you can play -->
+<section id="home" class="hidden"><div class="page">
+  <div class="top">
+    <span class="logo">Moonshine</span>
+    <div class="who"><span class="muted small" id="meName"></span><button id="signoutBtn">Sign out</button></div>
+  </div>
+  <div class="card">
+    <h2>PCs you can play</h2>
+    <div id="pcs"><p class="muted small">Loading…</p></div>
+  </div>
+  <div class="card" id="friendsCard">
+    <h2>Friends</h2>
+    <div id="nameBox" class="hidden">
+      <p class="muted small" style="margin:0 0 10px">Pick a username first. Friends add you by it, and it’s the same one in the PC and phone apps.</p>
+      <div class="row">
+        <input id="myName" maxlength="20" placeholder="Your username" autocomplete="off" autocapitalize="none" spellcheck="false" style="flex:1;min-width:140px">
+        <button class="main" id="myNameSave">Save</button>
+      </div>
+      <p class="error small" id="myNameError"></p>
+    </div>
+    <div class="row" id="addBox">
+      <input id="friendName" maxlength="20" placeholder="Add a friend by username" autocomplete="off" autocapitalize="none" spellcheck="false" style="flex:1;min-width:140px">
+      <button class="main" id="friendAdd">Add</button>
+    </div>
+    <p class="small" id="friendMsg"></p>
+    <div id="friendList"></div>
+  </div>
+  <div class="card">
+    <h2>Join a party</h2>
+    <div class="row">
+      <input id="partyCode" maxlength="12" placeholder="Party code" autocomplete="off" autocapitalize="characters" style="flex:1;min-width:140px">
+      <button class="main" id="partyJoin">Join</button>
+    </div>
+    <p class="error small" id="partyError"></p>
+  </div>
+  <div class="card">
+    <h2>Stream quality</h2>
+    <div class="settings">
+      <label>Resolution
+        <select id="setRes">
+          <option value="1280x720">720p</option>
+          <option value="1920x1080">1080p</option>
+          <option value="2560x1440">1440p</option>
+          <option value="3840x2160">4K</option>
+        </select>
+      </label>
+      <label>Frame rate
+        <select id="setFps">
+          <option value="30">30 fps</option>
+          <option value="60">60 fps</option>
+          <option value="120">120 fps</option>
+        </select>
+      </label>
+      <label>Bitrate
+        <select id="setRate">
+          <option value="0">Automatic</option>
+          <option value="5000">5 Mbps</option>
+          <option value="10000">10 Mbps</option>
+          <option value="20000">20 Mbps</option>
+          <option value="30000">30 Mbps</option>
+          <option value="50000">50 Mbps</option>
+          <option value="80000">80 Mbps</option>
+        </select>
+      </label>
+      <label>Mouse
+        <select id="setMouse">
+          <option value="desktop">Like a normal mouse</option>
+          <option value="game">Captured, for games</option>
+        </select>
+      </label>
+    </div>
+    <p class="muted small" style="margin-top:10px">Lower these if the picture stutters. Works best in Chrome or Edge. Controllers work too: press a button on yours once the game is showing.</p>
+  </div>
+</div></section>
+
+<!-- Connecting / waiting -->
+<section id="wait" class="center hidden"><div>
+  <div class="spinner"></div>
+  <h1 id="waitTitle">Connecting…</h1>
+  <p class="muted" id="waitText"></p>
+  <p style="margin-top:18px"><button id="waitCancel">Cancel</button></p>
+</div></section>
+
+<!-- It ended, or didn’t start -->
+<section id="ended" class="center hidden"><div>
+  <h1 id="endedTitle">The stream ended</h1>
+  <p class="muted" id="endedText"></p>
+  <p style="margin-top:18px" class="row" id="endedButtons"></p>
+</div></section>
+
+<!-- Playing -->
+<section id="player" class="hidden">
+  <div id="screen" tabindex="0">
+    <video id="video" autoplay playsinline muted disablepictureinpicture></video>
+  </div>
+  <audio id="audio" autoplay></audio>
+  <div id="reveal"></div>
+  <button id="menuBtn" aria-label="Menu">☰</button>
+  <div id="bar">
+    <span class="title" id="barTitle"></span>
+    <button id="barMouse"></button>
+    <button id="barPad" class="hidden">Controller: on</button>
+    <button id="barStats">Stats</button>
+    <button id="barFull">Full screen</button>
+    <button id="barLeave" class="main">Leave</button>
+  </div>
+  <div id="stats" class="hidden"></div>
+  <div id="poor" class="hidden">Connection is weak</div>
+  <div id="touchpad" class="hidden"></div>
+  <div id="hint" class="hidden"></div>
+  <button id="tapsound" class="main hidden">Tap for sound</button>
+</section>
+
+<script>
+'use strict';
+(() => {
+  const WEB_SINCE = '__WEB_SINCE__';
+  const STUN = { urls: 'stun:stun.cloudflare.com:3478' };
+  const $ = (id) => document.getElementById(id);
+  const SECTIONS = ['signin', 'guest', 'home', 'wait', 'ended', 'player'];
+  const show = (id) => SECTIONS.forEach((s) => $(s).classList.toggle('hidden', s !== id));
+
+  // Storage can be missing (private windows, blocked site data): everything still works, just isn’t remembered.
+  const keep = (area) => ({
+    get(k) { try { return window[area].getItem(k); } catch { return null; } },
+    set(k, v) { try { window[area].setItem(k, v); } catch { /* not kept */ } },
+    del(k) { try { window[area].removeItem(k); } catch { /* not kept */ } },
+  });
+  const local = keep('localStorage');
+  const tab = keep('sessionStorage');
+
+  /** "0.10.0" vs "0.9.2", like the service. */
+  const SHORT_SITE = 'moonshine-streaming.pages.dev'; // the short address that passes everything on to this service
+
+  function compareVersions(a, b) {
+    const p = (v) => String(v || '0').split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
+    const x = p(a); const y = p(b);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0) ? -1 : 1;
+    }
+    return 0;
+  }
+
+  function randomId(n) {
+    const a = crypto.getRandomValues(new Uint8Array(n));
+    return btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  /** What this browser is called in the host’s "who wants to play" question: "Chrome on Windows". */
+  function deviceName() {
+    const ua = navigator.userAgent;
+    const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox'
+      : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'A browser';
+    const os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone or iPad'
+      : /Mac OS X/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'Chromebook' : /Linux/.test(ua) ? 'Linux' : '';
+    return os ? `${browser} on ${os}` : browser;
+  }
+
+  // ---- Signing in ----------------------------------------------------------------------------------------
+  // A signed-in browser keeps its login here. A guest (from an invite link) only for this tab.
+  let auth = null; // { token, guest, invite, host }
+
+  function loadAuth() {
+    try {
+      const g = JSON.parse(tab.get('moonshine-guest') || 'null');
+      if (g && g.token) return { ...g, guest: true };
+    } catch { /* none */ }
+    const token = local.get('moonshine-token');
+    return token ? { token, guest: false } : null;
+  }
+
+  async function api(path, body, method) {
+    const headers = {};
+    if (auth) headers.Authorization = `Bearer ${auth.token}`;
+    if (body) headers['Content-Type'] = 'application/json';
+    let res;
+    try {
+      res = await fetch(path, { method: method || (body ? 'POST' : 'GET'), headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+    } catch {
+      throw Object.assign(new Error('Couldn’t reach Moonshine’s service. Check your internet connection.'), { status: 0 });
+    }
+    let data = {};
+    try { data = await res.json(); } catch { /* not JSON */ }
+    if (!res.ok) {
+      if (res.status === 401 && auth && !auth.guest) forgetLogin();
+      throw Object.assign(new Error(data.error || `Something went wrong (${res.status}).`), { status: res.status });
+    }
+    return data;
+  }
+
+  function forgetLogin() {
+    local.del('moonshine-token');
+    auth = null;
+  }
+
+  $('signinBtn').onclick = () => {
+    // A "web-" sign-in comes back to this page with the login after the #, and is never handed to anyone else
+    location.href = `/auth/discord/start?session=web-${location.hostname === SHORT_SITE ? 'p-' : ''}${randomId(24)}`;
+  };
+
+  $('signoutBtn').onclick = async () => {
+    try { await api('/auth/signout', {}); } catch { /* gone anyway */ }
+    forgetLogin();
+    route();
+  };
+
+  // ---- What you can play ---------------------------------------------------------------------------------
+  let listTimer = 0;
+
+  function initial(name) {
+    const c = String(name || '?').trim()[0] || '?';
+    return c.toUpperCase();
+  }
+
+  function pcRow(pc, owner, label) {
+    const row = document.createElement('div');
+    row.className = 'pc';
+    const badge = document.createElement('div');
+    badge.className = 'badge';
+    badge.textContent = initial(owner || label);
+    const info = document.createElement('div');
+    info.className = 'info';
+    const name = document.createElement('div');
+    name.className = 'name';
+    name.textContent = label;
+    const sub = document.createElement('div');
+    sub.className = 'sub';
+    const button = document.createElement('button');
+    button.className = 'main';
+    button.textContent = 'Play';
+    let why = '';
+    if (!pc.online) why = 'Offline';
+    else if (!pc.hosting) why = 'Not sharing right now';
+    else if (compareVersions(pc.version, WEB_SINCE) < 0) why = `Needs Moonshine ${WEB_SINCE} or newer on that PC`;
+    if (why) {
+      button.disabled = true;
+      sub.textContent = why;
+    } else {
+      const dot = document.createElement('span');
+      dot.className = 'dot';
+      sub.append(dot, pc.game ? `Playing ${pc.game}` : 'Online');
+      button.onclick = () => startPlay({ device: pc.device, label });
+    }
+    info.append(name, sub);
+    row.append(badge, info, button);
+    return { row, ok: !why };
+  }
+
+  // ---- Friends: add, accept, rename, remove (the same service calls the apps use) -------------------------------
+  async function friendCall(path, body, done) {
+    try {
+      await api(path, body);
+      if (done) $('friendMsg').textContent = done;
+      $('friendMsg').className = 'small muted';
+    } catch (err) {
+      $('friendMsg').textContent = err.message;
+      $('friendMsg').className = 'small error';
+    }
+    loadPcs();
+  }
+
+  function friendRow(f) {
+    const row = document.createElement('div');
+    row.className = 'pc';
+    const badge = document.createElement('div');
+    badge.className = 'badge';
+    badge.textContent = (f.nickname || f.username).slice(0, 1).toUpperCase();
+    const info = document.createElement('div');
+    info.className = 'info';
+    const name = document.createElement('div');
+    name.className = 'name';
+    name.textContent = f.nickname || f.username;
+    const sub = document.createElement('div');
+    sub.className = 'sub';
+    sub.textContent = { incoming: 'Wants to be your friend', outgoing: 'Waiting for them to accept', accepted: f.nickname ? f.username : (f.online ? 'Online' : 'Offline') }[f.status];
+    info.append(name, sub);
+    row.append(badge, info);
+    const button = (text, onclick, main) => {
+      const b = document.createElement('button');
+      b.textContent = text;
+      if (main) b.className = 'main';
+      b.onclick = onclick;
+      row.append(b);
+    };
+    const them = { username: f.username };
+    if (f.status === 'incoming') {
+      button('Accept', () => friendCall('/friends/respond', { ...them, accept: true }, `You and ${f.username} are friends.`), true);
+      button('Decline', () => friendCall('/friends/respond', { ...them, accept: false }));
+    } else if (f.status === 'outgoing') {
+      button('Cancel', () => friendCall('/friends/remove', them));
+    } else {
+      button('Rename', () => {
+        const nick = prompt(`What do you want to call ${f.username}? (Only you see this. Leave empty to clear.)`, f.nickname || '');
+        if (nick !== null) friendCall('/friends/nickname', { ...them, nickname: nick.trim() });
+      });
+      button('Remove', () => { if (confirm(`Remove ${f.nickname || f.username} from your friends?`)) friendCall('/friends/remove', them); });
+    }
+    return row;
+  }
+
+  function showFriends(list) {
+    const order = { incoming: 0, accepted: 1, outgoing: 2 };
+    const sorted = [...list].sort((a, b) => order[a.status] - order[b.status]);
+    if (!sorted.length) {
+      const p = document.createElement('p');
+      p.className = 'muted small';
+      p.textContent = 'No friends yet. Type a friend’s Moonshine username above to send a request.';
+      $('friendList').replaceChildren(p);
+    } else {
+      $('friendList').replaceChildren(...sorted.map(friendRow));
+    }
+  }
+
+  async function saveName() {
+    try {
+      await api('/me/username', { name: $('myName').value.trim() });
+      $('myNameError').textContent = '';
+      loadPcs();
+    } catch (err) {
+      $('myNameError').textContent = err.message;
+    }
+  }
+
+  async function addFriend() {
+    const username = $('friendName').value.trim();
+    if (!username) return;
+    $('friendName').value = '';
+    let status = '';
+    try { status = (await api('/friends/request', { username })).status; } catch (err) {
+      $('friendMsg').textContent = err.message;
+      $('friendMsg').className = 'small error';
+      return;
+    }
+    $('friendMsg').textContent = status === 'accepted' ? `You and ${username} are friends.` : `Request sent to ${username}.`;
+    $('friendMsg').className = 'small muted';
+    loadPcs();
+  }
+
+  async function loadPcs() {
+    clearTimeout(listTimer);
+    let data;
+    try {
+      data = await api('/friends');
+    } catch (err) {
+      if (!auth) return route();
+      $('pcs').replaceChildren(Object.assign(document.createElement('p'), { className: 'error small', textContent: err.message }));
+      listTimer = setTimeout(loadPcs, 15000);
+      return;
+    }
+    $('meName').textContent = data.me && data.me.username ? data.me.username : '';
+    const named = Boolean(data.me && data.me.username);
+    $('nameBox').classList.toggle('hidden', named);
+    $('addBox').classList.toggle('hidden', !named);
+    showFriends(data.friends || []);
+    const names = data.names || {};
+    const rows = [];
+    for (const pc of data.mine || []) {
+      rows.push(pcRow(pc, data.me && data.me.username, `${names[pc.hostUuid] || pc.name} (yours)`));
+    }
+    for (const f of data.friends || []) {
+      if (f.status !== 'accepted') continue;
+      const who = f.nickname || f.username;
+      for (const pc of f.pcs || []) {
+        const pcName = names[pc.hostUuid] || pc.name;
+        // A PC already named like "Dark’s PC" says whose it is: don't say it twice
+        rows.push(pcRow(pc, who, /[’']s/.test(pcName) ? pcName : `${who}’s ${pcName}`));
+      }
+    }
+    rows.sort((a, b) => Number(b.ok) - Number(a.ok));
+    const shown = rows.filter((r) => r.ok || rows.length <= 12).map((r) => r.row);
+    if (!shown.length) {
+      const p = document.createElement('p');
+      p.className = 'muted small';
+      p.textContent = 'No PCs to play yet. Your friends need Moonshine on their PC with sharing turned on, and to be your friends in Moonshine.';
+      $('pcs').replaceChildren(p);
+    } else {
+      $('pcs').replaceChildren(...shown);
+    }
+    listTimer = setTimeout(loadPcs, 20000);
+  }
+
+  // ---- Quality settings ------------------------------------------------------------------------------------
+  // Settings that follow your account (the same names the PC app uses). The quality list here is in kbps, the PC's in Mbps.
+  const SYNCED = {
+    fps: { id: 'setFps', key: 'moonshine-fps', out: (v) => v, back: (v) => v },
+    bitrateMbps: { id: 'setRate', key: 'moonshine-rate', out: (v) => Number(v) / 1000, back: (v) => String(Math.round(v * 1000)) },
+    mouse: { id: 'setMouse', key: 'moonshine-mouse', out: (v) => v, back: (v) => v },
+  };
+
+  function pushSetting(name, value) {
+    if (SYNCED[name] && auth && !auth.guest) api('/me/settings', { changes: { [name]: SYNCED[name].out(value) } }).catch(() => {});
+  }
+
+  /** Take the account's settings (they win), and start the account off with ours where it has none. */
+  async function syncSettings() {
+    if (!auth || auth.guest) return;
+    let remote;
+    try { remote = (await api('/me/settings')).settings; } catch { return; }
+    const up = {};
+    for (const [name, s] of Object.entries(SYNCED)) {
+      const el = $(s.id);
+      const r = remote[name];
+      if (!r) { up[name] = s.out(el.value); continue; }
+      const v = s.back(r.v);
+      if (v && [...el.options].some((o) => o.value === v)) { el.value = v; local.set(s.key, v); }
+    }
+    api('/me/settings', { changes: up }).catch(() => {});
+  }
+
+  function loadSettings() {
+    const pick = (id, key, fallback, name) => {
+      const el = $(id);
+      const saved = local.get(key);
+      el.value = saved && [...el.options].some((o) => o.value === saved) ? saved : fallback;
+      el.onchange = () => { local.set(key, el.value); pushSetting(name, el.value); };
+    };
+    const big = Math.max(screen.width, screen.height) * (window.devicePixelRatio || 1);
+    pick('setRes', 'moonshine-res', big >= 1900 ? '1920x1080' : '1280x720');
+    pick('setFps', 'moonshine-fps', '60', 'fps');
+    pick('setRate', 'moonshine-rate', '0', 'bitrateMbps');
+    pick('setMouse', 'moonshine-mouse', 'desktop', 'mouse');
+  }
+
+  function quality() {
+    const [width, height] = (local.get('moonshine-res') || $('setRes').value).split('x').map(Number);
+    const fps = Number(local.get('moonshine-fps') || $('setFps').value) || 60;
+    let bitrate = Number(local.get('moonshine-rate') || $('setRate').value) || 0;
+    if (!bitrate) {
+      // About what Moonlight picks: more pixels and frames, more bits
+      const base = { 1280: 10000, 1920: 20000, 2560: 30000, 3840: 50000 }[width] || 20000;
+      bitrate = Math.round(base * (fps <= 30 ? 0.6 : fps >= 120 ? 1.6 : 1));
+    }
+    return { width, height, fps, bitrate };
+  }
+
+  // ---- Joining a party -------------------------------------------------------------------------------------
+  async function joinParty(code) {
+    $('partyError').textContent = '';
+    const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!clean) return;
+    try {
+      await api('/party/join', { code: clean });
+    } catch (err) {
+      $('partyError').textContent = err.message;
+      show('home');
+      return;
+    }
+    waitFor('Joining the party…', 'Asking the host to let you in.', async () => {
+      try { await api('/party/leave', {}); } catch { /* left anyway */ }
+    });
+    const waitIn = async () => {
+      if (!current || current.kind !== 'party-wait') return;
+      try {
+        const { party } = await api('/party');
+        if (!party) return finish('You’re not in the party', 'The host said no, or the party closed.');
+        if (party.status === 'in') {
+          current = null;
+          return startPlay({ device: party.host.device, label: `${party.host.user || 'The host'}’s party: ${party.title || party.game || ''}`.replace(/: $/, '') });
+        }
+        $('waitText').textContent = 'Waiting for the host to let you in.';
+      } catch (err) {
+        return finish('Couldn’t join the party', err.message);
+      }
+      setTimeout(waitIn, 2500);
+    };
+    current = { kind: 'party-wait', end() {} };
+    waitIn();
+  }
+
+  $('partyJoin').onclick = () => joinParty($('partyCode').value);
+  $('friendAdd').onclick = addFriend;
+  $('myNameSave').onclick = saveName;
+  $('myName').onkeydown = (e) => { if (e.key === 'Enter') saveName(); };
+  $('friendName').onkeydown = (e) => { if (e.key === 'Enter') addFriend(); };
+  $('partyCode').onkeydown = (e) => { if (e.key === 'Enter') joinParty($('partyCode').value); };
+
+  // ---- Guests from an invite link ----------------------------------------------------------------------------
+  function guestScreen(secret) {
+    show('guest');
+    $('guestName').value = local.get('moonshine-guest-name') || '';
+    $('guestError').textContent = '';
+    $('guestPlay').onclick = async () => {
+      const name = $('guestName').value.trim() || 'Guest';
+      local.set('moonshine-guest-name', name);
+      $('guestPlay').disabled = true;
+      try {
+        const data = await fetch('/invites/redeem', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: secret, name }), cache: 'no-store',
+        }).then(async (r) => {
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.error || 'That invite didn’t work. Ask for a new one.');
+          return d;
+        });
+        auth = { token: data.token, guest: true, invite: data.invite, host: data.host };
+        tab.set('moonshine-guest', JSON.stringify({ token: data.token, invite: data.invite, host: data.host }));
+        startGuest();
+      } catch (err) {
+        $('guestError').textContent = err.message;
+      } finally {
+        $('guestPlay').disabled = false;
+      }
+    };
+  }
+
+  function startGuest() {
+    const host = auth.host || {};
+    startPlay({ device: host.device, label: `${host.user || 'Your friend'}’s ${host.name || 'PC'}`, guest: true });
+  }
+
+  // ---- Waiting and endings -------------------------------------------------------------------------------------
+  let current = null; // the play session (or party wait) in progress
+
+  function waitFor(title, text, onCancel) {
+    $('waitTitle').textContent = title;
+    $('waitText').textContent = text || '';
+    $('waitCancel').onclick = async () => {
+      const c = current;
+      current = null;
+      if (c) c.end('cancel');
+      if (onCancel) await onCancel();
+      route();
+    };
+    show('wait');
+  }
+
+  function finish(title, text, again) {
+    current = null;
+    $('endedTitle').textContent = title;
+    $('endedText').textContent = text || '';
+    const buttons = [];
+    if (again) {
+      const b = document.createElement('button');
+      b.className = 'main';
+      b.textContent = 'Play again';
+      b.onclick = again;
+      buttons.push(b);
+    }
+    if (!auth || !auth.guest) {
+      const back = document.createElement('button');
+      back.textContent = auth ? 'Back to your PCs' : 'Back';
+      back.onclick = () => route();
+      buttons.push(back);
+    }
+    $('endedButtons').replaceChildren(...buttons);
+    show('ended');
+  }
+
+  // ---- Playing ---------------------------------------------------------------------------------------------------
+  /** Whole screen (and landscape on a phone). Needs a tap or click just before, so Play does it. */
+  async function goFullscreen() {
+    try {
+      await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+      if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+    } catch { /* not allowed here (an iPhone has no full screen for pages) */ }
+  }
+
+  async function startPlay(target) {
+    clearTimeout(listTimer);
+    if (matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches && !document.fullscreenElement) goFullscreen();
+    // Older WebKit browsers (consoles, TVs) only have the prefixed name
+    if (!window.RTCPeerConnection) window.RTCPeerConnection = window.webkitRTCPeerConnection || window.mozRTCPeerConnection;
+    if (!window.RTCPeerConnection) return finish('This browser can’t play', 'It has no live-video support (WebRTC). Try Chrome, Edge or Safari on a PC or phone.');
+    if (current) current.end('cancel');
+    const s = new Session(target);
+    current = s;
+    s.start();
+  }
+
+  // Windows key codes for KeyboardEvent.code, and which are "extended" keys
+  const VK = {
+    Backspace: 0x08, Tab: 0x09, Enter: 0x0D, ShiftLeft: 0xA0, ShiftRight: 0xA1, ControlLeft: 0xA2, ControlRight: 0xA3, AltLeft: 0xA4, AltRight: 0xA5,
+    Pause: 0x13, CapsLock: 0x14, Escape: 0x1B, Space: 0x20, PageUp: 0x21, PageDown: 0x22, End: 0x23, Home: 0x24,
+    ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28, PrintScreen: 0x2C, Insert: 0x2D, Delete: 0x2E,
+    MetaLeft: 0x5B, MetaRight: 0x5C, OSLeft: 0x5B, OSRight: 0x5C, ContextMenu: 0x5D,
+    NumpadMultiply: 0x6A, NumpadAdd: 0x6B, NumpadSubtract: 0x6D, NumpadDecimal: 0x6E, NumpadDivide: 0x6F, NumpadEnter: 0x0D,
+    NumLock: 0x90, ScrollLock: 0x91, Semicolon: 0xBA, Equal: 0xBB, Comma: 0xBC, Minus: 0xBD, Period: 0xBE, Slash: 0xBF, Backquote: 0xC0,
+    BracketLeft: 0xDB, Backslash: 0xDC, BracketRight: 0xDD, Quote: 0xDE, IntlBackslash: 0xE2,
+    AudioVolumeMute: 0xAD, AudioVolumeDown: 0xAE, AudioVolumeUp: 0xAF, MediaTrackNext: 0xB0, MediaTrackPrevious: 0xB1, MediaStop: 0xB2, MediaPlayPause: 0xB3,
+  };
+  for (let i = 0; i < 26; i++) VK[`Key${String.fromCharCode(65 + i)}`] = 0x41 + i;
+  for (let i = 0; i < 10; i++) { VK[`Digit${i}`] = 0x30 + i; VK[`Numpad${i}`] = 0x60 + i; }
+  for (let i = 1; i <= 24; i++) VK[`F${i}`] = 0x6F + i;
+  const EXTENDED = new Set(['ControlRight', 'AltRight', 'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'Insert', 'Delete', 'Home', 'End',
+    'PageUp', 'PageDown', 'PrintScreen', 'NumpadEnter', 'NumpadDivide', 'MetaLeft', 'MetaRight', 'OSLeft', 'OSRight', 'ContextMenu']);
+
+  // Standard gamepad buttons, in order, as the host’s controller buttons (-1: an analog trigger, sent apart)
+  const PAD_BUTTONS = [0x1000, 0x2000, 0x4000, 0x8000, 0x0100, 0x0200, -1, -1, 0x0020, 0x0010, 0x0040, 0x0080, 0x0001, 0x0002, 0x0004, 0x0008, 0x0400, 0x100000];
+  const VPAD = 15; // the slot of the on-screen controller on a phone
+  const PAD_HAS = 0xF7FF; // A B X Y, d-pad, shoulders, start, back, stick clicks, guide
+
+  const FRIENDLY_END = {
+    'host ended the stream': 'The game was closed on the PC.',
+    'connection to the host was lost': 'The PC stopped sending the game.',
+    'the browser connection failed': 'The connection to the PC was lost.',
+  };
+
+  class Session {
+    constructor(target) {
+      this.target = target;
+      this.done = false;
+      this.started = false;
+      this.helloSent = false;
+      this.remoteSet = false;
+      this.pendingCands = [];
+      this.keys = new Map(); // held keys: code -> vk
+      this.buttons = new Set(); // held mouse buttons
+      this.pads = new Map(); // gamepad index -> last state sent
+      this.rumble = new Map(); // gamepad index -> [low, high]
+      this.timers = [];
+      this.listeners = [];
+      this.channel = null;
+      this.ws = null;
+      this.mouse = local.get('moonshine-mouse') || 'desktop';
+      this.lastStats = null;
+    }
+
+    later(fn, ms) { const t = setTimeout(fn, ms); this.timers.push(t); return t; }
+    every(fn, ms) { const t = setInterval(fn, ms); this.timers.push(t); return t; }
+    on(target, type, fn, opts) { target.addEventListener(type, fn, opts); this.listeners.push([target, type, fn, opts]); }
+
+    async start() {
+      const t = this.target;
+      waitFor('Connecting…', `Asking ${t.label} to start a stream.`, null);
+      try {
+        const [started, ice] = await Promise.all([
+          api('/web/start', { device: t.device, name: t.guest ? (local.get('moonshine-guest-name') || 'Guest') : deviceName() }),
+          this.iceServers(),
+        ]);
+        if (this.done) return;
+        this.room = started.room;
+        this.makePeer(ice);
+        await this.openRoom();
+      } catch (err) {
+        if (!this.done) this.fail('Couldn’t start', err.message);
+        return;
+      }
+      // The PC’s Moonshine should turn up within seconds
+      if (!this.helloSent) this.answerTimer = this.later(() => this.fail('No answer from that PC', 'Its Moonshine may be closed or busy. Try again in a moment.'), 30000);
+    }
+
+    async iceServers() {
+      const servers = [STUN];
+      try {
+        const turn = await api('/turn', {});
+        if (turn.urls && turn.urls.length) servers.push({ urls: turn.urls, username: turn.username, credential: turn.credential });
+      } catch { /* direct only */ }
+      return servers;
+    }
+
+    makePeer(iceServers) {
+      const pc = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' });
+      this.pc = pc;
+      pc.ontrack = (e) => {
+        this.lowDelay(e.receiver);
+        const stream = new MediaStream([e.track]);
+        if (e.track.kind === 'video') {
+          $('video').srcObject = stream;
+          $('video').play().catch(() => {});
+        } else {
+          $('audio').srcObject = stream;
+          $('audio').play().catch(() => { if (this.started) $('tapsound').classList.remove('hidden'); this.needSound = true; });
+        }
+      };
+      pc.ondatachannel = (e) => {
+        if (e.channel.label !== 'input') return;
+        this.channel = e.channel;
+        e.channel.onmessage = (m) => this.fromHost(m.data);
+      };
+      pc.onicecandidate = (e) => {
+        if (e.candidate && e.candidate.candidate) this.signal({ type: 'candidate', candidate: e.candidate.candidate, mid: e.candidate.sdpMid || '0' });
+      };
+      pc.onconnectionstatechange = () => {
+        const st = pc.connectionState;
+        if (st === 'connected' && !this.started) $('waitText').textContent = 'Connected. Starting the game…';
+        if (st === 'failed') {
+          this.fail(this.started ? 'The connection was lost' : 'Couldn’t connect to that PC',
+            this.started ? 'The stream stopped. Try again in a moment.' : 'Your network or theirs is blocking it. Try another network, or try again in a moment.');
+        }
+      };
+    }
+
+    /** Play each frame as soon as it arrives: a game wants low delay more than perfectly smooth video. */
+    lowDelay(receiver) {
+      if (!receiver) return;
+      try { receiver.jitterBufferTarget = 0; } catch { /* older browser */ }
+      try { receiver.playoutDelayHint = 0; } catch { /* older browser */ }
+    }
+
+    async openRoom() {
+      const { ticket } = await api('/hub/ticket', {});
+      if (this.done) return;
+      const url = new URL(`/web/ws?room=${encodeURIComponent(this.room)}&ticket=${encodeURIComponent(ticket)}`, location.href);
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(url);
+      this.ws = ws;
+      ws.onmessage = (e) => this.fromRoom(e.data);
+      ws.onclose = (e) => {
+        if (this.ws !== ws || this.done) return;
+        this.ws = null;
+        if (e.code === 4001 || e.code === 4000) return this.fail('No answer from that PC', 'Its Moonshine may be closed or busy. Try again in a moment.');
+        // Dropped: the stream itself carries on; come back in for the end of it
+        this.later(() => { if (!this.done && !this.ws) this.openRoom().catch(() => {}); }, 2000);
+      };
+      if (!this.pingTimer) this.pingTimer = this.every(() => { try { if (this.ws && this.ws.readyState === 1) this.ws.send('ping'); } catch { /* closing */ } }, 25000);
+    }
+
+    signal(m) {
+      try { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(m)); } catch { /* closing */ }
+    }
+
+    hello() {
+      if (this.helloSent) return;
+      this.helloSent = true;
+      // The PC is here; asking its owner first can take up to a minute, then the game starts
+      clearTimeout(this.answerTimer);
+      this.answerTimer = this.later(() => this.fail('No answer from that PC', 'It took too long. Try again in a moment.'), 120000);
+      this.signal({ type: 'hello', ...quality() });
+    }
+
+    async fromRoom(text) {
+      if (text === 'pong' || this.done) return;
+      let m;
+      try { m = JSON.parse(text); } catch { return; }
+      switch (m.type) {
+        case 'welcome': if (m.other) this.hello(); break;
+        case 'joined': this.hello(); break;
+        case 'left':
+          if (m.role === 'timeout') this.fail('No answer from that PC', 'Its Moonshine may be closed or busy. Try again in a moment.');
+          // The PC’s side of the set-up went away before the game started; once streaming, the stream itself tells
+          else if (m.role === 'host' && !this.started) this.later(() => { if (!this.started && !this.done) this.fail('That PC stopped answering', 'Try again in a moment.'); }, 15000);
+          break;
+        case 'offer': await this.onOffer(m.sdp); break;
+        case 'candidate':
+          if (!m.candidate) break;
+          if (this.remoteSet) this.pc.addIceCandidate({ candidate: m.candidate, sdpMid: m.mid }).catch(() => {});
+          else this.pendingCands.push({ candidate: m.candidate, sdpMid: m.mid });
+          break;
+        case 'status':
+          clearTimeout(this.answerTimer);
+          this.answerTimer = this.later(() => this.fail('No answer from that PC', 'It took too long. Try again in a moment.'), 120000);
+          if (!this.started) $('waitText').textContent = String(m.text || '');
+          break;
+        case 'started': this.onStarted(m); break;
+        case 'error': this.fail(m.title || 'Couldn’t play', String(m.text || '')); break;
+        case 'ended': this.fail('The stream ended', String(m.text || ''), true); break;
+        default: break;
+      }
+    }
+
+    async onOffer(sdp) {
+      if (this.remoteSet || typeof sdp !== 'string') return;
+      try {
+        await this.pc.setRemoteDescription({ type: 'offer', sdp });
+        this.remoteSet = true;
+        for (const c of this.pendingCands) this.pc.addIceCandidate(c).catch(() => {});
+        this.pendingCands = [];
+        this.pc.getReceivers().forEach((r) => this.lowDelay(r));
+        const answer = await this.pc.createAnswer();
+        // Ask for the game’s sound in stereo (browsers play Opus as mono unless told)
+        const munged = answer.sdp.replace(/a=fmtp:(\d+) (.*)/g, (line, pt, params) => (
+          /opus/i.test((answer.sdp.match(new RegExp(`a=rtpmap:${pt} ([^/\\r\\n]+)`)) || [])[1] || '') && !/stereo=1/.test(params)
+            ? `a=fmtp:${pt} ${params};stereo=1;sprop-stereo=1` : line));
+        await this.pc.setLocalDescription({ type: 'answer', sdp: munged });
+        this.signal({ type: 'answer', sdp: munged });
+      } catch (err) {
+        this.fail('This browser can’t play this stream', `${err && err.message ? err.message : err}. Try Chrome, Edge or Safari.`);
+      }
+    }
+
+    fromHost(text) {
+      let m;
+      try { m = JSON.parse(text); } catch { return; }
+      if (!Array.isArray(m)) return;
+      if (m[0] === 'r') this.setRumble(m[1], m[2], m[3]);
+      else if (m[0] === 'end' && !this.done) {
+        const reason = FRIENDLY_END[m[1]] || 'The stream ended.';
+        // The PC’s Moonshine usually follows with its own words; if not, this
+        this.later(() => this.fail('The stream ended', reason, true), 1500);
+      }
+    }
+
+    onStarted(m) {
+      if (this.started || this.done) return;
+      this.started = true;
+      // Older PCs don't say; then nothing is assumed blocked
+      this.limits = m && 'mouse' in m ? { mouse: Boolean(m.mouse), keys: Boolean(m.keys), pad: Boolean(m.pad) } : null;
+      clearTimeout(this.answerTimer);
+      $('barTitle').textContent = this.target.label;
+      show('player');
+      if (this.needSound) $('tapsound').classList.remove('hidden');
+      this.attachInput();
+      this.setMouseMode(this.mouse);
+      this.buildTouchPad();
+      this.fadeBarSoon();
+      this.every(() => this.updateStats(), 1000);
+      $('screen').focus();
+    }
+
+    send(arr) {
+      const ch = this.channel;
+      if (!ch || ch.readyState !== 'open') return;
+      try { ch.send(JSON.stringify(arr)); } catch { /* closing */ }
+    }
+
+    // ---- Input ----
+    attachInput() {
+      const scr = $('screen');
+      const video = $('video');
+      const typing = (e) => e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
+
+      // Where a point on the page is in the picture (the video keeps its shape inside the window)
+      const inPicture = (x, y) => {
+        const r = video.getBoundingClientRect();
+        const vw = video.videoWidth || 16; const vh = video.videoHeight || 9;
+        const scale = Math.min(r.width / vw, r.height / vh);
+        const w = vw * scale; const h = vh * scale;
+        const left = r.left + (r.width - w) / 2; const top = r.top + (r.height - h) / 2;
+        return [Math.round(Math.min(Math.max(x - left, 0), w)), Math.round(Math.min(Math.max(y - top, 0), h)), Math.round(w), Math.round(h)];
+      };
+      const locked = () => document.pointerLockElement === scr;
+
+      // Keyboard
+      const mods = (e) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+      this.on(window, 'keydown', (e) => {
+        if (typing(e)) return;
+        const vk = VK[e.code];
+        if (!vk) return;
+        e.preventDefault();
+        if (e.repeat) return; // the host repeats held keys itself
+        this.keys.set(e.code, vk);
+        this.send(['k', vk, 1, mods(e) | (EXTENDED.has(e.code) ? 0x10 : 0)]);
+      }, true);
+      this.on(window, 'keyup', (e) => {
+        if (typing(e)) return;
+        const vk = VK[e.code];
+        if (!vk) return;
+        e.preventDefault();
+        this.keys.delete(e.code);
+        this.send(['k', vk, 0, mods(e) | (EXTENDED.has(e.code) ? 0x10 : 0)]);
+      }, true);
+
+      // Mouse
+      this.on(scr, 'mousemove', (e) => {
+        this.showCursor();
+        if (locked()) {
+          if (e.movementX || e.movementY) this.send(['m', e.movementX, e.movementY]);
+        } else if (this.mouse === 'desktop') {
+          this.send(['p', ...inPicture(e.clientX, e.clientY)]);
+        }
+      });
+      this.on(scr, 'mousedown', (e) => {
+        e.preventDefault();
+        scr.focus();
+        if (this.mouse === 'game' && !locked()) { this.lock(); return; } // this click only captures the mouse
+        if (!locked()) this.send(['p', ...inPicture(e.clientX, e.clientY)]);
+        const b = e.button + 1;
+        if (b < 1 || b > 5) return;
+        this.buttons.add(b);
+        this.send(['b', b, 1]);
+      });
+      this.on(window, 'mouseup', (e) => {
+        const b = e.button + 1;
+        if (!this.buttons.has(b)) return;
+        this.buttons.delete(b);
+        this.send(['b', b, 0]);
+      });
+      this.on(scr, 'contextmenu', (e) => e.preventDefault());
+      this.on(scr, 'auxclick', (e) => e.preventDefault());
+      this.wheelY = 0; this.wheelX = 0;
+      this.on(scr, 'wheel', (e) => {
+        e.preventDefault();
+        const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1.2; // a notch is 120
+        this.wheelY -= e.deltaY * unit;
+        this.wheelX += e.deltaX * unit;
+        const y = Math.trunc(this.wheelY); const x = Math.trunc(this.wheelX);
+        if (y) { this.send(['w', Math.max(-32767, Math.min(32767, y))]); this.wheelY -= y; }
+        if (x) { this.send(['h', Math.max(-32767, Math.min(32767, x))]); this.wheelX -= x; }
+      }, { passive: false });
+      this.on(document, 'pointerlockchange', () => {
+        this.showHint();
+        if (!locked()) this.releaseAll(); // Esc gave the mouse back: nothing stays held on the PC
+      });
+
+      // Touch: a finger is the mouse. Tap to click, drag to drag, tap with two fingers to right-click.
+      const touches = new Map();
+      let twoFinger = 0;
+      this.on(scr, 'pointerdown', (e) => {
+        if (e.pointerType === 'mouse') return;
+        e.preventDefault();
+        touches.set(e.pointerId, e);
+        if (touches.size === 1) {
+          this.send(['p', ...inPicture(e.clientX, e.clientY)]);
+          this.buttons.add(1);
+          this.send(['b', 1, 1]);
+        } else if (touches.size === 2) {
+          if (this.buttons.delete(1)) this.send(['b', 1, 0]);
+          twoFinger = Date.now();
+        }
+      });
+      this.on(scr, 'pointermove', (e) => {
+        if (e.pointerType === 'mouse' || !touches.has(e.pointerId)) return;
+        touches.set(e.pointerId, e);
+        if (touches.size === 1) this.send(['p', ...inPicture(e.clientX, e.clientY)]);
+      });
+      const lift = (e) => {
+        if (e.pointerType === 'mouse' || !touches.delete(e.pointerId)) return;
+        if (touches.size) return;
+        if (this.buttons.delete(1)) this.send(['b', 1, 0]);
+        if (twoFinger && Date.now() - twoFinger < 400) { this.send(['b', 3, 1]); this.send(['b', 3, 0]); }
+        twoFinger = 0;
+      };
+      this.on(scr, 'pointerup', lift);
+      this.on(scr, 'pointercancel', lift);
+
+      // Let go of everything when this tab loses the keyboard, so nothing stays pressed on the PC
+      this.on(window, 'blur', () => this.releaseAll());
+      this.on(document, 'visibilitychange', () => { if (document.hidden) this.releaseAll(); });
+
+      // Controllers
+      this.on(window, 'gamepadconnected', () => this.pollPads());
+      this.on(window, 'gamepaddisconnected', () => this.pollPads());
+      const loop = () => { if (this.done) return; this.pollPads(); this.padFrame = requestAnimationFrame(loop); };
+      this.padFrame = requestAnimationFrame(loop);
+      this.every(() => this.replayRumble(), 900);
+
+      // The bar
+      this.on($('reveal'), 'mouseenter', () => this.showBar());
+      this.on($('bar'), 'mouseenter', () => this.showBar(true));
+      this.on($('bar'), 'mouseleave', () => this.fadeBarSoon());
+      // The round button opens and closes the bar (a finger can't hover the top edge)
+      $('menuBtn').onclick = () => { if ($('bar').classList.contains('faded')) this.showBar(true); else { clearTimeout(this.barTimer); $('bar').classList.add('faded'); } };
+      $('barMouse').onclick = () => { this.setMouseMode(this.mouse === 'game' ? 'desktop' : 'game'); pushSetting('mouse', this.mouse); };
+      $('barStats').onclick = () => { $('stats').classList.toggle('hidden'); this.updateStats(); };
+      $('barFull').onclick = () => this.toggleFullscreen();
+      $('barLeave').onclick = () => this.leave();
+      // After a bar button, keys go back to the game (not to the button)
+      this.on($('bar'), 'click', () => $('screen').focus());
+      $('tapsound').onclick = () => { $('audio').play().catch(() => {}); $('tapsound').classList.add('hidden'); };
+      this.on(document, 'fullscreenchange', () => {
+        $('barFull').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
+        try {
+          if (document.fullscreenElement && navigator.keyboard && navigator.keyboard.lock) navigator.keyboard.lock().catch(() => {});
+          else if (navigator.keyboard && navigator.keyboard.unlock) navigator.keyboard.unlock();
+        } catch { /* not supported */ }
+      });
+    }
+
+    /** A phone has no controller: draw one on the screen (sticks, buttons, bumpers, triggers). */
+    buildTouchPad() {
+      const touchOnly = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
+      if (!touchOnly || (this.limits && !this.limits.pad)) return;
+      const root = $('touchpad');
+      root.textContent = '';
+      this.vpad = { buttons: 0, lt: 0, rt: 0, lx: 0, ly: 0, rx: 0, ry: 0, on: true, sent: '' };
+      const v = this.vpad;
+      const make = (cls, text, css) => {
+        const el = document.createElement('div');
+        el.className = 't ' + cls;
+        el.textContent = text;
+        Object.assign(el.style, css);
+        root.appendChild(el);
+        return el;
+      };
+      // A held button: lit while a finger is on it
+      const hold = (el, down, up) => {
+        el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('on'); down(); });
+        const lift = () => { if (el.classList.contains('on')) { el.classList.remove('on'); up(); } };
+        el.addEventListener('pointerup', lift);
+        el.addEventListener('pointercancel', lift);
+      };
+      const btn = (text, flag, css, cls = 'b') => hold(make(cls, text, css), () => { v.buttons |= flag; }, () => { v.buttons &= ~flag; });
+      const trig = (text, key, css) => hold(make('sm', text, css), () => { v[key] = 255; }, () => { v[key] = 0; });
+      // A stick: the knob follows the finger inside the ring
+      const stick = (kx, ky, css) => {
+        const ring = make('stick', '', css);
+        const knob = document.createElement('div');
+        knob.className = 'knob';
+        ring.appendChild(knob);
+        let id = null;
+        const move = (e) => {
+          const r = ring.getBoundingClientRect();
+          const max = r.width / 2 - 20;
+          let dx = e.clientX - (r.left + r.width / 2); let dy = e.clientY - (r.top + r.height / 2);
+          const d = Math.hypot(dx, dy);
+          if (d > max) { dx = dx / d * max; dy = dy / d * max; }
+          knob.style.transform = `translate(${dx}px, ${dy}px)`;
+          v[kx] = Math.round(dx / max * 32767); v[ky] = Math.round(-dy / max * 32767);
+        };
+        ring.addEventListener('pointerdown', (e) => { e.preventDefault(); id = e.pointerId; ring.setPointerCapture(id); move(e); });
+        ring.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
+        const lift = (e) => { if (e.pointerId !== id) return; id = null; knob.style.transform = ''; v[kx] = 0; v[ky] = 0; };
+        ring.addEventListener('pointerup', lift);
+        ring.addEventListener('pointercancel', lift);
+      };
+      stick('lx', 'ly', { left: '24px', bottom: '24px' });
+      stick('rx', 'ry', { right: '190px', bottom: '24px' });
+      const dpad = [['▲', 0x0001, 52, 0], ['▼', 0x0002, 52, 104], ['◀', 0x0004, 0, 52], ['▶', 0x0008, 104, 52]];
+      for (const [t, flag, x, y] of dpad) btn(t, flag, { left: `${24 + x}px`, bottom: `${168 + (104 - y)}px`, width: '48px', height: '48px' });
+      btn('Y', 0x8000, { right: '88px', bottom: '140px' });
+      btn('A', 0x1000, { right: '88px', bottom: '24px' });
+      btn('X', 0x4000, { right: '146px', bottom: '82px' });
+      btn('B', 0x2000, { right: '30px', bottom: '82px' });
+      btn('LB', 0x0100, { left: '24px', top: '66px' }, 'sm');
+      trig('LT', 'lt', { left: '90px', top: '66px' });
+      btn('RB', 0x0200, { right: '24px', top: '66px' }, 'sm');
+      trig('RT', 'rt', { right: '90px', top: '66px' });
+      btn('Back', 0x0020, { left: 'calc(50% - 62px)', bottom: '24px' }, 'sm');
+      btn('Start', 0x0010, { left: 'calc(50% + 6px)', bottom: '24px' }, 'sm');
+      root.classList.remove('hidden');
+      const toggle = $('barPad');
+      toggle.classList.remove('hidden');
+      toggle.onclick = () => {
+        v.on = !v.on;
+        toggle.textContent = v.on ? 'Controller: on' : 'Controller: off';
+      };
+    }
+
+    lock() {
+      const scr = $('screen');
+      try {
+        const p = scr.requestPointerLock({ unadjustedMovement: true });
+        if (p && p.catch) p.catch(() => { try { scr.requestPointerLock(); } catch { /* not allowed */ } });
+      } catch {
+        try { scr.requestPointerLock(); } catch { /* not allowed */ }
+      }
+    }
+
+    setMouseMode(mode) {
+      this.mouse = mode === 'game' ? 'game' : 'desktop';
+      local.set('moonshine-mouse', this.mouse);
+      $('barMouse').textContent = this.mouse === 'game' ? 'Mouse: captured' : 'Mouse: normal';
+      if (this.mouse === 'desktop' && document.pointerLockElement) document.exitPointerLock();
+      this.showCursor();
+      this.showHint();
+    }
+
+    /** Said when the PC’s owner hasn’t turned on mouse, keyboard or touch for this person (a controller may still work). */
+    blockedText() {
+      const l = this.limits;
+      if (!l || (l.mouse && l.keys)) return '';
+      const what = !l.mouse && !l.keys ? 'mouse and keyboard' : !l.mouse ? 'the mouse' : 'the keyboard';
+      return `${this.target.label}’s owner hasn’t turned on ${what} for you${l.pad ? ', so use a controller' : ''}. They can change it in Moonshine under Manage people.`;
+    }
+
+    showHint() {
+      const h = $('hint');
+      let text = this.blockedText();
+      if (text) { /* the limit matters more than the how-to */ } else if (matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches) text = 'Tap to click, drag to drag, tap with two fingers to right-click.';
+      else if (this.mouse === 'game' && document.pointerLockElement) text = 'Press Esc to get your mouse back.';
+      else if (this.mouse === 'game') text = 'Click the game to control it with your mouse.';
+      h.textContent = text;
+      h.classList.toggle('hidden', !text);
+      clearTimeout(this.hintTimer);
+      if (text) this.hintTimer = this.later(() => h.classList.add('hidden'), this.blockedText() ? 12000 : 5000);
+    }
+
+    /** Your own cursor shows while you move it and hides after 5 seconds (the PC’s cursor is in the picture). */
+    showCursor() {
+      const scr = $('screen');
+      scr.classList.remove('nocursor');
+      clearTimeout(this.cursorTimer);
+      this.cursorTimer = this.later(() => scr.classList.add('nocursor'), 5000);
+    }
+
+    showBar(stay) {
+      $('bar').classList.remove('faded');
+      clearTimeout(this.barTimer);
+      if (!stay) this.fadeBarSoon();
+    }
+
+    fadeBarSoon() {
+      clearTimeout(this.barTimer);
+      this.barTimer = this.later(() => $('bar').classList.add('faded'), 3000);
+    }
+
+    async toggleFullscreen() {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await goFullscreen();
+      } catch { /* not allowed here */ }
+    }
+
+    releaseAll() {
+      for (const [, vk] of this.keys) this.send(['k', vk, 0, 0]);
+      this.keys.clear();
+      for (const b of this.buttons) this.send(['b', b, 0]);
+      this.buttons.clear();
+    }
+
+    pollPads() {
+      if (!this.started || this.done) return;
+      let list = [];
+      try { list = [...navigator.getGamepads()].filter((p) => p && p.connected && p.index < VPAD); } catch { /* none */ }
+      let mask = 0;
+      for (const p of list) mask |= 1 << p.index;
+      const v = this.vpad;
+      const vOn = Boolean(v && v.on && list.length === 0); // a real controller replaces the on-screen one
+      if (vOn) mask |= 1 << VPAD;
+      for (const p of list) {
+        const b = p.buttons;
+        let buttons = 0;
+        PAD_BUTTONS.forEach((flag, i) => { if (flag > 0 && b[i] && b[i].pressed) buttons |= flag; });
+        const trig = (i) => Math.round(Math.max(0, Math.min(1, b[i] ? b[i].value : 0)) * 255);
+        const axis = (i, flip) => Math.round(Math.max(-1, Math.min(1, (p.axes[i] || 0) * (flip ? -1 : 1))) * 32767);
+        const state = [buttons, trig(6), trig(7), axis(0), axis(1, true), axis(2), axis(3, true)];
+        const key = state.join(',');
+        const old = this.pads.get(p.index);
+        if (!old) {
+          const id = p.id.toLowerCase();
+          const sony = /054c|playstation|dualshock|dualsense/.test(id);
+          const type = sony ? 2 : 1;
+          const caps = 0x01 | (p.vibrationActuator ? 0x02 : 0);
+          this.send(['ga', p.index, mask, type, caps, PAD_HAS | (sony && b.length > 17 ? 0x100000 : 0)]);
+        }
+        if (!old || old.key !== key || old.mask !== mask) {
+          this.pads.set(p.index, { key, mask });
+          this.send(['g', p.index, mask, ...state]);
+        }
+      }
+      if (v) { // the on-screen controller, always the last slot
+        const pad = $('touchpad');
+        if (pad.classList.contains('hidden') === vOn) pad.classList.toggle('hidden', !vOn);
+        if (vOn) {
+          const state = [v.buttons, v.lt, v.rt, v.lx, v.ly, v.rx, v.ry];
+          const key = state.join(',') + ':' + mask;
+          if (!v.sentGa) { v.sentGa = true; this.send(['ga', VPAD, mask, 1, 0x01, PAD_HAS]); }
+          if (key !== v.sent) { v.sent = key; this.send(['g', VPAD, mask, ...state]); }
+        } else if (v.sentGa) { // gone: its bit is no longer in the mask
+          v.sentGa = false;
+          v.sent = '';
+          this.send(['g', VPAD, mask, 0, 0, 0, 0, 0, 0, 0]);
+        }
+      }
+      for (const [index] of this.pads) {
+        if (!(mask & (1 << index))) { // unplugged
+          this.pads.delete(index);
+          this.send(['g', index, mask, 0, 0, 0, 0, 0, 0, 0]);
+        }
+      }
+    }
+
+    setRumble(pad, low, high) {
+      this.rumble.set(Number(pad), [Number(low) || 0, Number(high) || 0]);
+      this.playRumble(Number(pad));
+    }
+
+    playRumble(pad) {
+      let gp = null;
+      try { gp = navigator.getGamepads()[pad]; } catch { /* none */ }
+      const act = gp && gp.vibrationActuator;
+      if (!act) return;
+      const [low, high] = this.rumble.get(pad) || [0, 0];
+      try {
+        if (!low && !high) { if (act.reset) act.reset(); this.rumble.delete(pad); return; }
+        act.playEffect('dual-rumble', { startDelay: 0, duration: 1000, strongMagnitude: low / 65535, weakMagnitude: high / 65535 }).catch(() => {});
+      } catch { /* not supported */ }
+    }
+
+    replayRumble() { for (const [pad] of this.rumble) this.playRumble(pad); }
+
+    // ---- Stats ----
+    async updateStats() {
+      if (!this.pc || this.done) return;
+      let report;
+      try { report = await this.pc.getStats(); } catch { return; }
+      let video = null; let pair = null; const locals = {};
+      report.forEach((s) => {
+        if (s.type === 'inbound-rtp' && s.kind === 'video') video = s;
+        if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded') pair = s;
+        if (s.type === 'local-candidate') locals[s.id] = s;
+      });
+      if (!video) return;
+      const now = performance.now();
+      const last = this.lastStats;
+      this.lastStats = { at: now, bytes: video.bytesReceived || 0, lost: video.packetsLost || 0, got: video.packetsReceived || 0,
+        decoded: video.framesDecoded || 0, decodeTime: video.totalDecodeTime || 0, jb: video.jitterBufferDelay || 0, jbCount: video.jitterBufferEmittedCount || 0 };
+      if (!last) return;
+      const secs = (now - last.at) / 1000 || 1;
+      const mbps = ((this.lastStats.bytes - last.bytes) * 8) / secs / 1e6;
+      const lost = this.lastStats.lost - last.lost; const got = this.lastStats.got - last.got;
+      const lossPct = got + lost > 0 ? (100 * lost) / (got + lost) : 0;
+      const frames = this.lastStats.decoded - last.decoded;
+      const decodeMs = frames > 0 ? ((this.lastStats.decodeTime - last.decodeTime) * 1000) / frames : 0;
+      const jbN = this.lastStats.jbCount - last.jbCount;
+      const jbMs = jbN > 0 ? ((this.lastStats.jb - last.jb) * 1000) / jbN : 0;
+      const rtt = pair && pair.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null;
+      const relay = pair && locals[pair.localCandidateId] && locals[pair.localCandidateId].candidateType === 'relay';
+      const poor = lossPct > 5 || (rtt != null && rtt > 150);
+      $('poor').classList.toggle('hidden', !poor);
+      if ($('stats').classList.contains('hidden')) return;
+      $('stats').textContent = [
+        `${video.frameWidth || '?'}x${video.frameHeight || '?'} at ${Math.round(video.framesPerSecond || frames / secs)} fps`,
+        `${mbps.toFixed(1)} Mbps`,
+        `Ping ${rtt == null ? '?' : rtt + ' ms'}${relay ? ' (through the relay)' : ''}`,
+        `Lost ${lossPct.toFixed(1)}%  Dropped frames ${video.framesDropped || 0}`,
+        `Decode ${decodeMs.toFixed(1)} ms  Buffer ${jbMs.toFixed(0)} ms`,
+        video.decoderImplementation ? `Decoder ${video.decoderImplementation}` : '',
+      ].filter(Boolean).join('\n');
+    }
+
+    // ---- Ending ----
+    leave() {
+      this.end('leave');
+      if (auth && auth.guest) {
+        // A guest leaving is done with the invite: tell the host, and forget the guest login
+        api('/invites/end', { id: auth.invite }).catch(() => {});
+        tab.del('moonshine-guest');
+        auth = loadAuth();
+        finish('You left the game', 'Thanks for playing. Ask your friend for a new link to play again.');
+        return;
+      }
+      route();
+    }
+
+    fail(title, text, ended) {
+      if (this.done) return;
+      const target = this.target;
+      this.end(ended ? 'ended' : 'error');
+      const again = !(auth && auth.guest && !tab.get('moonshine-guest')) ? () => startPlay(target) : null;
+      finish(title, text, again);
+    }
+
+    end(why) {
+      if (this.done) return;
+      this.done = true;
+      if (current === this) current = null;
+      this.releaseAll();
+      this.signal({ type: 'bye', why });
+      for (const t of this.timers) { clearTimeout(t); clearInterval(t); }
+      cancelAnimationFrame(this.padFrame);
+      for (const [target, type, fn, opts] of this.listeners) target.removeEventListener(type, fn, opts);
+      for (const [pad] of this.rumble) { this.rumble.set(pad, [0, 0]); this.playRumble(pad); }
+      try { if (this.ws) this.ws.close(1000, 'bye'); } catch { /* closed */ }
+      this.ws = null;
+      try { if (this.pc) this.pc.close(); } catch { /* closed */ }
+      $('video').srcObject = null;
+      $('audio').srcObject = null;
+      $('tapsound').classList.add('hidden');
+      $('stats').classList.add('hidden');
+      $('poor').classList.add('hidden');
+      if (document.pointerLockElement) document.exitPointerLock();
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    }
+  }
+
+  // ---- Where to go -------------------------------------------------------------------------------------------
+  /** Open this page with #probe to see what a browser can do (for browsers that won’t play). */
+  function probe() {
+    const yes = (v) => (v ? 'yes' : 'NO');
+    const mse = window.MediaSource || window.ManagedMediaSource || window.WebKitMediaSource;
+    const types = ['avc1.42E01E', 'avc1.4D4028', 'avc1.640028', 'hvc1.1.6.L93.B0', 'hev1.1.6.L93.B0'];
+    const lines = [
+      ['Browser', navigator.userAgent],
+      ['Screen', `${screen.width}x${screen.height} (pixel ratio ${window.devicePixelRatio || 1})`],
+      ['Live video (WebRTC)', yes(window.RTCPeerConnection || window.webkitRTCPeerConnection)],
+      ['WebSocket', yes(window.WebSocket)],
+      ['Video streaming (MediaSource)', yes(mse)],
+      ...types.map((t) => [`  plays ${t}`, mse && mse.isTypeSupported ? yes(mse.isTypeSupported(`video/mp4; codecs="${t}"`)) : 'NO']),
+      ['Video decoder (WebCodecs)', yes(window.VideoDecoder)],
+      ['WebAssembly', yes(window.WebAssembly)],
+      ['WebGL', yes((() => { try { return document.createElement('canvas').getContext('webgl'); } catch { return false; } })())],
+      ['Controllers (Gamepad)', yes(navigator.getGamepads)],
+      ['Mouse lock', yes(document.documentElement.requestPointerLock)],
+      ['Full screen', yes(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)],
+    ];
+    document.body.replaceChildren();
+    const pre = document.createElement('pre');
+    pre.style.cssText = 'padding:24px;font-size:20px;white-space:pre-wrap;color:#fff';
+    pre.textContent = 'What this browser can do\n\n' + lines.map(([a, b]) => `${a}: ${b}`).join('\n');
+    document.body.append(pre);
+  }
+
+  function route() {
+    if (hash.has('probe')) return probe();
+    clearTimeout(listTimer);
+    auth = loadAuth();
+    if (auth && auth.guest) {
+      // A guest only ever plays the PC that invited them
+      return finish('Ready when you are', `You’re a guest on ${(auth.host && auth.host.user) || 'your friend'}’s PC.`, startGuest);
+    }
+    if (!auth) return show('signin');
+    show('home');
+    loadPcs();
+    syncSettings();
+    const party = tab.get('moonshine-party');
+    if (party) {
+      tab.del('moonshine-party');
+      $('partyCode').value = party;
+      joinParty(party);
+    }
+  }
+
+  // The address after # says what to do; it never reaches a server, and is cleared at once
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (location.hash) history.replaceState(null, '', location.pathname);
+  // Another link opened in this same tab (an invite, a party) only changes the # part: start over with it
+  addEventListener('hashchange', () => { if (location.hash.length > 1) location.reload(); });
+  if (hash.get('t')) {
+    local.set('moonshine-token', hash.get('t'));
+    tab.del('moonshine-guest');
+  }
+  loadSettings();
+  if (hash.get('invite') && /^[A-Za-z0-9_-]{20,64}$/.test(hash.get('invite'))) {
+    auth = null;
+    guestScreen(hash.get('invite'));
+  } else {
+    if (hash.get('party')) tab.set('moonshine-party', hash.get('party').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12));
+    if (hash.get('error')) $('signinError').textContent = 'Signing in didn’t work. Try again.';
+    route();
+  }
+  addEventListener('pagehide', () => { if (current) current.end('leave'); });
+})();
+</script>
+</body>
+</html>

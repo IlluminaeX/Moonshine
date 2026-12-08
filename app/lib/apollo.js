@@ -236,6 +236,16 @@ async function updateClient(client, changes) {
   });
 }
 
+/**
+ * Pair a device by its certificate, with these settings (a browser that plays through lib/webplay.js).
+ * Resolves to its uuid; a certificate that is already paired keeps its device and settings.
+ */
+async function addClient({ name, cert, perm, require_approval: requireApproval, only_app: onlyApp }) {
+  const res = await api('POST', '/api/moonshine/add-client', { name, cert, perm, require_approval: requireApproval, only_app: onlyApp || '' });
+  if (!res || !res.status || !res.uuid) throw new Error('The host engine didn’t accept the browser.');
+  return res.uuid;
+}
+
 /** End a device's current stream. */
 async function disconnectClient(uuid) {
   return api('POST', '/api/clients/disconnect', { uuid });
@@ -402,6 +412,7 @@ module.exports = {
   listClients,
   submitPin,
   updateClient,
+  addClient,
   disconnectClient,
   pendingRequests,
   guests,

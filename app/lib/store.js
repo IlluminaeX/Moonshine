@@ -55,6 +55,7 @@ const defaults = {
   pauseSkipped: {},
   // Do not disturb: until when (ms; -1 until turned off; 0 off)
   dndUntil: 0,
+  settingsSync: {}, // synced setting name -> the service's time for the value this PC last agreed with (lib/settings-sync.js)
   volumeSynced: [], // host uuids whose boost the friends service has (see syncVolumes)
   volumeBoost: {}, // host uuid (or address) -> how much louder its stream plays, 1 to 10
   invites: {}, // one-time invite links this PC made: id -> { id, url (until used), status, guestName, guestDevice, guestUuid, ... }
@@ -93,9 +94,13 @@ function get(key) {
   return load()[key];
 }
 
+const listeners = [];
+const onSet = (fn) => listeners.push(fn);
+
 function set(key, value) {
   load()[key] = value;
   save();
+  for (const fn of listeners) fn(key);
 }
 
 function getSecret(key) {
@@ -108,4 +113,4 @@ function setSecret(key, value) {
   set(key, safeStorage.encryptString(value).toString('base64'));
 }
 
-module.exports = { get, set, getSecret, setSecret };
+module.exports = { get, set, onSet, getSecret, setSecret };

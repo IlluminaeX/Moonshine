@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moonshine: play games on your friends’ PCs</title>
+<meta name="description" content="Moonshine lets friends stream games from each other’s PCs, on Windows, Android phones, Android TV and in a browser. No port forwarding.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='28' fill='%23d6405f'/%3E%3Ccircle cx='42' cy='26' r='24' fill='%230e0a14'/%3E%3C/svg%3E">
+<style>
+  :root { --bg: #0e0a14; --card: #1b1422; --card2: #271e30; --line: #3d2c40; --text: #f7f1f3; --muted: #b6a6bd; --pink: #f0708c; --button: #d6405f; --button-hover: #e4536f; }
+  @media (prefers-color-scheme: light) { :root { --bg: #fbf5f7; --card: #fff; --card2: #f3e8ec; --line: #e4cfd6; --text: #2a1a24; --muted: #6e5963; --pink: #c4284a; } }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: var(--pink); }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 0 20px; }
+  header { padding: 22px 0; display: flex; justify-content: space-between; align-items: center; }
+  .logo { font-weight: 800; font-size: 20px; letter-spacing: .3px; }
+  .logo b { color: var(--pink); }
+  .hero { text-align: center; padding: 48px 0 36px; }
+  h1 { font-size: clamp(30px, 6vw, 48px); line-height: 1.12; margin: 0 0 14px; }
+  .lead { color: var(--muted); font-size: 18px; max-width: 620px; margin: 0 auto 26px; }
+  .btns { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+  .btn { display: inline-block; padding: 13px 22px; border-radius: 14px; font-weight: 700; text-decoration: none; background: var(--card2); color: var(--text); border: 1px solid var(--line); }
+  .btn.main { background: var(--button); border-color: var(--button); color: #fff; }
+  .btn.main:hover { background: var(--button-hover); }
+  .ver { color: var(--muted); font-size: 14px; margin-top: 14px; min-height: 22px; }
+  h2 { font-size: 26px; margin: 48px 0 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
+  .card h3 { margin: 0 0 6px; font-size: 18px; }
+  .card p { margin: 0; color: var(--muted); }
+  ol { padding-left: 22px; } li { margin: 8px 0; }
+  details { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; margin: 10px 0; }
+  summary { cursor: pointer; font-weight: 600; }
+  details p { color: var(--muted); margin: 8px 0 0; }
+  footer { margin: 56px 0 30px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: space-between; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><div class="logo">Moon<b>shine</b></div><a href="/web">Play in your browser</a></header>
+
+  <section class="hero">
+    <h1>Play games on your friends’ PCs, and let them play on yours</h1>
+    <p class="lead">Moonshine streams a game from one PC to another person’s screen over the internet. Sign in with Discord, add your friends, press play. No port forwarding, no setup.</p>
+    <div class="btns">
+      <a class="btn main" id="dlWin" href="https://github.com/IlluminaeX/Moonshine/releases/latest/download/Moonshine-Setup.exe">Download for Windows</a>
+      <a class="btn" id="dlAndroid" href="https://github.com/IlluminaeX/Moonshine/releases/latest/download/Moonshine-Android.apk">Download for Android</a>
+      <a class="btn" href="/web">Play in a browser</a>
+    </div>
+    <div class="ver" id="ver"></div>
+  </section>
+
+  <h2>What you can do</h2>
+  <div class="grid">
+    <div class="card"><h3>Stream a friend’s PC</h3><p>See their game, use your own controller, keyboard or mouse if they allow it. They stay in charge of what you can touch.</p></div>
+    <div class="card"><h3>Share your own PC</h3><p>Turn on hosting and your friends can join. You can be asked every time, or let certain people straight in.</p></div>
+    <div class="card"><h3>Arcade parties</h3><p>Open a party for one game. People join with a code or from the list and get a controller. Chat and voice are built in.</p></div>
+    <div class="card"><h3>Voice calls and messages</h3><p>Call friends alone or in a group, send quick messages, even to people who are offline.</p></div>
+    <div class="card"><h3>Phone, TV and browser</h3><p>Windows PCs host. Play from Windows, Android phones, Android TV, or a Chrome or Edge tab with nothing to install.</p></div>
+    <div class="card"><h3>Invite links</h3><p>Send a one-time link to someone without Moonshine. They play in their browser, and it ends when you end it.</p></div>
+  </div>
+
+  <h2>How it works</h2>
+  <ol>
+    <li>Install Moonshine on your PC and sign in with Discord.</li>
+    <li>Add your friends by their Discord name. They accept.</li>
+    <li>Their PCs show up in your list. Press play and you’re in.</li>
+  </ol>
+  <p style="color:var(--muted)">Moonshine connects the two PCs directly when it can and uses a relay when it can’t, so it works behind most home routers without any changes.</p>
+
+  <h2>Questions</h2>
+  <details><summary>Do I need to pay for anything?</summary><p>No. Moonshine is free and open source.</p></details>
+  <details><summary>What does my friend need?</summary><p>Nothing, if they use the browser link. For the best quality they install Moonshine, or the Android app on a phone or TV.</p></details>
+  <details><summary>Can my friends see or control everything on my PC?</summary><p>Only what you allow. New people get a controller by default. Mouse, keyboard, files and the clipboard are turned on one person at a time, and you can ask to approve every join.</p></details>
+  <details><summary>Which PCs can host?</summary><p>Windows PCs with a graphics card that can record the screen and encode video, which is almost any recent one.</p></details>
+  <details><summary>Is it safe?</summary><p>Sign-in goes through Discord, only people you add can reach your PC, and every connection is encrypted. The code is public, so anyone can check it.</p></details>
+
+  <footer>
+    <span>Moonshine is open source (GPL-3.0), built on Apollo, Moonlight and Artemis.</span>
+    <span><a href="https://github.com/IlluminaeX/Moonshine">Source code</a> · <a href="https://github.com/IlluminaeX/Moonshine/releases">All releases</a> · <a href="/web">Browser player</a></span>
+  </footer>
+</div>
+<script>
+  // Show the newest version, if GitHub answers; the download buttons work either way
+  fetch('https://api.github.com/repos/IlluminaeX/Moonshine/releases/latest').then((r) => (r.ok ? r.json() : null)).then((rel) => {
+    if (!rel || !rel.tag_name) return;
+    const when = rel.published_at ? new Date(rel.published_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : '';
+    document.getElementById('ver').textContent = `Latest version ${rel.tag_name.replace(/^v/, '')}${when ? `, released ${when}` : ''}`;
+  }).catch(() => {});
+</script>
+</body>
+</html>

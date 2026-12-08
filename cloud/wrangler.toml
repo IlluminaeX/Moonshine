@@ -51,6 +51,15 @@ new_sqlite_classes = ["PartyRoom"]
 tag = "v3"
 new_sqlite_classes = ["CallRoom"]
 
+# One per browser play session: passes the stream's set-up between the browser and the PC
+[[durable_objects.bindings]]
+name = "WEB"
+class_name = "WebRoom"
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["WebRoom"]
+
 # Closes parties whose host went quiet and forgets expired rows
 [triggers]
 crons = ["*/2 * * * *"]

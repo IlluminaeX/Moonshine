@@ -47,6 +47,9 @@
 //   GET  /call/ws?ticket=T&call=C        WebSocket of one call: who's in it, and the voice set-up between them.
 //                                        Party voice is call "p<party id>", open to the party's host and members
 //   GET  /join/<secret>                  the page a link opens in a browser
+//   GET  /web                            the browser player (#invite=<secret>, #party=<code>; #t=<token> after sign-in)
+//   POST /web/start {device, name}       browser: ask a PC for a stream { room }; the PC is told "web-start"
+//   GET  /web/ws?ticket=T&room=R         WebSocket: that stream's set-up between the browser and the PC
 //
 // Direct connections: the two PCs swap their public addresses and keys through here (over the live
 // link), then connect to each other straight through their routers. Only friends (or the same person)
@@ -59,6 +62,8 @@
 // loses its link shows offline within seconds instead of after the reporting window.
 
 import { DurableObject } from 'cloudflare:workers';
+import WEB_PAGE from './web.html';
+import HOME_PAGE from './home.html';
 
 // A PC with its live link up reports every 5 minutes (every minute without it), and at once when
 // something changes. Missing reports for this long counts as offline even if no "bye" came.
@@ -74,7 +79,7 @@ const MESSAGES_SINCE = '0.3.0'; // the first Moonshine that shows quick messages
 function compareVersions(a, b) {
   const p = (v) => String(v || '0').split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
   const x = p(a); const y = p(b);
-  for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
   return 0;
 }
 
@@ -131,7 +136,22 @@ async function authenticate(env, request) {
   ).bind(await sha256(token)).first();
 }
 
-/** Finish a sign-in: find or make the user, give this PC a token, and hand it to the waiting app. */
+/**
+ * A sign-in started by the browser player (/web) has a session id starting with "web-". Its token is handed
+ * straight back to the browser that signed in (in the address after #, which never reaches a server), never
+ * through /auth/poll, so nobody else can collect a login by getting someone to open a sign-in link.
+ */
+const isWebSession = (s) => s.startsWith('web-');
+/** A sign-in that started on the short address (web-p-) goes back there; every other one comes back here. */
+const SHORT_SITE = 'https://moonshine-streaming.pages.dev';
+
+/** A browser sign-in is finished: back to the player, with the token for its page only. */
+async function finishWebLogin(env, url, session, token) {
+  await env.DB.prepare('DELETE FROM logins WHERE session = ?').bind(session).run();
+  return new Response(null, { status: 302, headers: { Location: `${session.startsWith('web-p-') ? SHORT_SITE : url.origin}/web#t=${token}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+}
+
+/** Finish a sign-in: find or make the user, give this PC a token, and hand it to the waiting app. Returns the token. */
 async function completeLogin(env, session, externalId, avatar = '') {
   const now = Date.now();
   let user = await env.DB.prepare('SELECT id, username FROM users WHERE discord_id = ?').bind(externalId).first();
@@ -143,10 +163,12 @@ async function completeLogin(env, session, externalId, avatar = '') {
   await env.DB.prepare('UPDATE users SET avatar = ? WHERE id = ?').bind(AVATAR_HASH.test(avatar || '') ? avatar : '', user.id).run();
   const token = randomToken();
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO devices (user_id, token_hash, created, last_seen) VALUES (?, ?, ?, ?)')
-      .bind(user.id, await sha256(token), now, now),
-    env.DB.prepare('UPDATE logins SET token = ? WHERE session = ?').bind(token, session),
+    // A browser is a "web" device: never listed as a PC or phone, never rung
+    env.DB.prepare('INSERT INTO devices (user_id, token_hash, created, last_seen, kind) VALUES (?, ?, ?, ?, ?)')
+      .bind(user.id, await sha256(token), now, now, isWebSession(session) ? 'web' : ''),
+    env.DB.prepare('UPDATE logins SET token = ? WHERE session = ?').bind(isWebSession(session) ? null : token, session),
   ]);
+  return token;
 }
 
 /**
@@ -240,7 +262,8 @@ async function discordCallback(env, url) {
     await env.DB.prepare('UPDATE logins SET error = ? WHERE session = ?').bind('discord', session).run();
     return page('Discord sign-in failed', 'Close this tab and try again from Moonshine.', 502);
   }
-  await completeLogin(env, session, `discord:${discordUser.id}`, discordUser.avatar || '');
+  const token = await completeLogin(env, session, `discord:${discordUser.id}`, discordUser.avatar || '');
+  if (isWebSession(session)) return finishWebLogin(env, url, session, token);
   return page('You’re signed in', 'Go back to Moonshine. You can close this tab.');
 }
 
@@ -251,13 +274,14 @@ async function devLogin(env, url) {
   const id = url.searchParams.get('id') || '';
   if (!validSession(session) || !/^[a-z0-9]{1,20}$/.test(id)) return fail(400, 'bad request');
   await env.DB.prepare('INSERT OR IGNORE INTO logins (session, created) VALUES (?, ?)').bind(session, Date.now()).run();
-  await completeLogin(env, session, `dev:${id}`);
+  const token = await completeLogin(env, session, `dev:${id}`);
+  if (isWebSession(session)) return finishWebLogin(env, url, session, token);
   return page('You’re signed in', 'Test sign-in.');
 }
 
 async function pollLogin(env, url) {
   const session = url.searchParams.get('session');
-  if (!validSession(session)) return fail(400, 'bad session');
+  if (!validSession(session) || isWebSession(session)) return fail(400, 'bad session');
   const login = await env.DB.prepare('SELECT created, token, error FROM logins WHERE session = ?').bind(session).first();
   if (!login || Date.now() - login.created > LOGIN_TTL_MS) return fail(410, 'expired');
   if (login.error) {
@@ -312,7 +336,7 @@ async function presence(env, ctx, me, body, request) {
     busy: !phone && body.busy ? 1 : 0,
     guests: phone ? 0 : Math.min(Math.max(Number(body.guests) || 0, 0), 64),
     tunnel: body.tunnel ? 1 : 0,
-    version: /^\d{1,4}\.\d{1,4}\.\d{1,4}(\.\d{1,4})?(-[\w.]{1,20})?$/.test(String(body.version || '')) ? String(body.version) : '',
+    version: /^\d{1,4}(\.\d{1,4}){2,7}(-[\w.]{1,20})?$/.test(String(body.version || '')) ? String(body.version) : '',
     game: phone ? '' : cleanText(body.game, 80),
     kind,
     dnd: body.dnd ? 1 : 0,
@@ -363,7 +387,7 @@ async function reportProblem(env, me, body) {
   const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM problem_reports WHERE user_id = ? AND created > ?').bind(me.user_id, Date.now() - 3600000).first();
   if (recent.n >= 5) return fail(429, 'You have sent a few reports already. Try again in a while.');
   const platform = ['pc', 'phone', 'tv'].includes(body.platform) ? body.platform : 'pc';
-  const version = /^\d{1,4}\.\d{1,4}\.\d{1,4}(\.\d{1,4})?$/.test(String(body.version || '')) ? String(body.version) : '';
+  const version = /^\d{1,4}(\.\d{1,4}){2,7}$/.test(String(body.version || '')) ? String(body.version) : '';
   await env.DB.prepare('INSERT INTO problem_reports (user_id, platform, version, note, log, created) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(me.user_id, platform, version, cleanText(body.note, 1000), String(body.log || '').slice(0, 20000), Date.now()).run();
   return json({ ok: true });
@@ -378,6 +402,37 @@ async function setPcName(env, me, body) {
   if (!name) await env.DB.prepare('DELETE FROM pc_names WHERE user_id = ? AND host_uuid = ?').bind(me.user_id, uuid).run();
   else await env.DB.prepare('INSERT INTO pc_names (user_id, host_uuid, name) VALUES (?, ?, ?) ON CONFLICT(user_id, host_uuid) DO UPDATE SET name = excluded.name').bind(me.user_id, uuid, name).run();
   return json({ ok: true });
+}
+
+/**
+ * Settings that follow your account (PC app, browser): what each one may hold. A device sends only what changed;
+ * the newest change to each setting wins. Kept in the account's live-link object, not the database.
+ */
+const SETTING_CHECKS = {
+  fps: (v) => typeof v === 'string' && /^([0-9]{2,3})?$/.test(v),
+  bitrateMbps: (v) => typeof v === 'number' && v >= 0 && v <= 150,
+  mouse: (v) => v === 'desktop' || v === 'game',
+  joinSound: (v) => typeof v === 'string' && /^[a-z0-9-]{1,24}$/.test(v),
+  overlayMode: (v) => v === 'off' || v === 'compact' || v === 'full',
+  overlayCorner: (v) => typeof v === 'string' && /^[a-z-]{3,20}$/.test(v),
+  overlayOpacity: (v) => Number.isInteger(v) && v >= 10 && v <= 100,
+};
+for (const k of ['joinNotice', 'joinSoundOn', 'callNoise', 'callMuteKey', 'streamButton', 'friendAlerts', 'shareGame', 'discordStatus', 'muteOnFocusLoss', 'autoReconnect']) {
+  SETTING_CHECKS[k] = (v) => typeof v === 'boolean';
+}
+
+/** GET: every synced setting as { name: { v, t } }. POST { changes: { name: value } }: save those, return all. */
+async function accountSettings(env, me, body, post) {
+  if (me.guest) return fail(403, 'Not available to guests.');
+  const changes = {};
+  if (post) {
+    for (const [k, v] of Object.entries(body.changes && typeof body.changes === 'object' ? body.changes : {})) {
+      if (Object.hasOwn(SETTING_CHECKS, k) && SETTING_CHECKS[k](v)) changes[k] = v;
+    }
+  }
+  const hub = env.HUB.get(env.HUB.idFromName(String(me.user_id)));
+  const res = await hub.fetch('https://hub/settings', { method: 'POST', body: JSON.stringify(changes) });
+  return json({ settings: await res.json() });
 }
 
 /** Your volume boost for a PC (1 to 10; 1 = off), kept so your other devices play it the same. */
@@ -1031,6 +1086,14 @@ export class Hub extends DurableObject {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === '/settings') { // this account's synced settings: { name: { v, t } }
+      const saved = (await this.ctx.storage.get('settings')) || {};
+      const changes = await request.json();
+      const now = Date.now();
+      for (const [k, v] of Object.entries(changes)) saved[k] = { v, t: now };
+      if (Object.keys(changes).length) await this.ctx.storage.put('settings', saved);
+      return Response.json(saved);
+    }
     if (url.pathname === '/connect') {
       const device = url.searchParams.get('device') || '';
       const user = url.searchParams.get('user') || '';
@@ -1269,6 +1332,8 @@ async function joinPage(env, secret) {
   return wrap(`<h1 style="color:#f0708c;font-size:24px">${who} invited you to play</h1>
 <p style="color:#b6a6bd">Moonshine streams a game from their PC to yours. This link works once.</p>
 <p><a href="moonshine://join/${secret}" style="${button}background:#d6405f;color:#fff">Open in Moonshine</a></p>
+<p><a href="/web#invite=${secret}" style="${button}background:#271e30;color:#f7f1f3">Play in your browser</a></p>
+<p style="color:#b6a6bd;font-size:13px">No install: the game streams into a browser tab (best in Chrome or Edge).</p>
 ${getMoonshine()}`);
 }
 
@@ -1313,6 +1378,7 @@ function partyPage(url) {
 <div id="fallback" style="display:none">
 <p style="color:#b6a6bd;font-size:14px">Nothing opened? Moonshine may not be installed here yet, or it needs updating.</p>
 <p><a href="${esc(open)}" style="${button}background:#d6405f;color:#fff">Open Moonshine</a></p>
+<p><a href="/web#party=${c}" style="${button}background:#271e30;color:#f7f1f3">Play in your browser</a></p>
 <p><a href="${RELEASES_URL}" style="${button}background:#271e30;color:#f7f1f3">Get Moonshine</a></p>
 </div>
 <script>var left=false;function gone(){left=true}addEventListener('blur',gone);addEventListener('pagehide',gone);document.addEventListener('visibilitychange',function(){if(document.hidden)gone()});location.href=${JSON.stringify(open).replace(/</g, '\u003c')};setTimeout(function(){if(!left)document.getElementById('fallback').style.display='block'},2500)</script>`
@@ -1981,6 +2047,164 @@ export class CallRoom extends DurableObject {
   }
 }
 
+// ---- Playing in a browser ---------------------------------------------------------------------------
+//
+// The browser player (/web) asks to play a PC it may reach (POST /web/start: the same friend, own PC, invite
+// guest and party rules as a direct connection). The service makes a room, tells the host PC (hub message
+// "web-start"), and both sides open the room's socket (GET /web/ws). The room only passes their messages to
+// each other: the video set-up and, after that, nothing. The stream itself goes straight from the host PC
+// to the browser (or through the relay), never through here. The host's Moonshine decides what this person
+// may do there, and the host engine enforces it, exactly as for an installed Moonshine.
+
+const WEB_SINCE = '0.9.6'; // the first Moonshine (on the host PC) that can be played from a browser
+const WEB_ROOM_WAIT_MS = 2 * 60 * 1000; // both sides must arrive within this
+const webRoom = (env, id) => env.WEB.get(env.WEB.idFromName(id));
+const validRoom = (r) => typeof r === 'string' && /^[A-Za-z0-9_-]{20,32}$/.test(r);
+
+/** The browser player. Everything it shows is set as text by its own script, and it only talks to this service. */
+const webPage = (url) => new Response(WEB_PAGE.replaceAll('__WEB_SINCE__', WEB_SINCE), {
+  headers: {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Referrer-Policy': 'no-referrer',
+    'X-Frame-Options': 'DENY',
+    'Content-Security-Policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' ${url.protocol === 'https:' ? 'wss' : 'ws'}://${url.host}; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+    'Permissions-Policy': 'gamepad=(self), fullscreen=(self)',
+  },
+});
+
+async function webStart(env, me, body) {
+  const target = await reachableDevice(env, me, body.device);
+  if (!target) return fail(404, 'That PC isn’t one you can play.');
+  const dev = await env.DB.prepare('SELECT kind, version, host_uuid, hosting, last_seen FROM devices WHERE id = ?').bind(target.id).first();
+  if (!dev || dev.kind || !dev.host_uuid) return fail(404, 'That PC isn’t one you can play.');
+  if (Date.now() - dev.last_seen >= ONLINE_MS) return fail(409, 'That PC is offline.');
+  if (!dev.hosting) return fail(409, 'That PC isn’t sharing right now.');
+  if (compareVersions(dev.version, WEB_SINCE) < 0) {
+    return fail(409, `That PC needs Moonshine ${WEB_SINCE} or newer before it can be played in a browser.`);
+  }
+  const room = randomToken(16);
+  await webRoom(env, room).fetch('https://web/init', { method: 'POST', body: JSON.stringify({ viewer: me.device_id, host: target.id }) });
+  const name = cleanText(body.name, 40) || 'Browser';
+  const inv = me.guest ? await guestInvite(env, me.user_id) : null;
+  const sent = await pushTo(env, target, {
+    type: 'web-start',
+    room,
+    from: me.guest
+      ? { username: 'Guest', device: me.device_id, name, guest: true, invite: inv ? inv.id : 0 }
+      : { username: me.username || '', device: me.device_id, name, ...(target.party ? { party: target.party, user: me.user_id } : {}) },
+  });
+  if (!sent) return fail(409, 'Their Moonshine isn’t connected right now.');
+  return json({ room });
+}
+
+/** A room's socket, for the browser that asked or the PC it asked (a one-time pass from /hub/ticket). */
+async function webConnect(env, request, url) {
+  if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return fail(426, 'WebSocket only');
+  const ticket = url.searchParams.get('ticket') || '';
+  const room = url.searchParams.get('room') || '';
+  if (!validSession(ticket) || !validRoom(room)) return fail(401, 'Sign in again.');
+  const row = await env.DB.prepare('DELETE FROM hub_tickets WHERE ticket = ? RETURNING device_id, user_id, created').bind(ticket).first();
+  if (!row || Date.now() - row.created > TICKET_TTL_MS) return fail(401, 'Sign in again.');
+  const user = await env.DB.prepare('SELECT banned FROM users WHERE id = ?').bind(row.user_id).first();
+  if (!user || user.banned) return fail(403, 'Not available.');
+  return webRoom(env, room).fetch(`https://web/connect?device=${row.device_id}`, { headers: request.headers });
+}
+
+/**
+ * One browser play session: two sockets at most, tagged "viewer" (the browser) and "host" (the PC). Messages
+ * from one side go to the other as they are. Storage holds which devices may come in; it is wiped once both
+ * have left, or if they never both turned up.
+ */
+export class WebRoom extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
+
+  open(role) {
+    return this.ctx.getWebSockets(role).filter((ws) => ws.readyState === WebSocket.READY_STATE_OPEN);
+  }
+
+  send(sockets, text) {
+    for (const ws of sockets) {
+      try { ws.send(text); } catch { /* closing */ }
+    }
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/init' && request.method === 'POST') {
+      const { viewer, host } = await request.json();
+      await this.ctx.storage.put('room', { viewer: Number(viewer), host: Number(host), created: Date.now() });
+      await this.ctx.storage.setAlarm(Date.now() + WEB_ROOM_WAIT_MS);
+      return new Response('ok');
+    }
+    if (url.pathname === '/connect') {
+      const room = await this.ctx.storage.get('room');
+      if (!room) return new Response('This play session has ended.', { status: 410 });
+      const device = Number(url.searchParams.get('device'));
+      const role = device === room.viewer ? 'viewer' : device === room.host ? 'host' : '';
+      if (!role) return new Response('not in this room', { status: 403 });
+      // One socket per side: a reconnect replaces the old one
+      for (const old of this.ctx.getWebSockets(role)) {
+        try { old.close(4000, 'replaced'); } catch { /* closing */ }
+      }
+      const pair = new WebSocketPair();
+      this.ctx.acceptWebSocket(pair[1], [role]);
+      pair[1].serializeAttachment({ role });
+      const other = role === 'viewer' ? 'host' : 'viewer';
+      const here = this.open(other).length > 0;
+      pair[1].send(JSON.stringify({ type: 'welcome', role, other: here }));
+      if (here) this.send(this.open(other), JSON.stringify({ type: 'joined' }));
+      if (!room.met && here) await this.ctx.storage.put('room', { ...room, met: true });
+      return new Response(null, { status: 101, webSocket: pair[0] });
+    }
+    return new Response('not found', { status: 404 });
+  }
+
+  async webSocketMessage(ws, raw) {
+    const me = ws.deserializeAttachment();
+    if (!me || typeof raw !== 'string' || raw.length > 65536) return;
+    this.send(this.open(me.role === 'viewer' ? 'host' : 'viewer'), raw);
+  }
+
+  async gone(ws) {
+    const me = ws.deserializeAttachment();
+    if (!me || me.gone) return;
+    ws.serializeAttachment({ ...me, gone: true });
+    const other = this.open(me.role === 'viewer' ? 'host' : 'viewer');
+    if (other.length) {
+      this.send(other, JSON.stringify({ type: 'left', role: me.role }));
+    } else if (!this.open(me.role).some((w) => w !== ws)) {
+      await this.ctx.storage.deleteAll(); // nobody left: the room is over
+    }
+  }
+
+  async webSocketClose(ws) {
+    try { ws.close(1000, 'bye'); } catch { /* already closed */ }
+    await this.gone(ws);
+  }
+
+  async webSocketError(ws) {
+    try { ws.close(1011, 'error'); } catch { /* already closed */ }
+    await this.gone(ws);
+  }
+
+  /** The two sides never both arrived in time: close the room. */
+  async alarm() {
+    const room = await this.ctx.storage.get('room');
+    if (!room || room.met) return;
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(JSON.stringify({ type: 'left', role: 'timeout' }));
+        ws.close(4001, 'timeout');
+      } catch { /* closing */ }
+    }
+    await this.ctx.storage.deleteAll();
+  }
+}
+
 /** Run every few minutes: close parties whose host went quiet and forget what has run out. */
 async function cleanup(env) {
   const now = Date.now();
@@ -1998,7 +2222,7 @@ async function cleanup(env) {
   await cleanupInvites(env);
 }
 
-const GUEST_ROUTES = new Set(['GET /me', 'POST /hub/ticket', 'POST /tunnel/offer', 'POST /tunnel/answer', 'POST /tunnel/relay', 'POST /turn', 'POST /invites/end']);
+const GUEST_ROUTES = new Set(['GET /me', 'POST /hub/ticket', 'POST /tunnel/offer', 'POST /tunnel/answer', 'POST /tunnel/relay', 'POST /turn', 'POST /invites/end', 'POST /web/start']);
 
 export default {
   async scheduled(event, env, ctx) {
@@ -2010,7 +2234,7 @@ export default {
     const route = `${request.method} ${url.pathname}`;
     try {
       switch (route) {
-        case 'GET /': return page('Moonshine', 'This is Moonshine’s friends service. Open the Moonshine app to use it.');
+        case 'GET /': return new Response(HOME_PAGE, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
         case 'GET /auth/discord/start': return await startLogin(env, url);
         case 'GET /auth/discord/callback': return await discordCallback(env, url);
         case 'GET /auth/dev': return await devLogin(env, url);
@@ -2023,6 +2247,8 @@ export default {
         case 'GET /call/ws': return await callConnect(env, request, url);
         case 'GET /play': return playPage(url);
         case 'GET /p': return partyPage(url);
+        case 'GET /web': return webPage(url);
+        case 'GET /web/ws': return await webConnect(env, request, url);
         case 'GET /.well-known/assetlinks.json': return assetLinks();
         default: break;
       }
@@ -2047,6 +2273,8 @@ export default {
         case 'GET /friends/profile': return await friendProfile(env, me, url);
         case 'POST /report-problem': return await reportProblem(env, me, body);
         case 'POST /pcnames': return await setPcName(env, me, body);
+        case 'GET /me/settings': return await accountSettings(env, me, {}, false);
+        case 'POST /me/settings': return await accountSettings(env, me, body, true);
         case 'POST /pcvolume': return await setPcVolume(env, me, body);
         case 'GET /friends/avatar': return await avatarPicture(env, me, url);
         case 'POST /friends/request': return await requestFriend(env, ctx, me, body);
@@ -2077,6 +2305,7 @@ export default {
         case 'POST /party/mute': return await muteInParty(env, me, body);
         case 'POST /party/report': return await reportParty(env, me, body);
         case 'POST /me/block': return await blockUser(env, me, body);
+        case 'POST /web/start': return await webStart(env, me, body);
         case 'POST /call/start': return await startCall(env, me, body);
         case 'POST /call/invite': return await inviteToCall(env, me, body);
         case 'POST /call/decline': return await declineCall(env, me, body);

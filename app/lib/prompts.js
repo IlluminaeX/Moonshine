@@ -75,13 +75,11 @@ function showNext() {
     // A PIN has to be typed, so that prompt takes focus; the others must not steal a keypress.
     if (spec.pin) win.show();
     else win.showInactive();
-    win.moveTop();
     win.flashFrame(true);
     // A full-screen app can pull itself back to the front; keep reclaiming the top while this is up
     const keepOnTop = setInterval(() => {
       if (win.isDestroyed()) { clearInterval(keepOnTop); return; }
-      win.setAlwaysOnTop(true, "screen-saver");
-      win.moveTop();
+      win.setAlwaysOnTop(true, "screen-saver"); // not moveTop(): it raises without the no-activate flag and can minimise a game
     }, 1000);
     win.once("closed", () => clearInterval(keepOnTop));
     if (!spec.sound) shell.beep(); // a prompt with its own sound plays it (above); 'none' is silent

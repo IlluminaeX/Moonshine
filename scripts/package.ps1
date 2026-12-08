@@ -21,9 +21,12 @@ Get-ChildItem (Join-Path $moonshine 'locales') -Filter '*.pak' | Where-Object Na
 
 # Give Moonshine.exe its own icon and name, so shortcuts, the taskbar and Task Manager don't show Electron's.
 $version = (Get-Content (Join-Path $root 'app\package.json') -Raw | ConvertFrom-Json).version
+# Windows file versions hold four numbers; the full version stays in the version text
+$winVersion = (($version -split '-')[0] -split '\.' | Select-Object -First 4) -join '.'
 & (Join-Path $root 'app\node_modules\rcedit\bin\rcedit-x64.exe') (Join-Path $moonshine 'Moonshine.exe') `
     --set-icon (Join-Path $root 'app\assets\moonshine.ico') `
-    --set-file-version $version --set-product-version $version `
+    --set-file-version $winVersion --set-product-version $winVersion `
+    --set-version-string ProductVersion $version `
     --set-version-string ProductName 'Moonshine' `
     --set-version-string FileDescription 'Moonshine' `
     --set-version-string CompanyName 'Moonshine' `
@@ -59,6 +62,12 @@ if (Test-Path (Join-Path $ownPlayer 'Moonlight.exe')) {
 }
 # Installed system-wide it must not run in portable mode (Program Files isn't writable).
 Remove-Item (Join-Path $moonlight 'portable.dat') -ErrorAction SilentlyContinue
+
+# Browser play helper (build-web.ps1): one file, it only needs Windows' own DLLs.
+$webHelper = Join-Path $root 'build\web\moonshine-web.exe'
+if (-not (Test-Path $webHelper)) { throw 'No browser play helper found. Run scripts/build-web.ps1 first.' }
+New-Item -ItemType Directory -Force (Join-Path $moonshine 'web') | Out-Null
+Copy-Item $webHelper (Join-Path $moonshine 'web\moonshine-web.exe')
 
 # Apollo: the cpack ZIP from build-apollo.ps1 -Package.
 $zip = Get-ChildItem (Join-Path $root 'build\apollo\cpack_artifacts') -Filter '*.zip' -ErrorAction SilentlyContinue |

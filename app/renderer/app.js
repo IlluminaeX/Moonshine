@@ -2196,7 +2196,7 @@ function dotsContent() {
 /** Show the Host tab. With `statusOnly`, the rest of the tab is only redrawn when something changed. */
 async function loadHost(statusOnly = false) {
   const s = await host.status();
-  const snapshot = JSON.stringify([s.service, s.tailscale, s.tailscaleInstalled, s.loginNeeded, Boolean(s.audio), s.paused, s.off, s.newDevicePerm]);
+  const snapshot = JSON.stringify([s.service, s.tailscale, s.tailscaleInstalled, s.loginNeeded, s.audio && [s.audio.mode, s.audio.app], s.paused, s.off, s.newDevicePerm]);
   if (statusOnly && snapshot === hostSnapshot) return;
   hostSnapshot = snapshot;
   if (s.service === 'running') loadBandwidth();
@@ -2597,7 +2597,8 @@ $('#save-audio').addEventListener('click', (e) => busy(e.target, 'Applying…', 
   await host.setAudio(audioMode, apps);
   audioSaved = `${audioMode}|${apps}`;
   toast('Audio settings saved. Host restarting…');
-  setTimeout(loadHost, 4000);
+  // The host is away for a few seconds: look again until it is back, so the panel never stays out of date
+  for (const wait of [4000, 8000, 14000]) setTimeout(() => loadHost().catch(() => {}), wait);
 }));
 
 $('#toggle-service').addEventListener('click', async (e) => {

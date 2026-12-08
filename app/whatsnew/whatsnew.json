@@ -2,6 +2,28 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.6.1",
+      "new": [
+        "Your settings (stream quality, sounds, call options and more) now follow your account between this app and the browser player.",
+        "Your own devices, including your own browser, get full control of your PC automatically."
+      ],
+      "fixes": [
+        "Game sound no longer goes quiet for a while when you leave one app out of the stream.",
+        "A request to stream no longer pulls a full-screen game out of full screen.",
+        "The audio list on the Host tab now updates by itself after you change it."
+      ]
+    },
+    {
+      "version": "0.9.6",
+      "new": [
+        "Play in a browser: friends, invite link guests and party members can play your PC from Chrome or Edge, with nothing to install.",
+        "Browser players follow the same rules as the app: you’re asked first if you set that, and party members only get a controller."
+      ],
+      "fixes": [
+        "Starting a game for someone who joins by the game’s name alone now really starts it."
+      ]
+    },
+    {
       "version": "0.9.5",
       "new": [
         "Message friends who are offline: they get it the next time Moonshine opens.",

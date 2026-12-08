@@ -45,6 +45,7 @@ AutoCloseWindow true ; go straight from installing to the finish page
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Moonshine"
 !define INVITE_RULE "Moonshine invites (Tailscale)"
 !define TUNNEL_RULE "Moonshine direct connections"
+!define WEB_RULE "Moonshine browser play"
 
 ; Moonshine's palette (app/renderer/style.css). COLORREF values are 0x00BBGGRR.
 !define BG "0E0A14"
@@ -546,6 +547,9 @@ Section "-Moonshine files" SEC_FILES
   ; Moonshine may receive them without Windows asking. Deleted first so reinstalls don't stack copies.
   nsExec::ExecToLog /TIMEOUT=180000 'netsh advfirewall firewall delete rule name="${TUNNEL_RULE}"'
   nsExec::ExecToLog /TIMEOUT=180000 'netsh advfirewall firewall add rule name="${TUNNEL_RULE}" dir=in action=allow program="$INSTDIR\Moonshine.exe" protocol=UDP enable=yes profile=any'
+  ; The same for the browser play helper, which sends the stream to a friend's browser.
+  nsExec::ExecToLog /TIMEOUT=180000 'netsh advfirewall firewall delete rule name="${WEB_RULE}"'
+  nsExec::ExecToLog /TIMEOUT=180000 'netsh advfirewall firewall add rule name="${WEB_RULE}" dir=in action=allow program="$INSTDIR\web\moonshine-web.exe" protocol=UDP enable=yes profile=any'
 
   ; An unticked box also removes that shortcut if an earlier install made it.
   ${If} $StartShortcut == 1
@@ -659,6 +663,7 @@ Section "Uninstall"
   nsExec::ExecToLog /TIMEOUT=180000 'taskkill /im Moonshine.exe /f'
   nsExec::ExecToLog /TIMEOUT=180000 'netsh advfirewall firewall delete rule name="${INVITE_RULE}"'
   nsExec::ExecToLog /TIMEOUT=180000 'netsh advfirewall firewall delete rule name="${TUNNEL_RULE}"'
+  nsExec::ExecToLog /TIMEOUT=180000 'netsh advfirewall firewall delete rule name="${WEB_RULE}"'
 
   ; The host: its service, firewall rule and (with the folder below) its settings and paired devices.
   nsExec::ExecToLog /TIMEOUT=180000 '"$INSTDIR\host\scripts\delete-firewall-rule.bat"'

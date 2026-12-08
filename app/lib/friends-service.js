@@ -122,6 +122,8 @@ const respond = (username, accept) => call('POST', '/friends/respond', { usernam
 const remove = (username) => call('POST', '/friends/remove', { username });
 const setPcName = (hostUuid, name) => call('POST', '/pcnames', { hostUuid, name });
 const setPcVolume = (hostUuid, value) => call('POST', '/pcvolume', { hostUuid, value });
+const getSettings = () => call('GET', '/me/settings');
+const saveSettings = (changes) => call('POST', '/me/settings', { changes });
 const setNickname = (username, nickname) => call('POST', '/friends/nickname', { username, nickname });
 const reportProblem = (body) => call('POST', '/report-problem', body);
 const profile = (username) => call('GET', `/friends/profile?username=${encodeURIComponent(username)}`);
@@ -183,7 +185,7 @@ async function avatar(username) {
 }
 
 module.exports = {
-  configured, signedIn, signIn, cancelSignIn, signOut, setUsername, reportPresence, setPcName, setPcVolume, friends, request, respond, remove,
+  configured, signedIn, signIn, cancelSignIn, signOut, setUsername, reportPresence, setPcName, setPcVolume, getSettings, saveSettings, friends, request, respond, remove,
   setNickname, reportProblem, profile, sendMessage, sendPlayInvite, answerPlayInvite, sendFileOffer, answerFileOffer, avatar,
   hubTicket, tunnelOffer, tunnelAnswer, tunnelRelay, turnCredentials, SERVICE_URL,
   createInvite, listInvites, revokeInvite, endInvite, redeemInvite,
