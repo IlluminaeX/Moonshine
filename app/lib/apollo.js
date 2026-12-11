@@ -382,6 +382,11 @@ async function saveApp(appEntry) {
   return api('POST', '/api/apps', appEntry);
 }
 
+/** Put the applications in this order (a list of their ids): it is the order everyone sees. */
+async function reorderApps(order) {
+  return api('POST', '/api/apps/reorder', { order });
+}
+
 async function deleteApp(uuid) {
   return api('POST', '/api/apps/delete', { uuid });
 }
@@ -444,6 +449,7 @@ module.exports = {
   getApps,
   saveApp,
   deleteApp,
+  reorderApps,
   launchApp,
   closeApp,
   getLogs,

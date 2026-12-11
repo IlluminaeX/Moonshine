@@ -2,6 +2,15 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.6.6",
+      "new": [
+        "A game’s own mouse pointer now stays on the stream. Windows’ normal pointer is still left out, and your own pointer hides while the game’s shows.",
+        "Settings > Applications shows your apps as cards with their pictures. Drag them to change the order everyone sees, use the cog for an app’s settings and the red bin to delete it.",
+        "Rename a friend’s PC from the gear on their card."
+      ],
+      "fixes": []
+    },
+    {
       "version": "0.9.6.5",
       "new": [
         "Your own mouse pointer is now the normal way to use the mouse on a friend’s stream. In a game that hides the pointer to turn the camera, it switches to the camera mouse by itself and back again.",

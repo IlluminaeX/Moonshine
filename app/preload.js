@@ -32,6 +32,8 @@ contextBridge.exposeInMainWorld('moonshine', {
     getApps: invoke('apollo:getApps'),
     saveApp: invoke('apollo:saveApp'),
     deleteApp: invoke('apollo:deleteApp'),
+    reorderApps: invoke('apollo:reorderApps'),
+    appImages: invoke('apollo:appImages'),
     launchApp: invoke('apollo:launchApp'),
     closeApp: invoke('apollo:closeApp'),
     getLogs: invoke('apollo:getLogs'),

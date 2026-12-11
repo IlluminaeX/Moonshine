@@ -1507,6 +1507,19 @@ ipcMain.handle('apollo:saveConfig', async (_e, changes) => {
 ipcMain.handle('apollo:getApps', () => apolloCall(() => apollo.getApps()));
 ipcMain.handle('apollo:saveApp', (_e, entry) => apolloCall(() => apollo.saveApp(entry)));
 ipcMain.handle('apollo:deleteApp', (_e, uuid) => apolloCall(() => apollo.deleteApp(uuid)));
+ipcMain.handle('apollo:reorderApps', (_e, order) => apolloCall(() => apollo.reorderApps(order)));
+// The pictures of this PC's applications, as data addresses (they are small .png files on this PC)
+ipcMain.handle('apollo:appImages', (_e, names) => {
+  const assets = [path.join(path.dirname(app.getPath('exe')), 'host', 'assets'), path.join(__dirname, '..', 'build', 'apollo', 'assets')];
+  const out = {};
+  for (const name of Array.isArray(names) ? names.slice(0, 200) : []) {
+    const wanted = String(name || '');
+    if (!/\.png$/i.test(wanted)) continue;
+    const file = [...assets.map((dir) => path.join(dir, wanted)), wanted].find((p) => { try { return fs.statSync(p).size < 3e6; } catch { return false; } });
+    if (file) out[wanted] = 'data:image/png;base64,' + fs.readFileSync(file).toString('base64');
+  }
+  return out;
+});
 ipcMain.handle('apollo:launchApp', (_e, uuid) => apolloCall(() => apollo.launchApp(uuid)));
 ipcMain.handle('apollo:closeApp', () => apolloCall(() => apollo.closeApp()));
 ipcMain.handle('apollo:getLogs', () => apolloCall(() => apollo.getLogs()));

@@ -4762,7 +4762,7 @@ index b649971b..cc478f12 100644
          // Clear buttons down on this gamepad
          LiSendMultiControllerEvent(state->index, m_GamepadMask,
 diff --git a/app/streaming/input/input.cpp b/app/streaming/input/input.cpp
-index 2597f998..20aa0294 100644
+index 2597f998..19857f8c 100644
 --- a/app/streaming/input/input.cpp
 +++ b/app/streaming/input/input.cpp
 @@ -1,6 +1,7 @@
@@ -4823,7 +4823,7 @@ index 2597f998..20aa0294 100644
      for (int i = 0; i < MAX_GAMEPADS; i++) {
          if (m_GamepadState[i].mouseEmulationTimer != 0) {
              Session::get()->notifyMouseEmulationMode(false);
-@@ -299,6 +329,120 @@ bool SdlInputHandler::isCaptureActive()
+@@ -299,6 +329,140 @@ bool SdlInputHandler::isCaptureActive()
      return m_FakeMouseCaptureActive;
  }
  
@@ -4833,7 +4833,7 @@ index 2597f998..20aa0294 100644
 +    bool wasCaptured = isCaptureActive();
 +    setCaptureActive(false);
 +    m_AbsoluteMouseMode = absolute;
-+    m_MouseCursorCapturedVisibilityState = absolute ? SDL_ENABLE : SDL_DISABLE;
++    m_MouseCursorCapturedVisibilityState = (absolute && !m_HostCursorCustom) ? SDL_ENABLE : SDL_DISABLE;
 +    if (wasCaptured) {
 +        setCaptureActive(true);
 +    }
@@ -4856,6 +4856,15 @@ index 2597f998..20aa0294 100644
 +    }
 +}
 +
++void SdlInputHandler::setHostCursorCustom(bool custom)
++{
++    m_HostCursorCustom = custom;
++    if (m_AbsoluteMouseMode && m_HostMouseAllowed && m_Window != nullptr && isCaptureActive()) {
++        m_MouseCursorCapturedVisibilityState = custom ? SDL_DISABLE : SDL_ENABLE;
++        SDL_ShowCursor(m_MouseCursorCapturedVisibilityState);
++    }
++}
++
 +void SdlInputHandler::startCursorWatch(NvComputer* computer)
 +{
 +    if (!qEnvironmentVariableIsSet("MOONSHINE_CONTROL_FILE") || m_CursorThread.joinable()) {
@@ -4863,10 +4872,21 @@ index 2597f998..20aa0294 100644
 +    }
 +    m_CursorThread = std::thread([this, computer]() {
 +        int last = 0;
++        int lastCustom = 0;
 +        while (!m_CursorStop) {
 +            try {
 +                NvHTTP http(computer);
-+                QString value = NvHTTP::getXmlString(http.getServerInfo(NvHTTP::NVLL_NONE, true), "CursorHidden");
++                QString info = http.getServerInfo(NvHTTP::NVLL_NONE, true);
++                QString value = NvHTTP::getXmlString(info, "CursorHidden");
++                QString custom = NvHTTP::getXmlString(info, "CursorCustom");
++                if (!custom.isEmpty() && custom.toInt() != lastCustom) {
++                    lastCustom = custom.toInt();
++                    SDL_Event e = {};
++                    e.type = SDL_USEREVENT;
++                    e.user.code = 108; // SDL_CODE_MOONSHINE_CURSOR_CUSTOM (session.cpp)
++                    e.user.data1 = (void*)(intptr_t)lastCustom;
++                    SDL_PushEvent(&e);
++                }
 +                if (!value.isEmpty() && value.toInt() != last) {
 +                    last = value.toInt();
 +                    SDL_Event e = {};
@@ -4919,7 +4939,7 @@ index 2597f998..20aa0294 100644
 +    // Moonshine: moonlight hides the viewer's own pointer over the video in absolute mode, because it expects the
 +    // PC's pointer to be in the picture. Moonshine hides that one, so the viewer's own pointer stays visible.
 +    // (Set every time: the mode may already have been absolute from the start.)
-+    m_MouseCursorCapturedVisibilityState = m_AbsoluteMouseMode ? SDL_ENABLE : SDL_DISABLE;
++    m_MouseCursorCapturedVisibilityState = (m_AbsoluteMouseMode && !m_HostCursorCustom) ? SDL_ENABLE : SDL_DISABLE;
 +    if (m_Window != nullptr && isCaptureActive()) {
 +        SDL_ShowCursor(m_MouseCursorCapturedVisibilityState);
 +    }
@@ -4944,7 +4964,7 @@ index 2597f998..20aa0294 100644
  void SdlInputHandler::updateKeyboardGrabState()
  {
      bool shouldGrab = m_CaptureSystemKeysMode != StreamingPreferences::CSK_OFF && isCaptureActive();
-@@ -352,7 +496,33 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
+@@ -352,7 +516,33 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
  
  void SdlInputHandler::setCaptureActive(bool active)
  {
@@ -4953,7 +4973,7 @@ index 2597f998..20aa0294 100644
 +    // as Ctrl+Alt+Shift+C does, because the PC's pointer is left out of the picture. (Ctrl+Alt+Shift+C can still hide it.)
 +    static const bool moonshineControl = qEnvironmentVariableIsSet("MOONSHINE_CONTROL_FILE");
 +    if (moonshineControl && active && m_AbsoluteMouseMode) {
-+        m_MouseCursorCapturedVisibilityState = SDL_ENABLE;
++        m_MouseCursorCapturedVisibilityState = m_HostCursorCustom ? SDL_DISABLE : SDL_ENABLE;
 +    }
 +
 +    // Moonshine: tell Moonshine when the stream has the mouse back, so it can close its popup (see Escape in handleKeyEvent)
@@ -4980,7 +5000,7 @@ index 2597f998..20aa0294 100644
          if (m_AbsoluteMouseMode || SDL_SetRelativeMouseMode(SDL_TRUE) < 0) {
              // Relative mouse mode didn't work or was disabled, so we'll just hide the cursor
 diff --git a/app/streaming/input/input.h b/app/streaming/input/input.h
-index 151c69c4..5a0b28f4 100644
+index 151c69c4..8ded8370 100644
 --- a/app/streaming/input/input.h
 +++ b/app/streaming/input/input.h
 @@ -5,6 +5,9 @@
@@ -4993,7 +5013,7 @@ index 151c69c4..5a0b28f4 100644
  struct GamepadState {
      SDL_GameController* controller;
      SDL_JoystickID jsId;
-@@ -146,6 +149,23 @@ public:
+@@ -146,6 +149,24 @@ public:
  
      void setCaptureActive(bool active);
  
@@ -5005,6 +5025,7 @@ index 151c69c4..5a0b28f4 100644
 +    // and back to the viewer's own pointer when it shows again. The host reports it in its server info.
 +    void startCursorWatch(NvComputer* computer);
 +    void setHostCursorHidden(bool hidden);
++    void setHostCursorCustom(bool custom);
 +    void setMouseMode(bool absolute);
 +    void writeMoonshineControl();
 +
@@ -5017,7 +5038,7 @@ index 151c69c4..5a0b28f4 100644
      bool isMouseInVideoRegion(int mouseX, int mouseY, int windowWidth = -1, int windowHeight = -1);
  
      void updateKeyboardGrabState();
-@@ -168,6 +188,8 @@ private:
+@@ -168,6 +189,8 @@ private:
          KeyComboTogglePointerRegionLock,
          KeyComboQuitAndExit,
          KeyComboToggleKeyboardGrab,
@@ -5026,7 +5047,7 @@ index 151c69c4..5a0b28f4 100644
          KeyComboMax
      };
  
-@@ -220,6 +242,12 @@ private:
+@@ -220,6 +243,13 @@ private:
      GamepadState m_GamepadState[MAX_GAMEPADS];
      QSet<uint32_t> m_KeysDown;
      bool m_FakeMouseCaptureActive;
@@ -5036,11 +5057,12 @@ index 151c69c4..5a0b28f4 100644
 +    std::thread m_CursorThread; // Moonshine
 +    std::atomic<bool> m_CursorStop { false };
 +    bool m_AutoRelative = false;
++    bool m_HostCursorCustom = false; // the PC shows a pointer its game made: it stays in the picture, so ours hides
      bool m_KeyboardCaptureActive;
      QString m_OldIgnoreDevices;
      QString m_OldIgnoreDevicesExcept;
 diff --git a/app/streaming/input/keyboard.cpp b/app/streaming/input/keyboard.cpp
-index 29e218da..d8e7da93 100644
+index 29e218da..793ed1d2 100644
 --- a/app/streaming/input/keyboard.cpp
 +++ b/app/streaming/input/keyboard.cpp
 @@ -63,8 +63,7 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
@@ -5059,7 +5081,7 @@ index 29e218da..d8e7da93 100644
          m_AbsoluteMouseMode = !m_AbsoluteMouseMode;
 +        m_AutoRelative = false; // Moonshine: the viewer chose, so the host's pointer no longer decides
 +        if (qEnvironmentVariableIsSet("MOONSHINE_CONTROL_FILE")) { // Moonshine: the viewer keeps their own pointer in this mode
-+            m_MouseCursorCapturedVisibilityState = m_AbsoluteMouseMode ? SDL_ENABLE : SDL_DISABLE;
++            m_MouseCursorCapturedVisibilityState = (m_AbsoluteMouseMode && !m_HostCursorCustom) ? SDL_ENABLE : SDL_DISABLE;
 +        }
  
          // Recapture input
@@ -5114,7 +5136,7 @@ index 29e218da..d8e7da93 100644
      if ((event->state == SDL_PRESSED) &&
              (event->keysym.mod & KMOD_CTRL) &&
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59c..86d88848 100644
+index 40c1e59c..4c836495 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -1,9 +1,11 @@
@@ -5244,7 +5266,7 @@ index 40c1e59c..86d88848 100644
          case SDL_USEREVENT:
              switch (event.user.code) {
              case SDL_CODE_FRAME_READY:
-@@ -2011,6 +2073,12 @@ void Session::exec()
+@@ -2011,6 +2073,15 @@ void Session::exec()
              case SDL_CODE_FLUSH_WINDOW_EVENT_BARRIER:
                  m_FlushingWindowEventsRef--;
                  break;
@@ -5253,6 +5275,9 @@ index 40c1e59c..86d88848 100644
 +                break;
 +            case 107: // Moonshine: that PC hid or showed its pointer
 +                m_InputHandler->setHostCursorHidden((intptr_t)event.user.data1 != 0);
++                break;
++            case 108: // Moonshine: that PC's pointer is one its game made
++                m_InputHandler->setHostCursorCustom((intptr_t)event.user.data1 != 0);
 +                break;
              case SDL_CODE_GAMECONTROLLER_RUMBLE:
                  m_InputHandler->rumble((uint16_t)(uintptr_t)event.user.data1,

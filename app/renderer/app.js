@@ -14,6 +14,7 @@ const ICONS = {
   call: ['M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z'],
   play: ['M6 3v18l15-9z'],
   message: ['M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', 'M8 9h8', 'M8 13h5'],
+  trash: ['M3 6h18', 'M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2', 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6', 'M10 11v6', 'M14 11v6'],
   gear: ['M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'],
 };
 /** A small line icon (names in ICONS), drawn in the text colour. */
@@ -875,25 +876,37 @@ async function loadApolloApps() {
   renderApolloApps();
 }
 
+let appImageCache = {}; // image file name -> data address
+let draggedApp = '';
+
 function renderApolloApps() {
   const list = $('#apollo-apps');
   if (!apolloApps.apps.length) {
     list.replaceChildren(el('div', { className: 'empty', textContent: 'No applications yet.' }));
     return;
   }
+  const missing = apolloApps.apps.map((a) => a['image-path']).filter((p) => p && !(p in appImageCache));
+  if (missing.length) {
+    for (const p of missing) appImageCache[p] = '';
+    window.moonshine.apollo.appImages(missing).then((found) => {
+      Object.assign(appImageCache, found);
+      renderApolloApps();
+    }).catch(() => {});
+  }
   list.replaceChildren(...apolloApps.apps.map((a) => {
     const running = a.uuid && a.uuid === apolloApps.current_app;
-    const what = a.cmd || (a.detached && a.detached[0]) || 'Desktop';
-    const edit = el('button', { className: 'secondary', textContent: 'Edit' });
-    edit.addEventListener('click', () => openAppEditor(a));
+    const art = el('div', { className: 'art' });
+    const image = appImageCache[a['image-path']];
+    if (image) art.style.backgroundImage = `url("${image}")`;
+    else art.textContent = a.name.slice(0, 1).toUpperCase();
     const launch = el('button', { className: 'secondary', textContent: running ? 'Close' : 'Launch' });
     launch.addEventListener('click', () => apolloAction(launch, running ? 'Closing…' : 'Launching…', async () => {
       const res = running ? await apollo.closeApp() : await apollo.launchApp(a.uuid);
       if (res.ok) setTimeout(loadApolloApps, 1500);
       return res;
     }));
-    const remove = el('button', { className: 'danger', textContent: 'Delete' });
-    remove.addEventListener('click', () => {
+    const edit = iconButton('gear', `Settings for ${a.name}`, () => openAppEditor(a));
+    const remove = iconButton('trash', `Delete ${a.name}`, () => {
       if (!confirm(`Delete “${a.name}” from this PC’s applications?`)) return;
       apolloAction(remove, 'Deleting…', async () => {
         const res = await apollo.deleteApp(a.uuid);
@@ -901,12 +914,36 @@ function renderApolloApps() {
         return res;
       });
     });
-    return el('div', { className: 'item' },
-      el('div', { className: 'thumb', textContent: a.name.slice(0, 1).toUpperCase() }),
-      el('div', { className: 'grow' },
-        el('div', {}, a.name, running ? el('span', { className: 'running', textContent: '  ● Running' }) : ''),
-        el('div', { className: 'meta hint', textContent: what, title: what })),
-      edit, launch, remove);
+    remove.classList.add('danger');
+    const card = el('div', { className: 'game app-card', draggable: a.uuid ? 'true' : 'false', title: 'Drag to change the order everyone sees' },
+      art,
+      el('div', { className: 'title' }, a.name, running ? el('span', { className: 'running', textContent: ' ●' }) : ''),
+      el('div', { className: 'app-card-actions' }, launch, edit, remove));
+    card.addEventListener('dragstart', (e) => {
+      draggedApp = a.uuid;
+      e.dataTransfer.effectAllowed = 'move';
+      card.classList.add('dragging');
+    });
+    card.addEventListener('dragend', () => { draggedApp = ''; card.classList.remove('dragging'); });
+    card.addEventListener('dragover', (e) => {
+      if (!draggedApp || draggedApp === a.uuid) return;
+      e.preventDefault();
+      card.classList.add('drop-target');
+    });
+    card.addEventListener('dragleave', () => card.classList.remove('drop-target'));
+    card.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      card.classList.remove('drop-target');
+      const from = apolloApps.apps.findIndex((x) => x.uuid === draggedApp);
+      const to = apolloApps.apps.indexOf(a);
+      if (from < 0 || to < 0 || from === to) return;
+      const moved = apolloApps.apps.splice(from, 1)[0];
+      apolloApps.apps.splice(to, 0, moved);
+      renderApolloApps();
+      const res = await apollo.reorderApps(apolloApps.apps.map((x) => x.uuid).filter(Boolean));
+      if (!res || !res.ok) { toast('Couldn’t save the new order.'); loadApolloApps(); }
+    });
+    return card;
   }));
 }
 
@@ -1154,6 +1191,7 @@ function openHost(h) {
   $('#host-view').classList.remove('hidden');
   $('#host-view-name').textContent = h.name;
   $('#host-view-meta').textContent = [h.tailnetUser || h.user, h.busy ? 'A game is running' : ''].filter(Boolean).join(' · ');
+  $('#rename-host').classList.toggle('hidden', Boolean(h.account || h.moonshine)); // a Moonshine PC is renamed in its person’s settings
   $('#quit-app').classList.toggle('hidden', !h.busy);
   $('#remove-host').classList.toggle('hidden', !h.saved);
   $('#refresh-apps').classList.toggle('hidden', !h.online || !h.paired);
@@ -1841,7 +1879,7 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
     const actions = el('div', { className: 'friend-actions' });
     if (key === 'me') {
       head.append(el('div', { className: 'friend-head-buttons' },
-        iconButton('gear', 'Your devices, and any device that isn’t tied to anyone yet', () => openClientsDialog('me', 'Your devices'))));
+        iconButton('gear', 'Your devices, and any device that isn’t tied to anyone yet', () => openClientsDialog('me', 'Your devices', list))));
     }
     if (isAccount) {
       // Call and Message are small buttons beside the name; the rest wrap on their own row below
@@ -1850,7 +1888,7 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
       if (account.unread) message.append(el('span', { className: 'unread-count', textContent: String(account.unread) }));
       const callButton = window.callUi && window.callUi.friendButton(account, title);
       head.append(el('div', { className: 'friend-head-buttons' }, ...(callButton ? [callButton] : []), message,
-        iconButton('gear', `What ${title} can do on this PC, and their devices`, () => openClientsDialog(key, title))));
+        iconButton('gear', `What ${title} can do on this PC, and their devices`, () => openClientsDialog(key, title, list))));
       const nick = el('button', { className: 'link-button neutral', textContent: 'Nickname' });
       nick.title = 'A name only you see for this friend';
       nick.addEventListener('click', () => openNickname(key, account.nickname || ''));
@@ -2392,10 +2430,28 @@ let clientsPerson = ''; // the person whose settings the open window shows (thei
 let clientsFilter = () => true; // which people the open Devices window shows
 let clientsEmpty = 'No paired devices yet.';
 let clientsSnapshot = '';
+/** Each of their PCs, with a box to give it a name only you see (empty goes back to the name it gives itself). */
+function fillClientsPcs(pcs) {
+  const rows = pcs.filter((pc) => pc.uuid && !String(pc.uuid).includes(':')).map((pc) => {
+    const input = el('input', { value: pc.name || '', maxLength: 60, placeholder: pc.ownName || 'Name' });
+    const save = el('button', { className: 'secondary', textContent: 'Rename' });
+    save.addEventListener('click', () => busy(save, 'Saving…', async () => {
+      const value = input.value.trim();
+      await connect.rename(pc.uuid, value === pc.ownName ? '' : value);
+      pc.name = value || pc.ownName || pc.name;
+      toast(value && value !== pc.ownName ? `Renamed to ${value}.` : `Back to “${pc.ownName}”.`);
+      friendsFullAt = 0;
+    }));
+    return el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'PC name' }), input, save);
+  });
+  $('#clients-pcs').replaceChildren(...rows);
+}
+
 const clientsOpen = () => !$('#clients-dialog').classList.contains('hidden');
 
 /** The Devices window for one person (their username), or for you: your own devices, and any not tied to someone. */
-function openClientsDialog(key, title) {
+function openClientsDialog(key, title, pcs = []) {
+  fillClientsPcs(pcs);
   const friends = new Set(((lastFriendsService && lastFriendsService.friends) || []).map((f) => f.username.toLowerCase()));
   const me = String((lastFriendsService && lastFriendsService.username) || '').toLowerCase();
   clientsPerson = '';
