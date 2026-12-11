@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('moonshineButton', {
   hangup: invoke('streambutton:hangup'),
   call: invoke('streambutton:call'),
   boost: invoke('streambutton:boost'),
+  control: invoke('streambutton:control'),
   open: invoke('streambutton:open'),
   end: invoke('streambutton:end'),
 });

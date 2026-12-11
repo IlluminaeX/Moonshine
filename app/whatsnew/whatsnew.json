@@ -2,10 +2,40 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.6.5",
+      "new": [
+        "Your own mouse pointer is now the normal way to use the mouse on a friend’s stream. In a game that hides the pointer to turn the camera, it switches to the camera mouse by itself and back again.",
+        "Shift+Esc opens the Moonshine button on a friend’s stream."
+      ],
+      "fixes": [
+        "A friend’s PC keeps its name and “pairs by itself” note while their PC is off.",
+        "Your own pointer no longer disappears on a stream.",
+        "Friend cards no longer show the connection type or a PC’s address.",
+        "A friend’s Devices window no longer lists devices that belong to nobody."
+      ]
+    },
+    {
+      "version": "0.9.6.4",
+      "new": [
+        "Immersive mode: the Windows key, Alt+Tab and Alt+F4 go to the PC you’re streaming. Turn it on in Stream settings or from the Moonshine button.",
+        "Your own mouse pointer is now what you use on a friend’s stream, like touch. Their pointer hides while you move yours and returns when they move theirs. Ctrl+Alt+Shift+M switches back to the old way for games that need it.",
+        "Shift+Esc opens the Moonshine button on a friend’s stream.",
+        "Joining a stream now says who joined and on which device.",
+        "On Android, Friends and Computers are now one Friends tab, and Settings and Help have the same bottom bar as everything else.",
+        "On Android, Help starts with “Having issues?”, and Report a problem sends the same log as on PC. Connect is now View apps.",
+        "The Moonshine button is the same moon as the app icon."
+      ],
+      "fixes": [
+        "Permissions you change for a guest on the Host tab now last for that stream only. Their saved permissions in the Devices list come back when they leave.",
+        "The Advanced menu on Android has icons again, in a grid.",
+        "Sliders show how far they are filled, and buttons show where the keyboard is."
+      ]
+    },
+    {
       "version": "0.9.6.3",
       "new": [
         "The Moonshine button on a friend’s stream is now the moon itself, and its glow grows when you point at it.",
-        "On a friend’s PC, your mouse hides while you use theirs. Press Esc to get yours back, and Esc again to give control back.",
+        "On a friend’s PC, your mouse hides while you use theirs. Press Shift+Esc to get yours back, and Esc again to give control back.",
         "On Android, the stream menu is now a grid of buttons with icons. Leaving a PC that nobody else is on ends the session by itself.",
         "Online now shows (mobile), (TV) or (not hosting) so you can tell what a friend is using.",
         "Repair Moonshine in Settings, and a choice of install folder in the installer.",

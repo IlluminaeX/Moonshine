@@ -86,6 +86,10 @@ function paint() {
   $('#sb-title').textContent = !state.streaming ? 'Voice call' : state.app ? `${state.app} on ${state.host}` : 'Streaming';
   $('#sb-boost').parentElement.classList.toggle('hidden', !state.streaming);
   $('#sb-end').classList.toggle('hidden', !state.streaming);
+  for (const id of ['immersive']) {
+    $(`#sb-${id}-row`).classList.toggle('hidden', !state.streaming);
+    if (document.activeElement !== $(`#sb-${id}`)) $(`#sb-${id}`).checked = Boolean(state.immersive);
+  }
   const slider = $('#sb-boost');
   if (document.activeElement !== slider) slider.value = state.boost || 1;
   paintCall();
@@ -100,6 +104,7 @@ api.onState((s) => { state = s; paint(); });
 $('#sb-orb').addEventListener('click', () => { awake(); height = 0; picking = false; api.expand(!state.expanded, 200); });
 $('#sb-close').addEventListener('click', () => { picking = false; api.expand(false); });
 $('#sb-boost').addEventListener('input', (e) => api.boost(Number(e.target.value)));
+$('#sb-immersive').addEventListener('change', (e) => api.control('immersive', e.target.checked));
 $('#sb-open').addEventListener('click', () => api.open());
 $('#sb-end').addEventListener('click', () => api.end());
 awake();

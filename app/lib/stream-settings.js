@@ -18,6 +18,7 @@ const defaults = {
   overlayOpacity: 100,
   gameOptimization: true,
   muteOnFocusLoss: false,
+  immersive: false, // Windows key, Alt+Tab, Alt+F4 and the like go to the PC you are streaming (read by the player: MOONSHINE_CONTROL_FILE)
   quitAfter: false,
   virtualDisplay: false, // ask the host to stream from its own virtual display at this resolution, not its real monitor (read by the player: MOONSHINE_VIRTUAL_DISPLAY)
   autoReconnect: true, // Moonshine reconnects a dropped stream by itself (not a player flag)

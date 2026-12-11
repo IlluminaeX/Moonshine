@@ -762,7 +762,7 @@ index 1617b7c6..bcbdfa23 100644
  
  }  // namespace mail
 diff --git a/src/input.cpp b/src/input.cpp
-index 6c03d0d3..7b6807d2 100644
+index 6c03d0d3..7baf1164 100644
 --- a/src/input.cpp
 +++ b/src/input.cpp
 @@ -13,6 +13,7 @@ extern "C" {
@@ -823,7 +823,7 @@ index 6c03d0d3..7b6807d2 100644
      // If this is an event for a new gamepad, create the gamepad now. Ideally, the client would
      // send a controller arrival instead of this but it's still supported for legacy clients.
      if ((packet->activeGamepadMask & (1 << packet->controllerNumber)) && gamepad.id < 0) {
-@@ -1474,6 +1486,59 @@ namespace input {
+@@ -1474,6 +1486,116 @@ namespace input {
      }
    }
  
@@ -880,10 +880,67 @@ index 6c03d0d3..7b6807d2 100644
 +    }
 +  }  // namespace mouse_priority
 +
++  // Moonshine: with "direct mouse" a viewer sees their own pointer, so the PC's pointer is left out of the picture
++  // while they move theirs (an absolute mouse move). It comes back when the person at the PC moves their own mouse,
++  // when a viewer goes back to a relative mouse, or after 30 seconds without a move. The capture is shared, so this
++  // applies to everyone watching; it never overrides the "hide the pointer" shortcut (display_cursor toggled by hand).
++  namespace viewer_cursor {
++    std::mutex lock;
++    bool we_hid = false;
++    bool watching = false;
++    std::chrono::steady_clock::time_point last_move {};
++
++    void show() {
++      std::lock_guard<std::mutex> lg(lock);
++      if (we_hid) {
++        display_cursor = true;
++        we_hid = false;
++      }
++    }
++
++    void watch() {
++      std::thread([]() {
++        while (true) {
++          std::this_thread::sleep_for(std::chrono::milliseconds(40));
++          std::lock_guard<std::mutex> lg(lock);
++          if (!we_hid) {
++            watching = false;
++            return;
++          }
++#ifdef _WIN32
++          bool host_moved = platf::physical_mouse_time() > last_move;
++#else
++          bool host_moved = false;
++#endif
++          if (host_moved || std::chrono::steady_clock::now() - last_move > std::chrono::seconds(30)) {
++            display_cursor = true;
++            we_hid = false;
++            watching = false;
++            return;
++          }
++        }
++      }).detach();
++    }
++
++    /** A viewer moved their absolute mouse. */
++    void moved() {
++      std::lock_guard<std::mutex> lg(lock);
++      last_move = std::chrono::steady_clock::now();
++      if (!we_hid && display_cursor) {
++        display_cursor = false;
++        we_hid = true;
++      }
++      if (we_hid && !watching) {
++        watching = true;
++        watch();
++      }
++    }
++  }  // namespace viewer_cursor
++
    /**
     * @brief Called on a thread pool thread to process an input message.
     * @param input The input context pointer.
-@@ -1522,23 +1587,53 @@ namespace input {
+@@ -1522,23 +1644,55 @@ namespace input {
      // Print the final input packet
      input::print((void *) payload);
  
@@ -912,12 +969,14 @@ index 6c03d0d3..7b6807d2 100644
        case MOUSE_MOVE_REL_MAGIC_GEN5:
 -        passthrough(input, (PNV_REL_MOUSE_MOVE_PACKET) payload);
 +        if (mouse_priority::allowed(input.get(), false, false)) {
++          viewer_cursor::show();  // Moonshine
 +          passthrough(input, (PNV_REL_MOUSE_MOVE_PACKET) payload);
 +        }
          break;
        case MOUSE_MOVE_ABS_MAGIC:
 -        passthrough(input, (PNV_ABS_MOUSE_MOVE_PACKET) payload);
 +        if (mouse_priority::allowed(input.get(), false, false)) {
++          viewer_cursor::moved();  // Moonshine
 +          passthrough(input, (PNV_ABS_MOUSE_MOVE_PACKET) payload);
 +        }
          break;
@@ -942,7 +1001,7 @@ index 6c03d0d3..7b6807d2 100644
          break;
        case KEY_DOWN_EVENT_MAGIC:
        case KEY_UP_EVENT_MAGIC:
-@@ -1571,12 +1666,89 @@ namespace input {
+@@ -1571,12 +1725,89 @@ namespace input {
      }
    }
  
@@ -1032,7 +1091,7 @@ index 6c03d0d3..7b6807d2 100644
      // No input permissions at all
      if (!(permission & crypto::PERM::_all_inputs)) {
        return;
-@@ -1643,6 +1815,96 @@ namespace input {
+@@ -1643,6 +1874,96 @@ namespace input {
      task_pool.push(passthrough_next_message, input);
    }
  
@@ -1537,7 +1596,7 @@ index a4615a84..109b3e6f 100644
      uint32_t minimum_api_version = 0;
  
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index e6df1c0b..a29bf196 100644
+index e6df1c0b..430339f0 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -6,9 +6,19 @@
@@ -1730,16 +1789,22 @@ index e6df1c0b..a29bf196 100644
      getservercert(sess, tree, pin);
  
      if (!name.empty()) {
-@@ -997,6 +1080,8 @@ namespace nvhttp {
+@@ -997,6 +1080,14 @@ namespace nvhttp {
        }
        tree.put("root.currentgame", current_appid);
        tree.put("root.currentgameuuid", proc::proc.get_running_app_uuid());
 +      // Moonshine: how many are streaming right now, so a phone leaving alone can end the session
-+      if (config::sunshine.moonshine_managed) tree.put("root.Viewers", rtsp_stream::get_all_session_activity().size());
++      if (config::sunshine.moonshine_managed) {
++        tree.put("root.Viewers", rtsp_stream::get_all_session_activity().size());
++#ifdef _WIN32
++        // Moonshine: a game that hides the pointer wants relative mouse movement, so the player switches to it
++        tree.put("root.CursorHidden", platf::cursor_hidden() ? 1 : 0);
++#endif
++      }
        tree.put("root.state", current_appid > 0 ? "SUNSHINE_SERVER_BUSY" : "SUNSHINE_SERVER_FREE");
      } else {
        tree.put("root.currentgame", 0);
-@@ -1025,6 +1110,8 @@ namespace nvhttp {
+@@ -1025,6 +1116,8 @@ namespace nvhttp {
        named_cert_node["enable_legacy_ordering"] = named_cert->enable_legacy_ordering;
        named_cert_node["allow_client_commands"] = named_cert->allow_client_commands;
        named_cert_node["always_use_virtual_display"] = named_cert->always_use_virtual_display;
@@ -1748,7 +1813,7 @@ index e6df1c0b..a29bf196 100644
  
        // Add "do" commands if available
        if (!named_cert->do_cmds.empty()) {
-@@ -1065,6 +1152,29 @@ namespace nvhttp {
+@@ -1065,6 +1158,29 @@ namespace nvhttp {
      return named_cert_nodes;
    }
  
@@ -1778,7 +1843,7 @@ index e6df1c0b..a29bf196 100644
    void applist(resp_https_t response, req_https_t request) {
      print_req<SunshineHTTPS>(request);
  
-@@ -1098,6 +1208,9 @@ namespace nvhttp {
+@@ -1098,6 +1214,9 @@ namespace nvhttp {
        for (size_t i = 0; i < app_list.size(); i++) {
          auto& app = app_list[i];
          auto appid = util::from_view(app.id);
@@ -1788,7 +1853,7 @@ index e6df1c0b..a29bf196 100644
          if (should_hide_inactive_apps) {
            if (
              appid != current_appid
-@@ -1147,6 +1260,889 @@ namespace nvhttp {
+@@ -1147,6 +1266,889 @@ namespace nvhttp {
  
    }
  
@@ -2678,7 +2743,7 @@ index e6df1c0b..a29bf196 100644
    void launch(bool &host_audio, resp_https_t response, req_https_t request) {
      print_req<SunshineHTTPS>(request);
  
-@@ -1192,6 +2188,39 @@ namespace nvhttp {
+@@ -1192,6 +2194,39 @@ namespace nvhttp {
  
        return;
      }
@@ -2718,7 +2783,7 @@ index e6df1c0b..a29bf196 100644
      if (
        args.find("rikey"s) == std::end(args) ||
        args.find("rikeyid"s) == std::end(args) ||
-@@ -1267,7 +2296,8 @@ namespace nvhttp {
+@@ -1267,7 +2302,8 @@ namespace nvhttp {
          }
        }
      } else if (appid > 0 || !appuuid_str.empty()) {
@@ -2728,7 +2793,7 @@ index e6df1c0b..a29bf196 100644
          // We're basically resuming the same app
  
          BOOST_LOG(debug) << "Resuming app [" << proc::proc.get_last_run_app_name() << "] from launch app path...";
-@@ -1368,6 +2398,23 @@ namespace nvhttp {
+@@ -1368,6 +2404,23 @@ namespace nvhttp {
        return;
      }
  
@@ -2752,7 +2817,7 @@ index e6df1c0b..a29bf196 100644
      auto args = request->parse_query_string();
      if (
        args.find("rikey"s) == std::end(args) ||
-@@ -1380,13 +2427,13 @@ namespace nvhttp {
+@@ -1380,13 +2433,13 @@ namespace nvhttp {
        return;
      }
  
@@ -2771,7 +2836,7 @@ index e6df1c0b..a29bf196 100644
      auto launch_session = make_launch_session(host_audio, false, args, named_cert_p);
  
      if (!proc::proc.allow_client_commands || !named_cert_p->allow_client_commands) {
-@@ -1462,6 +2509,15 @@ namespace nvhttp {
+@@ -1462,6 +2515,15 @@ namespace nvhttp {
        return;
      }
  
@@ -2787,7 +2852,7 @@ index e6df1c0b..a29bf196 100644
      tree.put("root.cancel", 1);
      tree.put("root.<xmlattr>.status_code", 200);
  
-@@ -1702,15 +2758,23 @@ namespace nvhttp {
+@@ -1702,15 +2764,23 @@ namespace nvhttp {
      https_server.resource["^/pair$"]["GET"] = pair<SunshineHTTPS>;
      https_server.resource["^/applist$"]["GET"] = applist;
      https_server.resource["^/appasset$"]["GET"] = appasset;
@@ -2815,7 +2880,7 @@ index e6df1c0b..a29bf196 100644
  
      https_server.config.reuse_address = true;
      https_server.config.address = net::af_to_any_address_string(address_family);
-@@ -1719,6 +2783,12 @@ namespace nvhttp {
+@@ -1719,6 +2789,12 @@ namespace nvhttp {
      http_server.default_resource["GET"] = not_found<SimpleWeb::HTTP>;
      http_server.resource["^/serverinfo$"]["GET"] = serverinfo<SimpleWeb::HTTP>;
      http_server.resource["^/pair$"]["GET"] = pair<SimpleWeb::HTTP>;
@@ -2828,7 +2893,7 @@ index e6df1c0b..a29bf196 100644
  
      http_server.config.reuse_address = true;
      http_server.config.address = net::af_to_any_address_string(address_family);
-@@ -1814,7 +2884,9 @@ namespace nvhttp {
+@@ -1814,7 +2890,9 @@ namespace nvhttp {
      const crypto::PERM newPerm,
      const bool enable_legacy_ordering,
      const bool allow_client_commands,
@@ -2839,7 +2904,7 @@ index e6df1c0b..a29bf196 100644
    ) {
      find_and_udpate_session_info(uuid, name, newPerm);
  
-@@ -1831,6 +2903,10 @@ namespace nvhttp {
+@@ -1831,6 +2909,10 @@ namespace nvhttp {
          named_cert_p->enable_legacy_ordering = enable_legacy_ordering;
          named_cert_p->allow_client_commands = allow_client_commands;
          named_cert_p->always_use_virtual_display = always_use_virtual_display;
@@ -2977,7 +3042,7 @@ index 6d2c6e06..1f11ad04 100644
 +  nlohmann::json shared_files();
  }  // namespace nvhttp
 diff --git a/src/platform/common.h b/src/platform/common.h
-index 2073d593..1efaad9d 100644
+index 2073d593..c15633d3 100644
 --- a/src/platform/common.h
 +++ b/src/platform/common.h
 @@ -6,6 +6,8 @@
@@ -2989,7 +3054,7 @@ index 2073d593..1efaad9d 100644
  #include <filesystem>
  #include <functional>
  #include <mutex>
-@@ -755,6 +757,46 @@ namespace platf {
+@@ -755,6 +757,51 @@ namespace platf {
     * @examples_end
     */
    util::point_t get_mouse_loc(input_t &input);
@@ -2999,6 +3064,11 @@ index 2073d593..1efaad9d 100644
 +   * Mouse input injected by this host does not count. Epoch (never) until it has happened.
 +   */
 +  std::chrono::steady_clock::time_point physical_mouse_time();
++
++  /**
++   * @brief Moonshine: true while this PC's mouse pointer is hidden (a game that turns the camera with the mouse hides it).
++   */
++  bool cursor_hidden();
 +#endif
 +
 +  /**
@@ -3036,7 +3106,7 @@ index 2073d593..1efaad9d 100644
    void move_mouse(input_t &input, int deltaX, int deltaY);
    void abs_mouse(input_t &input, const touch_port_t &touch_port, float x, float y);
    void button_mouse(input_t &input, int button, bool release);
-@@ -827,7 +869,7 @@ namespace platf {
+@@ -827,7 +874,7 @@ namespace platf {
     */
    platform_caps::caps_t get_capabilities();
  
@@ -3912,7 +3982,7 @@ index 490f10bf..ca6fbc74 100644
 +  }
 +}  // namespace platf
 diff --git a/src/platform/windows/input.cpp b/src/platform/windows/input.cpp
-index 9d182c7f..d6f088d5 100644
+index 9d182c7f..1f5d18fb 100644
 --- a/src/platform/windows/input.cpp
 +++ b/src/platform/windows/input.cpp
 @@ -8,7 +8,10 @@
@@ -3936,7 +4006,7 @@ index 9d182c7f..d6f088d5 100644
  DECLARE_HANDLE(HSYNTHETICPOINTERDEVICE);
  WINUSERAPI HSYNTHETICPOINTERDEVICE WINAPI CreateSyntheticPointerDevice(POINTER_INPUT_TYPE pointerType, ULONG maxCount, POINTER_FEEDBACK_MODE mode);
  WINUSERAPI BOOL WINAPI InjectSyntheticPointerInput(HSYNTHETICPOINTERDEVICE device, CONST POINTER_TYPE_INFO *pointerInfo, UINT32 count);
-@@ -470,6 +474,68 @@ namespace platf {
+@@ -470,6 +474,75 @@ namespace platf {
      return result;
    }
  
@@ -3980,6 +4050,13 @@ index 9d182c7f..d6f088d5 100644
 +      return CallNextHookEx(nullptr, code, wParam, lParam);
 +    }
 +  }  // namespace
++
++  bool cursor_hidden() {
++    syncThreadDesktop();
++    CURSORINFO info {};
++    info.cbSize = sizeof(info);
++    return GetCursorInfo(&info) && !(info.flags & CURSOR_SHOWING);
++  }
 +
 +  std::chrono::steady_clock::time_point physical_mouse_time() {
 +    static std::once_flag started;

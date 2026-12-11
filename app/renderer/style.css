@@ -182,8 +182,9 @@ button, .button {
   box-shadow: var(--accent-glow), inset 0 1px 0 rgb(255 255 255 / 0.18);
   transition: transform 0.15s var(--ease), box-shadow 0.2s var(--ease), filter 0.2s, background-color 0.2s, color 0.2s;
 }
-button:not(:disabled):hover, .button:hover { filter: brightness(1.12); box-shadow: 0 8px 26px -6px rgb(214 64 95 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.2); }
+button:not(:disabled):hover, .button:hover { transform: translateY(-1px); filter: brightness(1.12); box-shadow: 0 8px 26px -6px rgb(214 64 95 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.2); }
 button:not(:disabled):active, .button:active { transform: scale(0.97); }
+button:focus-visible, .button:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }
 
 button.secondary, .button.secondary {
   background: rgb(255 255 255 / 0.06);
@@ -259,7 +260,7 @@ input[type="checkbox"]:not(.switch):checked { background: var(--accent-fill); bo
 input[type="checkbox"]:not(.switch):checked::after { transform: translateY(-1px) rotate(-45deg) scale(1); }
 input[type="checkbox"]:disabled { opacity: 0.45; cursor: default; }
 
-input[type="radio"] { accent-color: var(--accent); }
+input[type="radio"] { accent-color: var(--accent); width: 16px; height: 16px; cursor: pointer; }
 
 /* On/off switch: class="switch", and every checkbox in a .toggles list */
 .switch, .toggles input[type="checkbox"]:not(.switch) {
@@ -305,7 +306,8 @@ input[type="range"] {
   padding: 0;
   border: 0;
   border-radius: 6px;
-  background: rgb(255 255 255 / 0.12);
+  /* The part up to the handle is filled (--fill is set by app.js as the slider moves) */
+  background: linear-gradient(90deg, var(--accent) var(--fill, 0%), rgb(255 255 255 / 0.12) var(--fill, 0%));
   cursor: pointer;
 }
 input[type="range"]::-webkit-slider-thumb {
@@ -319,7 +321,9 @@ input[type="range"]::-webkit-slider-thumb {
   transition: transform 0.15s var(--ease);
 }
 input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.15); }
+input[type="range"]:active::-webkit-slider-thumb { transform: scale(0.95); }
 input[type="range"]:focus-visible { box-shadow: none; }
+input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 5px rgb(214 64 95 / 0.4), 0 2px 6px rgb(0 0 0 / 0.5); }
 
 /* ---- Panels ---- */
 .panel {
@@ -1080,11 +1084,6 @@ button.friend-pc-name:hover { background: none; color: var(--accent-bright); tex
 #settings-form label.inherited { opacity: 0.6; }
 #settings-form label.check:has(input:disabled), #settings-form label:has(select:disabled) { opacity: 0.4; }
 
-/* How a PC is reached: same network, Tailscale, direct or relay */
-.conn-badge { display: block; width: fit-content; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11px; line-height: 17px; color: var(--muted); border: 1px solid rgb(255 255 255 / 0.1); background: rgb(255 255 255 / 0.04); }
-.conn-badge.lan { color: #8fd6a8; border-color: rgb(143 214 168 / 0.3); }
-.conn-badge.direct, .conn-badge.internet { color: #9ec5ff; border-color: rgb(158 197 255 / 0.3); }
-.conn-badge.relay { color: #f0c47d; border-color: rgb(240 196 125 / 0.3); }
 /* The "Can I connect directly?" answer */
 
 /* Beta tab */
@@ -1263,9 +1262,8 @@ body.partybar.pb-min .pb-dot { display: block; }
 /* ---- The Moonshine button over a stream ---- */
 body.sbtn { padding: 0; margin: 0; background: transparent; overflow: hidden; }
 /* The button is the moon itself; its glow has room around it in the window and swells on hover */
-.sb-orb, button.sb-orb:not(:disabled):hover, button.sb-orb:not(:disabled):active { position: absolute; top: 34px; right: 34px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: #ef5f83; box-shadow: none; transform: none; min-height: 0; opacity: 0.75; cursor: pointer; filter: drop-shadow(0 0 7px rgb(232 70 110 / 0.5)); transition: opacity 0.3s, filter 0.35s, transform 0.35s; }
-.sb-orb::before { content: ''; position: absolute; inset: 2px; border-radius: 50%; background: radial-gradient(circle at 45% 55%, #1c0e13, #07040a 72%); transform: translate(-2px, 2px); }
-.sb-orb::after { content: ''; position: absolute; top: 6px; right: 7px; width: 5px; height: 5px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px 3px rgb(255 170 195 / 0.8); }
+.sb-orb, button.sb-orb:not(:disabled):hover, button.sb-orb:not(:disabled):active { position: absolute; top: 24px; right: 24px; width: 64px; height: 64px; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; transform: none; min-height: 0; opacity: 0.8; cursor: pointer; filter: drop-shadow(0 0 7px rgb(232 70 110 / 0.45)); transition: opacity 0.3s, filter 0.35s, transform 0.35s; }
+.sb-orb svg { display: block; width: 100%; height: 100%; pointer-events: none; }
 body.sbtn.sb-awake .sb-orb, body.sbtn.sb-open .sb-orb { opacity: 1; }
 button.sb-orb:not(:disabled):hover { opacity: 1; transform: scale(1.08); animation: sb-glow 1.8s ease-in-out infinite; }
 @keyframes sb-glow {
@@ -1274,7 +1272,7 @@ button.sb-orb:not(:disabled):hover { opacity: 1; transform: scale(1.08); animati
 }
 .sb-dot { position: absolute; z-index: 1; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px #19131f; }
 .sb-dot.talking { background: var(--accent-bright); }
-.sb-panel { position: absolute; top: 84px; left: 8px; width: 274px; display: flex; flex-direction: column; gap: 10px; padding: 12px; background: rgb(25 19 31 / 0.97); border: 1px solid var(--border-strong); border-radius: 14px; }
+.sb-panel { position: absolute; top: 92px; left: 8px; width: 274px; display: flex; flex-direction: column; gap: 10px; padding: 12px; background: rgb(25 19 31 / 0.97); border: 1px solid var(--border-strong); border-radius: 14px; }
 .sb-friends { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; }
 .sb-head { display: flex; align-items: center; gap: 8px; }
 .sb-title { flex: 1; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1348,3 +1346,4 @@ body:has(.stream-banner:not(.hidden)) main { padding-top: 76px; }
 .search-desc { color: var(--muted); font-size: 12px; font-weight: 400; }
 .search-hit { animation: search-hit 2s var(--ease); }
 @keyframes search-hit { 0%, 60% { background: rgb(255 255 255 / 0.14); box-shadow: 0 0 0 6px rgb(255 255 255 / 0.14); border-radius: 6px; } 100% { background: transparent; box-shadow: 0 0 0 6px transparent; } }
+.sb-toggle { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); cursor: pointer; }

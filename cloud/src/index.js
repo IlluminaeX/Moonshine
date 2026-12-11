@@ -447,7 +447,7 @@ const SETTING_CHECKS = {
   overlayCorner: (v) => typeof v === 'string' && /^[a-z-]{3,20}$/.test(v),
   overlayOpacity: (v) => Number.isInteger(v) && v >= 10 && v <= 100,
 };
-for (const k of ['joinNotice', 'joinSoundOn', 'callNoise', 'callMuteKey', 'streamButton', 'friendAlerts', 'shareGame', 'discordStatus', 'muteOnFocusLoss', 'autoReconnect']) {
+for (const k of ['joinNotice', 'joinSoundOn', 'callNoise', 'callMuteKey', 'streamButton', 'friendAlerts', 'shareGame', 'discordStatus', 'muteOnFocusLoss', 'immersive', 'directMouse', 'autoReconnect']) {
   SETTING_CHECKS[k] = (v) => typeof v === 'boolean';
 }
 

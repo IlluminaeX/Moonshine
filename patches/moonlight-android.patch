@@ -7034,7 +7034,7 @@ index 23704cf9..56aad880 100755
              getClipboard(-1);
          }
 diff --git a/app/src/main/java/com/limelight/GameMenu.java b/app/src/main/java/com/limelight/GameMenu.java
-index 116894b9..60f3ab7b 100755
+index 116894b9..70a81983 100755
 --- a/app/src/main/java/com/limelight/GameMenu.java
 +++ b/app/src/main/java/com/limelight/GameMenu.java
 @@ -43,6 +43,8 @@ public class GameMenu implements Game.GameMenuCallbacks {
@@ -7153,7 +7153,16 @@ index 116894b9..60f3ab7b 100755
      }
  
      private void showSpecialKeysMenu() {
-@@ -238,7 +243,7 @@ public class GameMenu implements Game.GameMenuCallbacks {
+@@ -156,7 +161,7 @@ public class GameMenu implements Game.GameMenuCallbacks {
+ 
+         if(!PreferenceConfiguration.readPreferences(game).disableDefaultExtraKeys){
+             options.add(new MenuOption(getString(R.string.game_menu_send_keys_esc),
+-                    () -> sendKeys(new short[]{KeyboardTranslator.VK_ESCAPE})));
++                    () -> sendKeys(new short[]{KeyboardTranslator.VK_ESCAPE})).icon(R.drawable.ic_computer));
+ 
+             options.add(new MenuOption(getString(R.string.game_menu_send_keys_f11),
+                     () -> sendKeys(new short[]{KeyboardTranslator.VK_F11})));
+@@ -238,37 +243,37 @@ public class GameMenu implements Game.GameMenuCallbacks {
          }
          options.add(new MenuOption(getString(R.string.game_menu_cancel), null));
  
@@ -7162,6 +7171,45 @@ index 116894b9..60f3ab7b 100755
      }
  
      private void showAdvancedMenu(GameInputDevice device) {
+         List<MenuOption> options = new ArrayList<>();
+ 
+         if (game.allowChangeMouseMode) {
+-            options.add(new MenuOption(getString(R.string.game_menu_select_mouse_mode), true, () -> game.selectMouseMode(dialogScreenContext)));
++            options.add(new MenuOption(getString(R.string.game_menu_select_mouse_mode), true, () -> game.selectMouseMode(dialogScreenContext)).icon(R.drawable.ic_tune));
+         }
+         
+-        options.add(new MenuOption(getString(R.string.game_menu_toggle_hud), true, game::toggleHUD));
+-        options.add(new MenuOption(getString(R.string.game_menu_toggle_floating_button), true, game::toggleFloatingButtonVisibility));
+-        options.add(new MenuOption(getString(R.string.game_menu_toggle_keyboard_model), true, game::toggleKeyboardController));
++        options.add(new MenuOption(getString(R.string.game_menu_toggle_hud), true, game::toggleHUD).icon(R.drawable.ic_speed));
++        options.add(new MenuOption(getString(R.string.game_menu_toggle_floating_button), true, game::toggleFloatingButtonVisibility).icon(R.drawable.ic_menu));
++        options.add(new MenuOption(getString(R.string.game_menu_toggle_keyboard_model), true, game::toggleKeyboardController).icon(R.drawable.ic_keyboard));
+         if (!game.isOnExternalDisplay()) {
+-            options.add(new MenuOption(getString(R.string.game_menu_toggle_virtual_model), true, game::toggleVirtualController));
++            options.add(new MenuOption(getString(R.string.game_menu_toggle_virtual_model), true, game::toggleVirtualController).icon(R.drawable.ic_gamepad));
+         }
+-        options.add(new MenuOption(getString(R.string.game_menu_toggle_virtual_keyboard_model), true, game::toggleFullKeyboard));
++        options.add(new MenuOption(getString(R.string.game_menu_toggle_virtual_keyboard_model), true, game::toggleFullKeyboard).icon(R.drawable.ic_fullscreen_keyboard));
+         options.add(new MenuOption(getString(R.string.game_menu_task_manager), true, () -> sendKeys(new short[]{KeyboardTranslator.VK_LCONTROL, KeyboardTranslator.VK_LSHIFT, KeyboardTranslator.VK_ESCAPE})));
+ 
+         // **FIXED:** This is a UI navigation action, so it should not use withGameFocus.
+         options.add(new MenuOption(getString(R.string.game_menu_send_keys), () -> {
+             hideMenu();
+             showSpecialKeysMenu();
+-        }));
++        }).icon(R.drawable.ic_android_keyboard));
+ 
+-        options.add(new MenuOption(getString(R.string.game_menu_switch_touch_sensitivity_model), true, game::switchTouchSensitivity));
++        options.add(new MenuOption(getString(R.string.game_menu_switch_touch_sensitivity_model), true, game::switchTouchSensitivity).icon(R.drawable.ic_tune));
+         if (device != null) {
+             options.addAll(device.getGameMenuOptions());
+         }
+         options.add(new MenuOption(getString(R.string.game_menu_cancel), null));
+-        showMenuDialog(getString(R.string.game_menu_advanced), options.toArray(new MenuOption[options.size()]));
++        showMenuDialog(getString(R.string.game_menu_advanced), options.toArray(new MenuOption[options.size()]), R.drawable.ic_tune, null, true);
+     }
+ 
+     private void showServerCmd(ArrayList<String> serverCmds) {
 @@ -282,55 +287,130 @@ public class GameMenu implements Game.GameMenuCallbacks {
  
          options.add(new MenuOption(getString(R.string.game_menu_cancel), null));
@@ -7320,10 +7368,10 @@ index 116894b9..60f3ab7b 100755
  
      @Override
 diff --git a/app/src/main/java/com/limelight/HelpActivity.java b/app/src/main/java/com/limelight/HelpActivity.java
-index ec170791..c372e712 100755
+index ec170791..e77db23b 100755
 --- a/app/src/main/java/com/limelight/HelpActivity.java
 +++ b/app/src/main/java/com/limelight/HelpActivity.java
-@@ -1,118 +1,134 @@
+@@ -1,118 +1,130 @@
 -package com.limelight;
 -
 -import android.app.Activity;
@@ -7451,7 +7499,6 @@ index ec170791..c372e712 100755
 +import android.view.Gravity;
 +import android.view.View;
 +import android.view.ViewGroup;
-+import android.widget.ImageButton;
 +import android.widget.LinearLayout;
 +import android.widget.ScrollView;
 +import android.widget.TextView;
@@ -7479,34 +7526,55 @@ index ec170791..c372e712 100755
 +        super.onCreate(savedInstanceState);
 +        LinearLayout root = new LinearLayout(this);
 +        root.setOrientation(LinearLayout.VERTICAL);
-+        root.setBackgroundColor(BG);
++        root.setBackgroundResource(R.drawable.moonshine_sky);
 +
 +        ScrollView scroll = new ScrollView(this);
 +        LinearLayout content = new LinearLayout(this);
 +        content.setOrientation(LinearLayout.VERTICAL);
-+        content.setPadding(dp(16), dp(8), dp(16), dp(24));
++        content.setPadding(dp(20), dp(24), dp(20), dp(16));
 +        scroll.addView(content, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 +        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 +
-+        ImageButton back = new ImageButton(this);
-+        back.setImageResource(R.drawable.ic_back);
-+        back.setColorFilter(TEXT);
-+        back.setBackground(null);
-+        back.setContentDescription("Back");
-+        back.setOnClickListener(v -> finish());
-+        content.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
-+
-+        TextView title = text("Help", 30, TEXT, true);
-+        title.setPadding(dp(4), dp(4), 0, 0);
++        TextView title = text("Help", 32, TEXT, true);
++        title.setPadding(dp(4), dp(8), 0, 0);
 +        content.addView(title);
 +        TextView sub = text("Moonshine " + BuildConfig.VERSION_NAME, 15, MUTED, false);
 +        sub.setPadding(dp(4), dp(2), 0, dp(8));
 +        content.addView(sub);
 +
++        // For anything else: the full help page, with fixes for the usual problems (first, so it is the first thing seen)
++        LinearLayout issues = new LinearLayout(this);
++        issues.setOrientation(LinearLayout.VERTICAL);
++        issues.setGravity(Gravity.CENTER_HORIZONTAL);
++        issues.setBackground(com.moonshine.Ui.shape(this, 0x26F0708C, 0x4DF0708C, 20));
++        issues.setPadding(dp(18), dp(18), dp(18), dp(18));
++        TextView hi = text("Having issues?", 18, TEXT, true);
++        hi.setGravity(Gravity.CENTER);
++        issues.addView(hi, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++        TextView hs = text("The help page has fixes for the usual problems, like a PC that won’t show up or a stream that drops.", 14, MUTED, false);
++        hs.setGravity(Gravity.CENTER);
++        hs.setPadding(0, dp(6), 0, dp(12));
++        issues.addView(hs);
++        issues.addView(com.moonshine.Ui.pill(this, "Open the help page", com.moonshine.Ui.PRIMARY, v -> {
++            try {
++                startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(ISSUES_URL)));
++            } catch (RuntimeException e) {
++                android.widget.Toast.makeText(this, "No browser found. Open " + ISSUES_URL, android.widget.Toast.LENGTH_LONG).show();
++            }
++        }));
++        TextView ls = text("Still stuck? Send a report. It includes the app’s log, so we can see what went wrong.", 14, MUTED, false);
++        ls.setGravity(Gravity.CENTER);
++        ls.setPadding(0, dp(14), 0, dp(10));
++        issues.addView(ls);
++        issues.addView(com.moonshine.Ui.pill(this, "Report a problem", com.moonshine.Ui.TONALPILL, v -> com.moonshine.Logs.report(this)));
++        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        ip.topMargin = dp(8);
++        content.addView(issues, ip);
++
 +        section(content, "Getting started",
-+                "Sign in with Discord. Your own PCs show up under My PCs, already paired: install Moonshine on the PC and sign in there with the same account. Press Connect to start streaming.");
++                "Sign in with Discord. Your own PCs show up under My PCs, already paired: install Moonshine on the PC and sign in there with the same account. Press View apps on a PC to start streaming.");
 +        section(content, "Friends’ PCs",
-+                "Add a friend by their Moonshine username on the Friends tab. Once they accept, their PCs show up on the Computers tab when they’re hosting. Connect asks them first, and they decide what you can do.");
++                "Add a friend by their Moonshine username on the Friends tab. Once they accept, their PCs show up under them there when they’re hosting. View apps asks them first, and they decide what you can do.");
 +        section(content, "Connecting from anywhere",
 +                "Moonshine finds the best way by itself: the same network, a direct connection between the two of you, or a relay when a direct one isn’t possible. A relay works with a little more delay.");
 +        section(content, "Streaming tips",
@@ -7519,35 +7587,11 @@ index ec170791..c372e712 100755
 +        section(content, "Each PC’s options",
 +                "Tap the … on a PC to rename it, wake it, boost its volume, give it its own stream settings, or send it files. The badge on a PC says how you connect: the same network, Tailscale, direct, or a relay.");
 +
-+        // For anything else: the full help page, with fixes for the usual problems
-+        LinearLayout issues = new LinearLayout(this);
-+        issues.setOrientation(LinearLayout.VERTICAL);
-+        issues.setGravity(Gravity.CENTER_HORIZONTAL);
-+        issues.setBackground(com.moonshine.Ui.shape(this, 0x26F0708C, 0x4DF0708C, 20));
-+        issues.setPadding(dp(18), dp(18), dp(18), dp(18));
-+        TextView hi = text("Having issues?", 18, TEXT, true);
-+        issues.addView(hi);
-+        TextView hs = text("The help page has fixes for the usual problems, like a PC that won’t show up or a stream that drops.", 14, MUTED, false);
-+        hs.setGravity(Gravity.CENTER);
-+        hs.setPadding(0, dp(6), 0, dp(12));
-+        issues.addView(hs);
-+        issues.addView(com.moonshine.Ui.pill(this, "Open the help page", com.moonshine.Ui.PRIMARY, v -> {
-+            try {
-+                startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(ISSUES_URL)));
-+            } catch (RuntimeException e) {
-+                android.widget.Toast.makeText(this, "No browser found. Open " + ISSUES_URL, android.widget.Toast.LENGTH_LONG).show();
-+            }
-+        }));
-+        TextView ls = text("Asking for help? Export the app’s log and send it along.", 14, MUTED, false);
-+        ls.setGravity(Gravity.CENTER);
-+        ls.setPadding(0, dp(14), 0, dp(10));
-+        issues.addView(ls);
-+        issues.addView(com.moonshine.Ui.pill(this, "Export log", com.moonshine.Ui.TONALPILL, v -> com.moonshine.Logs.export(this)));
-+        issues.addView(com.moonshine.Ui.pill(this, "Report a problem", com.moonshine.Ui.TONALPILL, v -> com.moonshine.Logs.report(this)));
-+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-+        ip.topMargin = dp(20);
-+        content.addView(issues, ip);
-+
++        LinearLayout nav = com.moonshine.MainNav.create(this);
++        com.moonshine.MainNav.fill(nav, this, com.moonshine.MainNav.HELP, com.moonshine.MainNav.from(this, com.moonshine.MainNav.HELP));
++        LinearLayout.LayoutParams navLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        navLp.setMargins(dp(12), dp(4), dp(12), dp(12));
++        root.addView(nav, navLp);
 +        setContentView(root);
 +        root.setOnApplyWindowInsetsListener((v, insets) -> {
 +            int bottom = Build.VERSION.SDK_INT >= 30
@@ -9359,10 +9403,10 @@ index 5d30c10b..b6a96c16 100755
          config.multiController = prefs.getBoolean(MULTI_CONTROLLER_PREF_STRING, DEFAULT_MULTI_CONTROLLER);
          config.usbDriver = prefs.getBoolean(USB_DRIVER_PREF_SRING, DEFAULT_USB_DRIVER);
 diff --git a/app/src/main/java/com/limelight/preferences/StreamSettings.java b/app/src/main/java/com/limelight/preferences/StreamSettings.java
-index 271351a6..fe7c91e4 100755
+index 271351a6..15630a75 100755
 --- a/app/src/main/java/com/limelight/preferences/StreamSettings.java
 +++ b/app/src/main/java/com/limelight/preferences/StreamSettings.java
-@@ -1,1104 +1,1143 @@
+@@ -1,1104 +1,1148 @@
 -package com.limelight.preferences;
 -
 -import static com.limelight.utils.ServerHelper.getActiveDisplay;
@@ -10591,7 +10635,12 @@ index 271351a6..fe7c91e4 100755
 +            return insets;
 +        });
 +        settingsRoot.requestApplyInsets();
-+        findViewById(R.id.settings_back).setOnClickListener(v -> finish());
++        android.widget.LinearLayout nav = com.moonshine.MainNav.create(this);
++        com.moonshine.MainNav.fill(nav, this, com.moonshine.MainNav.SETTINGS, com.moonshine.MainNav.from(this, com.moonshine.MainNav.SETTINGS));
++        android.widget.LinearLayout.LayoutParams navLp = new android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
++        int pad = com.moonshine.Ui.dp(this, 12);
++        navLp.setMargins(pad, com.moonshine.Ui.dp(this, 4), pad, pad);
++        ((android.view.ViewGroup) settingsRoot).addView(nav, navLp);
 +        ((android.widget.TextView) findViewById(R.id.settings_version)).setText("Version " + com.limelight.BuildConfig.VERSION_NAME);
 +    }
 +
@@ -12148,10 +12197,10 @@ index 00000000..fb668c3e
 +}
 diff --git a/app/src/main/java/com/moonshine/CallUi.java b/app/src/main/java/com/moonshine/CallUi.java
 new file mode 100644
-index 00000000..42b2d6c9
+index 00000000..be8df2ab
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/CallUi.java
-@@ -0,0 +1,296 @@
+@@ -0,0 +1,299 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -12254,6 +12303,9 @@ index 00000000..42b2d6c9
 +        SeekBar bar = new SeekBar(a);
 +        bar.setMax(200);
 +        bar.setProgress((int) Math.round(p.volume * 100));
++        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT)); // same rose slider as everywhere
++        bar.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
++        bar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x40FFFFFF));
 +        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
 +            @Override public void onProgressChanged(SeekBar b, int v, boolean user) {
 +                value.setText(percent(v / 100.0));
@@ -14310,10 +14362,10 @@ index 00000000..17e7ce8f
 +}
 diff --git a/app/src/main/java/com/moonshine/FriendsActivity.java b/app/src/main/java/com/moonshine/FriendsActivity.java
 new file mode 100644
-index 00000000..bff6893b
+index 00000000..1b2881f3
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/FriendsActivity.java
-@@ -0,0 +1,1961 @@
+@@ -0,0 +1,1894 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -14440,10 +14492,7 @@ index 00000000..bff6893b
 +        root.setBackgroundResource(R.drawable.moonshine_sky);
 +        root.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 +        // The bottom bar floats over the list, like glass: rounded, outlined, a little see-through
-+        nav = new LinearLayout(this);
-+        nav.setBackground(Ui.shape(this, Ui.GLASS, Ui.STROKE, 32));
-+        nav.setElevation(dp(10));
-+        nav.setPadding(dp(8), dp(8), dp(8), dp(8));
++        nav = MainNav.create(this);
 +        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
 +        navLp.leftMargin = Tv.sidePadding(this);
 +        navLp.rightMargin = Tv.sidePadding(this);
@@ -14493,6 +14542,12 @@ index 00000000..bff6893b
 +
 +    private void handleIntent(Intent intent) {
 +        if (intent == null) return;
++        if (intent.hasExtra(MainNav.EXTRA_TAB)) { // from the bar on the Settings or Help screen
++            tab = intent.getIntExtra(MainNav.EXTRA_TAB, 0) == MainNav.ARCADE && m.signedIn() ? 1 : 0;
++            intent.removeExtra(MainNav.EXTRA_TAB);
++            if (tab == 1) m.run(m.arcade::refresh);
++            render();
++        }
 +        Moonshine.PlayInvite inv = m.isOurs(intent) ? Moonshine.PlayInvite.from(intent) : null;
 +        if (inv != null) {
 +            intent.removeExtra("invite_id");
@@ -14535,7 +14590,7 @@ index 00000000..bff6893b
 +                    toast("Sign in first, then open the link again.");
 +                } else {
 +                    final String joinCode = code;
-+                    tab = 2;
++                    tab = 1;
 +                    new AlertDialog.Builder(this, R.style.MoonshineDialog)
 +                            .setTitle("Join this party?")
 +                            .setMessage("You get a controller and see the host's game. You connect directly to the host's PC, so they can see your IP address.")
@@ -14808,7 +14863,7 @@ index 00000000..bff6893b
 +        });
 +    }
 +
-+    private int tab; // 0 = Computers, 1 = Friends, 2 = Arcade
++    private int tab; // 0 = Friends (with your PCs), 1 = Arcade
 +    private LinearLayout nav;
 +
 +    private void render() {
@@ -14827,9 +14882,8 @@ index 00000000..bff6893b
 +            return;
 +        }
 +        renderNav(true);
-+        if (tab == 2 && m.signedIn()) renderArcadeTab();
-+        else if (tab == 1 && m.signedIn()) renderFriendsTab();
-+        else renderComputersTab(guest);
++        if (tab == 1 && m.signedIn()) renderArcadeTab();
++        else renderFriendsTab(guest);
 +    }
 +
 +    // ---- the sign-in screen: all a signed-out person sees ---------------------------------------------
@@ -14923,54 +14977,19 @@ index 00000000..bff6893b
 +        nav.setVisibility(show ? View.VISIBLE : View.GONE);
 +        applyInsets();
 +        if (!show) return;
-+        nav.addView(navItem(R.drawable.ic_computer, "Computers", tab == 0, v -> {
-+            tab = 0;
-+            render();
-+        }));
-+        nav.addView(navItem(R.drawable.ic_friends, "Friends", tab == 1, v -> {
-+            if (!m.signedIn()) {
-+                toast("Sign in to see your friends.");
-+                return;
-+            }
-+            tab = 1;
-+            render();
-+        }));
-+        nav.addView(navItem(R.drawable.ic_arcade, "Arcade", tab == 2, v -> {
-+            if (!m.signedIn()) {
++        MainNav.fill(nav, this, tab, which -> {
++            if (which == MainNav.SETTINGS) {
++                startActivity(new Intent(this, StreamSettings.class));
++            } else if (which == MainNav.HELP) {
++                startActivity(new Intent(this, HelpActivity.class));
++            } else if (which == MainNav.ARCADE && !m.signedIn()) {
 +                toast("Sign in to use the Arcade.");
-+                return;
++            } else {
++                tab = which;
++                if (which == MainNav.ARCADE) m.run(m.arcade::refresh);
++                render();
 +            }
-+            tab = 2;
-+            m.run(m.arcade::refresh);
-+            render();
-+        }));
-+        nav.addView(navItem(R.drawable.ic_settings, "Settings", false, v -> startActivity(new Intent(this, StreamSettings.class))));
-+        nav.addView(navItem(R.drawable.ic_help, "Help", false, v -> startActivity(new Intent(this, HelpActivity.class))));
-+    }
-+
-+    private View navItem(int icon, String label, boolean active, View.OnClickListener onClick) {
-+        LinearLayout i = new LinearLayout(this);
-+        i.setOrientation(LinearLayout.VERTICAL);
-+        i.setGravity(Gravity.CENTER_HORIZONTAL);
-+        i.setPadding(0, dp(2), 0, dp(2));
-+        // The selected tab sits in a rose pill behind its icon
-+        FrameLayout pill = new FrameLayout(this);
-+        pill.setBackground(active ? Ui.shape(this, Ui.TONAL_STRONG, 0, 16) : null);
-+        ImageView iv = new ImageView(this);
-+        iv.setImageResource(icon);
-+        iv.setColorFilter(active ? ACCENT : MUTED);
-+        pill.addView(iv, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
-+        i.addView(pill, new LinearLayout.LayoutParams(dp(60), dp(32)));
-+        TextView caption = text(label, 11, active ? TEXT : MUTED, active);
-+        caption.setGravity(Gravity.CENTER);
-+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-+        cp.topMargin = dp(2);
-+        i.addView(caption, cp);
-+        i.setContentDescription(label);
-+        i.setBackground(Ui.ripple(Ui.shape(this, 0, 0, 24)));
-+        i.setOnClickListener(onClick);
-+        i.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-+        return i;
++        });
 +    }
 +
 +    // ---- tabs --------------------------------------------------------------------------------------
@@ -14997,16 +15016,8 @@ index 00000000..bff6893b
 +        return t;
 +    }
 +
-+    private void renderComputersTab(JSONObject guest) {
-+        renderHeader("Computers", m.signedIn() ? "Your PCs, ready to play." : "Connect to a PC you were invited to.");
-+        renderTransfersBanner();
-+        if (guest != null) renderGuest(guest);
-+        if (!m.signedIn()) {
-+            renderSignedOut();
-+            return;
-+        }
-+        String err = m.lastError();
-+        if (!err.isEmpty()) addSpaced(content, text(err, 14, ACCENT, false), 8);
++    /** Your own PCs and your other phones and TVs (the top of the Friends tab). */
++    private void renderMyPcs() {
 +        addSpaced(content, label("My PCs"), 22);
 +        JSONArray mine = m.myPcs();
 +        if (m.friends() == null) {
@@ -15023,10 +15034,6 @@ index 00000000..bff6893b
 +            if (pc != null) renderMyPc(pc);
 +        }
 +        renderMyDevices();
-+        renderFriendsPcs();
-+        if (Tv.is(this)) {
-+            focusFirstLivePc();
-+        }
 +    }
 +
 +    /** On the TV, start on the first PC you can play on, not on the account picture at the top. */
@@ -15119,40 +15126,7 @@ index 00000000..bff6893b
 +        }
 +    }
 +
-+    /** Every friend's PCs that Moonshine can reach, grouped under the friend. */
-+    private void renderFriendsPcs() {
-+        JSONObject f = m.friends();
-+        JSONArray list = f == null ? null : f.optJSONArray("friends");
-+        boolean any = false;
-+        for (int i = 0; list != null && i < list.length(); i++) {
-+            JSONObject friend = list.optJSONObject(i);
-+            JSONArray pcs = friend == null ? null : friend.optJSONArray("pcs");
-+            if (friend == null || !"accepted".equals(friend.optString("status")) || pcs == null || pcs.length() == 0) continue;
-+            if (!any) addSpaced(content, label("Friends’ PCs"), 22);
-+            any = true;
-+            final String u = friend.optString("username");
-+            String nick = Moonshine.clean(friend.optString("nickname"), 32);
-+            LinearLayout c = card();
-+            addSpaced(content, c, 8);
-+            LinearLayout head = row();
-+            head.addView(statusAvatar(u, 30, friend.optBoolean("online"), friend.optBoolean("dnd"), onlyOnPhone(friend)));
-+            head.addView(gap(10));
-+            head.addView(text(nick.isEmpty() ? u : nick, 15, MUTED, true));
-+            c.addView(head);
-+            for (int k = 0; k < pcs.length(); k++) {
-+                JSONObject pc = pcs.optJSONObject(k);
-+                if (pc == null) continue;
-+                c.addView(Ui.hairline(this));
-+                c.addView(pcRow(pc, 16));
-+            }
-+        }
-+        if (!any && f != null) {
-+            addSpaced(content, label("Friends’ PCs"), 22);
-+            addSpaced(content, text("Your friends’ PCs show up here when they’re hosting. Add friends on the Friends tab.", 14, MUTED, false), 8);
-+        }
-+    }
-+
-+    /** A PC's name and state, with a Connect button when it can be reached. */
++    /** A PC's name and state, with a View apps button when it can be reached. */
 +    private LinearLayout pcRow(JSONObject pc, int nameSp) {
 +        final String uuid = pc.optString("hostUuid");
 +        final String defaultName = Moonshine.clean(pc.optString("name"), 60);
@@ -15193,7 +15167,7 @@ index 00000000..bff6893b
 +            probeConn(pc);
 +            if (!m.isMyPc(uuid)) prepair(pc, uuid, pcName);
 +            r.addView(gap(8));
-+            Button go = button("Connect", true, v -> connectPc(pc, uuid, pcName));
++            Button go = button("View apps", true, v -> connectPc(pc, uuid, pcName));
 +            go.setTag("live");
 +            r.addView(go);
 +            // Moonshine: the PC app's play button: the whole screen at once, with no app list in between
@@ -15292,18 +15266,21 @@ index 00000000..bff6893b
 +        c.addView(pcRow(pc, 18));
 +    }
 +
-+    private void renderFriendsTab() {
-+        renderHeader("Friends", "People you play with.");
-+        if (Tv.is(this)) addSpaced(content, text(CallUi.TV_NOTE, 13, MUTED, false), 6);
++    private void renderFriendsTab(JSONObject guest) {
++        renderHeader("Friends", m.signedIn() ? "Your PCs and the people you play with." : "Connect to a PC you were invited to.");
++        if (Tv.is(this) && m.signedIn()) addSpaced(content, text(CallUi.TV_NOTE, 13, MUTED, false), 6);
 +        renderTransfersBanner();
-+        String err = m.lastError();
-+        if (!err.isEmpty()) addSpaced(content, text(err, 14, ACCENT, false), 8);
-+        renderAddFriend();
-+        JSONObject f = m.friends();
-+        if (f == null) {
-+            addSpaced(content, text("Loading friends…", 14, MUTED, false), 12);
++        if (guest != null) renderGuest(guest);
++        if (!m.signedIn()) {
++            renderSignedOut();
 +            return;
 +        }
++        String err = m.lastError();
++        if (!err.isEmpty()) addSpaced(content, text(err, 14, ACCENT, false), 8);
++        renderMyPcs();
++        renderAddFriend();
++        JSONObject f = m.friends();
++        if (f == null) return;
 +        JSONArray list = f.optJSONArray("friends");
 +        int accepted = 0;
 +        for (int i = 0; list != null && i < list.length(); i++) {
@@ -15324,6 +15301,7 @@ index 00000000..bff6893b
 +        if (accepted == 0) {
 +            addSpaced(content, text("No friends yet. Add one by their Moonshine username above.", 14, MUTED, false), 12);
 +        }
++        if (Tv.is(this)) focusFirstLivePc();
 +    }
 +
 +    /** Only for someone invited by link who hasn't signed in: signing in is how they get PCs of their own. */
@@ -15421,7 +15399,7 @@ index 00000000..bff6893b
 +        c.addView(text("Invited to play on " + name, 17, TEXT, true));
 +        addSpaced(c, text(user.isEmpty() ? "From an invite link." : "From " + user + "’s invite link.", 14, MUTED, false), 2);
 +        LinearLayout r = row();
-+        r.addView(button("Connect", true, v -> {
++        r.addView(button("View apps", true, v -> {
 +            Hub h = m.guestHub();
 +            Tunnels.Target t = h == null ? null : new Tunnels.Target(host.optString("uuid"), host.optLong("device"), host.optInt("port", 47989), name, h, m.guestToken());
 +            connect(host.optString("uuid"), name, host.optInt("port", 47989), new JSONArray(), t, "");
@@ -15496,6 +15474,13 @@ index 00000000..bff6893b
 +        more.setContentDescription("More for " + u);
 +        head.addView(more);
 +        c.addView(head);
++        JSONArray pcs = friend.optJSONArray("pcs");
++        for (int k = 0; pcs != null && k < pcs.length(); k++) {
++            JSONObject pc = pcs.optJSONObject(k);
++            if (pc == null) continue;
++            c.addView(Ui.hairline(this));
++            c.addView(pcRow(pc, 16));
++        }
 +        renderFriendDevices(c, friend, nick.isEmpty() ? u : nick);
 +    }
 +
@@ -16579,36 +16564,28 @@ index 00000000..395a0fe6
 +}
 diff --git a/app/src/main/java/com/moonshine/Logs.java b/app/src/main/java/com/moonshine/Logs.java
 new file mode 100644
-index 00000000..6d088f84
+index 00000000..376179e5
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Logs.java
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,107 @@
 +package com.moonshine;
 +
 +import android.content.Context;
-+import android.content.Intent;
-+import android.net.Uri;
 +import android.os.Build;
 +import android.widget.Toast;
 +
-+import androidx.core.content.FileProvider;
 +
 +import com.limelight.BuildConfig;
 +
 +import java.io.File;
-+import java.io.FileOutputStream;
 +import java.io.IOException;
 +import java.io.InputStream;
 +import java.io.OutputStream;
-+import java.nio.charset.StandardCharsets;
-+import java.text.SimpleDateFormat;
-+import java.util.Date;
-+import java.util.Locale;
 +
 +/**
 + * Moonshine's own log: while the app runs, its log lines (this app only, nothing from other apps) are
 + * kept in a small rolling file, so a stream that went wrong a while ago can still be looked at.
-+ * "Export log" bundles that with the phone and app details into one text file to share.
++ * "Report a problem" sends the end of it, with the phone and app details, to Moonshine.
 + */
 +public final class Logs {
 +    private static Process recorder;
@@ -16644,45 +16621,20 @@ index 00000000..6d088f84
 +        }
 +    }
 +
-+    /** Copy the log into Downloads/Moonshine (the app's own Downloads folder before Android 10). Returns a sentence saying where. */
-+    private static String saveToDownloads(Context app, File file) {
-+        try {
-+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-+                android.content.ContentValues v = new android.content.ContentValues();
-+                v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, file.getName());
-+                v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain");
-+                v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Moonshine");
-+                Uri uri = app.getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-+                if (uri == null) return "Couldn’t save the log.";
-+                try (OutputStream o = app.getContentResolver().openOutputStream(uri)) {
-+                    copy(file, o);
-+                }
-+                return "Saved " + file.getName() + " in Downloads/Moonshine.";
-+            }
-+            File dir = new File(app.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS), "Moonshine");
-+            if (!dir.isDirectory() && !dir.mkdirs()) return "Couldn’t save the log.";
-+            File dest = new File(dir, file.getName());
-+            try (OutputStream o = new FileOutputStream(dest)) {
-+                copy(file, o);
-+            }
-+            return "Saved " + file.getName() + " in this app’s Downloads folder.";
-+        } catch (IOException | RuntimeException e) {
-+            return "Couldn’t save the log: " + e.getMessage();
-+        }
-+    }
-+
 +    /** The app's recent log (the last part, addresses scrubbed) with the version and phone, for a problem report. */
 +    private static String recentForReport(Context c) {
-+        StringBuilder sb = new StringBuilder("Moonshine for Android " + BuildConfig.VERSION_NAME + (Tv.is(c) ? " (TV)" : "") + "\n"
-+                + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n\n");
++        // The version stays readable: only the log's own text has addresses scrubbed (a version has four numbers, like an address)
++        String head = "Moonshine for Android " + BuildConfig.VERSION_NAME + (Tv.is(c) ? " (TV)" : "") + "\n"
++                + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n\n";
++        String text;
 +        try (java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream()) {
 +            copy(new File(dir(c), "moonshine.log"), bytes);
-+            String text = bytes.toString("UTF-8");
-+            sb.append(text.length() > 4000000 ? text.substring(text.length() - 4000000) : text);
++            text = bytes.toString("UTF-8");
++            if (text.length() > 4000000) text = text.substring(text.length() - 4000000);
 +        } catch (IOException | RuntimeException ignored) {
-+            sb.append("(no log)");
++            text = "(no log)";
 +        }
-+        return sb.toString().replaceAll("\\b\\d{1,3}(\\.\\d{1,3}){3}\\b", "x.x.x.x");
++        return head + text.replaceAll("\\b\\d{1,3}(\\.\\d{1,3}){3}\\b", "x.x.x.x");
 +    }
 +
 +    /** "Report a problem": asks what happened, then sends that with the recent log to Moonshine's service. */
@@ -16722,59 +16674,98 @@ index 00000000..6d088f84
 +                .setNegativeButton("Cancel", null)
 +                .show();
 +    }
++}
+diff --git a/app/src/main/java/com/moonshine/MainNav.java b/app/src/main/java/com/moonshine/MainNav.java
+new file mode 100644
+index 00000000..bfd54221
+--- /dev/null
++++ b/app/src/main/java/com/moonshine/MainNav.java
+@@ -0,0 +1,87 @@
++package com.moonshine;
 +
-+    /** Write the log file and open the share sheet (on a TV, save it to Downloads instead). Runs on a background thread. */
-+    public static void export(Context c) {
-+        final Context app = c.getApplicationContext();
-+        new Thread(() -> {
-+            try {
-+                File out = new File(app.getCacheDir(), "moonshine-log-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".txt");
-+                try (OutputStream o = new FileOutputStream(out)) {
-+                    String head = "Moonshine for Android " + BuildConfig.VERSION_NAME + "\n"
-+                            + "Phone: " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n"
-+                            + "Saved: " + new Date() + "\n"
-+                            + "This file has Moonshine's log only. It can include PC names and addresses, so look it over before you share it.\n"
-+                            + "------------------------------------------------------------\n";
-+                    o.write(head.getBytes(StandardCharsets.UTF_8));
-+                    File d = dir(app);
-+                    copy(new File(d, "moonshine.log.1"), o); // the older half, if there is one
-+                    copy(new File(d, "moonshine.log"), o);
-+                    // What the system still holds right now (covers the moment the log file was started)
-+                    try {
-+                        Process p = new ProcessBuilder("logcat", "-d", "-v", "threadtime").redirectErrorStream(true).start();
-+                        o.write("\n------------ current log ------------\n".getBytes(StandardCharsets.UTF_8));
-+                        byte[] buf = new byte[16384];
-+                        try (InputStream in = p.getInputStream()) {
-+                            int n;
-+                            long total = 0;
-+                            while ((n = in.read(buf)) > 0 && total < 1_500_000) {
-+                                o.write(buf, 0, n);
-+                                total += n;
-+                            }
-+                        }
-+                        p.destroy();
-+                    } catch (IOException | RuntimeException ignored) {
-+                        // the file above is still useful
-+                    }
-+                }
-+                if (Tv.is(app)) { // a TV has nothing to share a file with: put it in Downloads
-+                    final String where = saveToDownloads(app, out);
-+                    new android.os.Handler(app.getMainLooper()).post(() -> Toast.makeText(app, where, Toast.LENGTH_LONG).show());
-+                    return;
-+                }
-+                final Uri uri = FileProvider.getUriForFile(app, app.getPackageName() + ".fileprovider", out);
-+                Intent send = new Intent(Intent.ACTION_SEND)
-+                        .setType("text/plain")
-+                        .putExtra(Intent.EXTRA_STREAM, uri)
-+                        .putExtra(Intent.EXTRA_SUBJECT, "Moonshine log")
-+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-+                Intent chooser = Intent.createChooser(send, "Export Moonshine log").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-+                new android.os.Handler(app.getMainLooper()).post(() -> app.startActivity(chooser));
-+            } catch (IOException | RuntimeException e) {
-+                new android.os.Handler(app.getMainLooper()).post(() ->
-+                        Toast.makeText(app, "Couldn’t save the log: " + e.getMessage(), Toast.LENGTH_LONG).show());
-+            }
-+        }, "log-export").start();
++import android.app.Activity;
++import android.content.Context;
++import android.content.Intent;
++import android.view.Gravity;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.FrameLayout;
++import android.widget.ImageView;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++
++import com.limelight.R;
++
++/**
++ * The bottom bar every main page shares: Friends, Arcade, Settings and Help. Friends and Arcade are pages of
++ * {@link FriendsActivity}; Settings and Help are their own screens that carry the same bar, so the four feel like
++ * tabs of one app.
++ */
++public final class MainNav {
++    public static final int FRIENDS = 0, ARCADE = 1, SETTINGS = 2, HELP = 3;
++    public static final String EXTRA_TAB = "moonshine_tab";
++
++    public interface Pick {
++        void on(int which);
++    }
++
++    private MainNav() {
++    }
++
++    /** The empty floating glass bar, ready for {@link #fill}. */
++    public static LinearLayout create(Context a) {
++        LinearLayout nav = new LinearLayout(a);
++        nav.setBackground(Ui.shape(a, Ui.GLASS, Ui.STROKE, 32));
++        nav.setElevation(Ui.dp(a, 10));
++        nav.setPadding(Ui.dp(a, 8), Ui.dp(a, 8), Ui.dp(a, 8), Ui.dp(a, 8));
++        return nav;
++    }
++
++    public static void fill(LinearLayout nav, Context a, int selected, Pick pick) {
++        nav.removeAllViews();
++        String[] names = { "Friends", "Arcade", "Settings", "Help" };
++        int[] icons = { R.drawable.ic_friends, R.drawable.ic_arcade, R.drawable.ic_settings, R.drawable.ic_help };
++        for (int i = 0; i < names.length; i++) {
++            final int which = i;
++            nav.addView(item(a, icons[i], names[i], i == selected, v -> pick.on(which)));
++        }
++    }
++
++    /** What the bar does on the screens that are not FriendsActivity: go to the page asked for, and close this one. */
++    public static Pick from(Activity a, int current) {
++        return which -> {
++            if (which == current) return;
++            Intent i = which == SETTINGS ? new Intent(a, com.limelight.preferences.StreamSettings.class)
++                    : which == HELP ? new Intent(a, com.limelight.HelpActivity.class)
++                    : new Intent(a, FriendsActivity.class).putExtra(EXTRA_TAB, which).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
++            a.startActivity(i);
++            a.finish();
++        };
++    }
++
++    private static View item(Context a, int icon, String label, boolean active, View.OnClickListener onClick) {
++        LinearLayout i = new LinearLayout(a);
++        i.setOrientation(LinearLayout.VERTICAL);
++        i.setGravity(Gravity.CENTER_HORIZONTAL);
++        i.setPadding(0, Ui.dp(a, 2), 0, Ui.dp(a, 2));
++        // The selected tab sits in a rose pill behind its icon
++        FrameLayout pill = new FrameLayout(a);
++        pill.setBackground(active ? Ui.shape(a, Ui.TONAL_STRONG, 0, 16) : null);
++        ImageView iv = new ImageView(a);
++        iv.setImageResource(icon);
++        iv.setColorFilter(active ? Ui.ACCENT : Ui.MUTED);
++        pill.addView(iv, new FrameLayout.LayoutParams(Ui.dp(a, 22), Ui.dp(a, 22), Gravity.CENTER));
++        i.addView(pill, new LinearLayout.LayoutParams(Ui.dp(a, 60), Ui.dp(a, 32)));
++        TextView caption = Ui.text(a, label, 11, active ? Ui.TEXT : Ui.MUTED, active);
++        caption.setGravity(Gravity.CENTER);
++        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        cp.topMargin = Ui.dp(a, 2);
++        i.addView(caption, cp);
++        i.setContentDescription(label);
++        i.setBackground(Ui.ripple(Ui.shape(a, 0, 0, 24)));
++        i.setOnClickListener(onClick);
++        i.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++        return i;
 +    }
 +}
 diff --git a/app/src/main/java/com/moonshine/Moonshine.java b/app/src/main/java/com/moonshine/Moonshine.java
@@ -34549,10 +34540,10 @@ index 6b4384d1..00000000
 -
 -</RelativeLayout>
 diff --git a/app/src/main/res/layout/activity_stream_settings.xml b/app/src/main/res/layout/activity_stream_settings.xml
-index 4b85f975..c0885e5b 100755
+index 4b85f975..92f15085 100755
 --- a/app/src/main/res/layout/activity_stream_settings.xml
 +++ b/app/src/main/res/layout/activity_stream_settings.xml
-@@ -1,8 +1,84 @@
+@@ -1,8 +1,73 @@
 -<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
 -    xmlns:tools="http://schemas.android.com/tools"
 -    android:id="@+id/stream_settings"
@@ -34569,34 +34560,23 @@ index 4b85f975..c0885e5b 100755
 +    android:layout_width="match_parent"
 +    android:layout_height="match_parent"
 +    android:orientation="vertical"
-+    android:background="@color/moonshine_bg"
++    android:background="@drawable/moonshine_sky"
 +    tools:context=".preferences.StreamSettings">
 +
 +    <RelativeLayout
 +        android:layout_width="match_parent"
 +        android:layout_height="wrap_content"
-+        android:paddingLeft="12dp"
++        android:paddingLeft="16dp"
 +        android:paddingRight="20dp"
-+        android:paddingTop="8dp">
-+
-+        <ImageButton
-+            android:id="@+id/settings_back"
-+            android:layout_width="44dp"
-+            android:layout_height="44dp"
-+            android:layout_alignParentTop="true"
-+            android:padding="10dp"
-+            android:scaleType="fitCenter"
-+            android:src="@drawable/ic_back"
-+            android:tint="@color/moonshine_text"
-+            android:background="@null"
-+            android:contentDescription="Back" />
++        android:paddingTop="16dp">
 +
 +        <TextView
 +            android:id="@+id/settings_title"
 +            android:layout_width="wrap_content"
 +            android:layout_height="wrap_content"
-+            android:layout_below="@+id/settings_back"
++            android:layout_alignParentTop="true"
 +            android:layout_marginLeft="8dp"
++            android:layout_marginTop="12dp"
 +            android:text="Settings"
 +            android:textColor="@color/moonshine_text"
 +            android:textSize="32sp"

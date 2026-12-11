@@ -996,8 +996,8 @@ async function noticeJoin(guest) {
   const inv = inviteForDevice(guest.uuid);
   const choice = await prompts.ask({
     key,
-    title: inv ? `${guest.name || 'A guest'} joined with your invite link` : `${guest.name || 'A device'} joined your stream`,
-    details: inv ? ['They’re your guest until they leave. Kick ends the invite.', ''] : [who ? `${who.replace(/@.*$/, '')}’s device` : '', 'It was let in without asking, as set for this device.'],
+    title: inv ? `${guest.name || 'A guest'} joined with your invite link` : (who ? `${who.replace(/@.*$/, '')} joined on ${guest.name || 'a device'}` : `${guest.name || 'A device'} joined your stream`),
+    details: inv ? ['They’re your guest until they leave. Kick ends the invite.', ''] : ['It was let in without asking, as set for this device.'],
     accept: 'Dismiss',
     decline: 'Kick',
     danger: true,
@@ -1108,6 +1108,7 @@ async function watchGuests() {
         presenceOnce(); // friends see what's playing in seconds
       }
       const guests = await apollo.guests();
+      await endSessionPerms(clients, new Set(guests.map((g) => g.uuid)));
       hostApp = current ? current.name : '';
       hostGuests = guests.filter((g) => !isOwnDevice(g.uuid)).length; // your own devices don't count
       updateDiscord();
@@ -1396,10 +1397,29 @@ ipcMain.handle('host:clients', async () => {
   }));
 });
 
-ipcMain.handle('host:updateClient', async (_e, uuid, changes) => {
+/** Put back the saved permissions of devices that were changed for one stream and have since disconnected. */
+async function endSessionPerms(clients, connected) {
+  const kept = store.get('sessionPerm') || {};
+  const left = { ...kept };
+  for (const [uuid, perm] of Object.entries(kept)) {
+    const c = clients.find((x) => x.uuid === uuid);
+    if (c && connected.has(uuid)) continue;
+    delete left[uuid];
+    if (c) await apollo.updateClient(c, { perm }).catch(() => { left[uuid] = perm; });
+  }
+  if (Object.keys(left).length !== Object.keys(kept).length) store.set('sessionPerm', left);
+}
+
+// `session`: the change is for this stream only (the guest cards on the Host tab); the person's saved permissions
+// (the Devices list) come back when they disconnect. A change from the Devices list also becomes what they go back to.
+ipcMain.handle('host:updateClient', async (_e, uuid, changes, session = false) => {
   const client = (await apollo.listClients()).find((c) => c.uuid === uuid);
   if (!client) throw new Error('That device is no longer paired.');
   const allowed = Object.fromEntries(Object.entries(changes).filter(([k]) => CLIENT_SETTINGS.includes(k)));
+  const kept = store.get('sessionPerm') || {};
+  if (allowed.perm !== undefined && (session || uuid in kept)) {
+    store.set('sessionPerm', { ...kept, [uuid]: session && uuid in kept ? kept[uuid] : (session ? client.perm : allowed.perm) });
+  }
   if (typeof changes.fileBypass === 'boolean') { // kept here, per account (not in the host)
     const user = String(deviceUser(uuid)).toLowerCase();
     if (user) store.set('fileBypass', { ...store.get('fileBypass'), [user]: changes.fileBypass });
@@ -1799,6 +1819,24 @@ function renamePc(uuid, name) {
 
 let streamVolumeKey = ''; // which PC the current stream's boost belongs to
 const volumeFile = () => path.join(app.getPath('userData'), 'stream-volume.txt');
+
+// The stream's immersive mode and mouse style: a small file the player reads and writes back (see
+// moonlight-qt input.cpp), so the stream button and the player's own shortcuts always agree.
+const controlFile = () => path.join(app.getPath('userData'), 'stream-control.txt');
+let streamControl = { immersive: false, directMouse: true };
+function writeStreamControl() {
+  try { fs.writeFileSync(controlFile(), `immersive=${streamControl.immersive ? 1 : 0}\nmouse=${streamControl.directMouse ? 'absolute' : 'relative'}\n`); } catch { /* the player just keeps its defaults */ }
+}
+function watchStreamControl(on) {
+  fs.unwatchFile(controlFile());
+  if (!on) return;
+  fs.watchFile(controlFile(), { interval: 500 }, () => {
+    try {
+      const text = fs.readFileSync(controlFile(), 'utf8');
+      streamControl = { immersive: /immersive=1/.test(text), directMouse: /mouse=absolute/.test(text) };
+    } catch { /* read again next time */ }
+  });
+}
 const volumeKey = (host) => host.uuid || host.address;
 const clampVolume = (v) => Math.round(Math.min(10, Math.max(1, Number(v) || 1)) * 100) / 100;
 
@@ -2093,9 +2131,12 @@ async function startStream(host, appName, { resumed = false } = {}) {
   }
   playerLogStart(host.address, appName);
   streamProcess = moonlight.stream(host.address, appName, streamSettings.toArgs(forThisPc), {
-    ...streamSettings.toEnv(forThisPc), MOONSHINE_STATS_FILE: statsFile(), MOONSHINE_VOLUME_FILE: volumeFile(), MOONSHINE_DROP_FILE: dropFile(), ...(reconnects ? { MOONSHINE_RECONNECT: '1' } : {}),
+    ...streamSettings.toEnv(forThisPc), MOONSHINE_STATS_FILE: statsFile(), MOONSHINE_VOLUME_FILE: volumeFile(), MOONSHINE_CONTROL_FILE: controlFile(), MOONSHINE_DROP_FILE: dropFile(), ...(reconnects ? { MOONSHINE_RECONNECT: '1' } : {}),
     ...(tunnels.isTunnelAddress(requested.address) ? { MOONSHINE_ESC_MENU: '1' } : {}), // on a friend’s PC, Esc opens the Moonshine button
   });
+  streamControl = { immersive: Boolean(forThisPc.immersive), directMouse: true }; // your own pointer on the stream is the normal way to use the mouse
+  writeStreamControl();
+  watchStreamControl(true);
   watchVolumeFile(true);
   holdWifi(true);
   watchDropFile({ uuid: requested.uuid || host.uuid, name: host.name, address: requested.address });
@@ -2118,6 +2159,7 @@ async function startStream(host, appName, { resumed = false } = {}) {
     playerLogAdd('Player closed (code ' + code + ')');
     rememberQuality(qualityKey, forThisPc.bitrateMbps, configuredMbps, startedAt);
     watchVolumeFile(false);
+    watchStreamControl(false);
     holdWifi(false);
     watchDropFile(null);
     streamAddress = '';
@@ -2520,7 +2562,7 @@ async function autoPairOne(pc) {
 }
 
 /** This PC's name as friends see it: the host's server name, or the Windows name when none is set. */
-let hostName = '';
+let hostName = (store.get('lastHost') || {}).name || '';
 
 /** Tell the service how friends can reach this PC's host. */
 async function presenceOnce() {
@@ -2533,9 +2575,11 @@ async function presenceOnce() {
       const guests = running ? await apollo.guests().catch(() => []) : [];
       if (running && cfg) hostName = cfg.sunshine_name || os.hostname();
       if (self && self.uuid && self.uuid !== hostUuidSeen) { hostUuidSeen = self.uuid; updateDiscord(); }
+      const last = store.get('lastHost') || {};
+      if (self && self.uuid && (last.uuid !== self.uuid || last.name !== hostName)) store.set('lastHost', { name: hostName, uuid: self.uuid });
       await service.reportPresence({
         name: hostName || os.hostname(),
-        hostUuid: self ? self.uuid : '',
+        hostUuid: self ? self.uuid : (store.get('lastHost') || {}).uuid || '',
         port: Number(cfg.port) || library.DEFAULT_PORT,
         addrs: ts && ts.self.ip ? [ts.self.ip] : [],
         hosting: Boolean(self) && !isHostingOff(),
@@ -3602,7 +3646,8 @@ app.whenReady().then(() => {
     calls, store,
     isStreaming: () => Boolean(streamProcess),
     mainHidden: () => !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized(),
-    info: () => ({ host: streamHost, app: streamApp, volume: volumeFor(streamVolumeKey) }),
+    info: () => ({ host: streamHost, app: streamApp, volume: volumeFor(streamVolumeKey), ...streamControl }),
+    setControl: (name, on) => { if (name in streamControl) { streamControl[name] = Boolean(on); writeStreamControl(); } },
     setBoost: (v) => { const value = setVolume(streamVolumeKey, v); notifyRenderer('stream:volume', { key: streamVolumeKey, value }); return value; },
     callable: () => ((friendsCache.data && friendsCache.data.friends) || []).filter((f) => f.status === 'accepted' && f.online && f.canCall)
       .map((f) => ({ username: f.username, nickname: f.nickname || '' })),

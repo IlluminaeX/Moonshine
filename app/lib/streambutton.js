@@ -70,6 +70,8 @@ function snapshot() {
     host: info.host,
     app: info.app,
     boost: info.volume,
+    immersive: info.immersive,
+    directMouse: info.directMouse,
     call,
     friends: call && call.kind === 'party' ? [] : deps.callable().filter((f) => !inCall.has(f.username)),
   };
@@ -114,6 +116,7 @@ ipcMain.handle('streambutton:call', async (event, username) => {
   return inFriendCall ? deps.calls.invite(String(username)) : deps.calls.start([String(username)]);
 });
 ipcMain.handle('streambutton:boost', (event, value) => { if (mine(event)) return deps.setBoost(Number(value)); });
+ipcMain.handle('streambutton:control', (event, name, on) => { if (mine(event)) deps.setControl(String(name), on); });
 ipcMain.handle('streambutton:open', (event) => { if (mine(event)) deps.openMoonshine(); });
 ipcMain.handle('streambutton:end', (event) => { if (mine(event)) deps.endStream(); });
 

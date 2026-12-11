@@ -49,6 +49,10 @@ const defaults = {
   newDevicePerm: 'controller',
   // Host device uuids seen so far; any other device is new and gets newDevicePerm (null: not looked yet)
   knownDevices: null,
+  // Permissions changed for the length of one stream (uuid -> the saved permission to go back to once they disconnect)
+  sessionPerm: {},
+  // This PC's host name and id as last seen running, so friends still see them while the host is starting or off
+  lastHost: { name: '', uuid: '' },
   hostingOff: false, // hosting turned off by hand: the host keeps running but is closed to everyone
   // The devices that could stream without asking before hosting was turned off (uuid -> true), to let them again afterwards
   fileBypass: {}, // account name (lower case) -> true: that person's files need no asking and may be accepted by themselves

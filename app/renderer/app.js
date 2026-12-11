@@ -96,7 +96,16 @@ const tabLoaders = {
   settings: () => showSettingsPane(settingsPane),
 };
 
+/** Fill each slider's track up to its handle. */
+function paintRange(input) {
+  const span = Number(input.max) - Number(input.min);
+  input.style.setProperty('--fill', `${span > 0 ? ((Number(input.value) - Number(input.min)) / span) * 100 : 0}%`);
+}
+function paintRanges() { document.querySelectorAll('input[type="range"]').forEach(paintRange); }
+document.addEventListener('input', (e) => { if (e.target.type === 'range') paintRange(e.target); });
+
 function selectTab(name) {
+  setTimeout(paintRanges, 0); setTimeout(paintRanges, 600); // sliders set from saved values (no input event) get their fill
   document.querySelectorAll('.tab, .page').forEach((n) => n.classList.remove('active'));
   document.querySelector(`.tab[data-tab="${name}"]`).classList.add('active');
   $(`#tab-${name}`).classList.add('active');
@@ -1057,7 +1066,6 @@ async function loadHosts() {
 }
 
 /** Reached through a direct connection (lib/tunnels.js), not a real address on a network. */
-const isDirect = (h) => Boolean(h.direct) || String(h.address || '').startsWith('127.77.');
 
 // ---- Connect: pairing ------------------------------------------------------------
 
@@ -1145,7 +1153,7 @@ function openHost(h) {
   $('#host-list-view').classList.add('hidden');
   $('#host-view').classList.remove('hidden');
   $('#host-view-name').textContent = h.name;
-  $('#host-view-meta').textContent = [isDirect(h) ? 'Connected directly' : h.address, h.tailnetUser || h.user, h.busy ? 'A game is running' : ''].filter(Boolean).join(' · ');
+  $('#host-view-meta').textContent = [h.tailnetUser || h.user, h.busy ? 'A game is running' : ''].filter(Boolean).join(' · ');
   $('#quit-app').classList.toggle('hidden', !h.busy);
   $('#remove-host').classList.toggle('hidden', !h.saved);
   $('#refresh-apps').classList.toggle('hidden', !h.online || !h.paired);
@@ -1453,22 +1461,6 @@ function friendPcName(pc) {
   return el('div', { className: 'friend-pc-name static', textContent: pc.name || pc.address });
 }
 
-const CONNECTION_KINDS = {
-  lan: ['Same network', 'This PC and that one are on the same network: the fastest, most stable way.'],
-  tailscale: ['Tailscale', 'Connected through Tailscale.'],
-  direct: ['Direct', 'Connected straight over the internet. No Tailscale or port forwarding needed.'],
-  internet: ['Internet', 'Connected to that PC’s public address, which its router lets through (port forwarding or UPnP). No Tailscale needed.'],
-  relay: ['Relay', 'No direct path between the two networks, so a relay carries the stream. It works, with a little more delay.'],
-};
-
-/** How this PC reaches that one, with the delay to it, so you know what to expect before you connect. */
-function connectionBadge(pc) {
-  const kind = CONNECTION_KINDS[pc.kind];
-  if (!kind || !pc.online) return null;
-  const ms = pc.ms > 0 ? ` · ${pc.ms <= 10 ? '<20' : pc.ms} ms` : '';
-  return el('span', { className: `conn-badge ${pc.kind}`, textContent: kind[0] + ms, title: `${kind[1]}${ms ? ' The time is how long the PC takes to answer.' : ''}` });
-}
-
 /** A phone or a TV with Moonshine (Android) in a person's device list: drop files on it, or use Send file. */
 function friendDeviceRow(target) {
   const pick = el('input', { type: 'file', multiple: true, className: 'hidden' });
@@ -1496,8 +1488,6 @@ function friendPcRow(pc) {
     el('div', { className: 'friend-pc-text' },
       friendPcName(pc),
       el('div', { className: 'friend-pc-status', textContent: status.text, title: status.title || '' })));
-  const badge = connectionBadge(pc);
-  if (badge) row.querySelector('.friend-pc-text').append(badge);
   if (!pc.online && pc.canWake) {
     // Seen on this PC's own network before: a wake-on-LAN signal can start it
     const wake = el('button', { className: 'secondary', textContent: 'Wake' });
@@ -2416,9 +2406,9 @@ function openClientsDialog(key, title) {
   } else {
     const wanted = key.toLowerCase();
     clientsPerson = wanted;
-    clientsFilter = (g) => g.key === wanted || !g.user; // devices paired by hand are listed too, so they can be given to this person
+    clientsFilter = (g) => g.key === wanted; // devices paired by hand are listed in your own Devices window, where they can be given to someone
     clientsEmpty = `${title} hasn’t paired any device with this PC yet.`;
-    $('#clients-hint').textContent = 'With “Ask before streaming” on, you get a popup to allow each stream. Remove them to revoke access completely. A device not tied to anyone is listed too: open Manage and choose who it belongs to.';
+    $('#clients-hint').textContent = 'With “Ask before streaming” on, you get a popup to allow each stream. Remove them to revoke access completely.';
   }
   $('#clients-title').textContent = key === 'me' ? title : `${title} on this PC`;
   clientsSnapshot = null;
@@ -2700,10 +2690,10 @@ function guestNode(g) {
       const perm = (node.perm ^ bit) >>> 0;
       button.disabled = true;
       try {
-        await host.updateClient(g.uuid, { perm });
+        await host.updateClient(g.uuid, { perm }, true);
         node.perm = perm;
         const who = name.textContent;
-        toast(perm & bit ? `${who} can use ${label.toLowerCase()} again.` : `${who} can’t use ${label.toLowerCase()} now.`);
+        toast(perm & bit ? `${who} can use ${label.toLowerCase()} again for this stream.` : `${who} can’t use ${label.toLowerCase()} for this stream.`);
       } catch (err) {
         toast(errorText(err));
       } finally {
@@ -2790,9 +2780,9 @@ async function movePad(uuid, index, step) {
 }
 
 const PRESETS = {
-  full: { on: (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11) | (1 << 12), text: 'Everyone has full control.' },
-  controllers: { on: 1 << 8, text: 'Everyone has controllers only.' },
-  watch: { on: 0, text: 'Everyone can only watch.' },
+  full: { on: (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11) | (1 << 12), text: 'Everyone has full control for this stream.' },
+  controllers: { on: 1 << 8, text: 'Everyone has controllers only for this stream.' },
+  watch: { on: 0, text: 'Everyone can only watch for this stream.' },
 };
 const INPUT_BITS = (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11) | (1 << 12);
 
@@ -2804,7 +2794,7 @@ document.querySelectorAll('#guest-presets [data-preset]').forEach((button) => {
       const c = clients.find((x) => x.uuid === g.uuid);
       if (!c) continue;
       const perm = ((c.perm & ~INPUT_BITS) | preset.on) >>> 0;
-      if (perm !== c.perm >>> 0) await host.updateClient(c.uuid, { perm });
+      if (perm !== c.perm >>> 0) await host.updateClient(c.uuid, { perm }, true);
     }
     toast(preset.text);
   }));
