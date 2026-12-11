@@ -232,31 +232,17 @@
         </label>
         <div class="diagnostics-row">
           <div>
-            <div class="diagnostics-title">Copy diagnostics</div>
-            <div class="hint">Hosting and connection info, for a bug report. No passwords, tokens, device names or addresses.</div>
-          </div>
-          <button type="button" id="copy-diagnostics" class="secondary">Copy</button>
-        </div>
-        <div class="diagnostics-row">
-          <div>
-            <div class="diagnostics-title">Save log for support</div>
-            <div class="hint">A text file with the same info plus the host's recent log. Addresses and file paths are scrubbed.</div>
-          </div>
-          <button type="button" id="save-support-log" class="secondary">Save</button>
-        </div>
-        <div class="diagnostics-row">
-          <div>
-            <div class="diagnostics-title">Save player log</div>
-            <div class="hint">What reached this PC during your last stream: frames lost, delay and decoding, second by second, with a short reading of where the trouble was. Send it with the host's log.</div>
-          </div>
-          <button type="button" id="save-player-log" class="secondary">Save</button>
-        </div>
-        <div class="diagnostics-row">
-          <div>
             <div class="diagnostics-title">Report a problem</div>
             <div class="hint">Tell us what went wrong. Moonshine sends your note with the same scrubbed info as the log, so you don’t have to find or attach anything.</div>
           </div>
           <button type="button" id="send-problem" class="secondary">Report</button>
+        </div>
+        <div class="diagnostics-row">
+          <div>
+            <div class="diagnostics-title">Repair Moonshine</div>
+            <div class="hint">Downloads Moonshine again and puts back anything that’s missing or broken, such as the host. Your friends, settings and paired devices stay. Moonshine closes and reopens.</div>
+          </div>
+          <button type="button" id="repair-moonshine" class="secondary">Repair</button>
         </div>
       </div>
       <h2 class="settings-heading">Notifications</h2>
@@ -309,7 +295,7 @@
         <div class="panel grid-form">
           <label>Resolution
             <select name="resolution">
-              <option value="">Moonlight default</option>
+              <option value="">Default</option>
               <option value="native" id="native-resolution">This screen</option>
               <option value="1280x720">720p</option>
               <option value="1920x1080">1080p</option>
@@ -319,7 +305,7 @@
           </label>
           <label>Frame rate
             <select name="fps">
-              <option value="">Moonlight default</option>
+              <option value="">Default</option>
               <option value="30">30 FPS</option>
               <option value="60">60 FPS</option>
               <option value="90">90 FPS</option>
@@ -608,7 +594,7 @@
 
       <div id="login-panel" class="panel hidden">
         <h2>Host login</h2>
-        <p class="hint">This PC’s host was set up with Apollo before Moonshine. Sign in once with the username and password you used for Apollo’s web page.</p>
+        <p class="hint">This PC’s host was set up before this version. Sign in once with the username and password you used for its web page.</p>
         <form id="login-form" class="inline">
           <input id="login-user" placeholder="Username" required>
           <input id="login-pass" type="password" placeholder="Password" required>

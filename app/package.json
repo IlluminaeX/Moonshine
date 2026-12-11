@@ -1,8 +1,8 @@
 {
   "name": "moonshine",
   "productName": "Moonshine",
-  "version": "0.9.6.1",
-  "description": "Host and play game streams in one app (Apollo + Moonlight)",
+  "version": "0.9.6.3",
+  "description": "Host and play game streams in one app",
   "main": "main.js",
   "license": "GPL-3.0-only",
   "scripts": {

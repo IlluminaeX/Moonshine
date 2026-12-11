@@ -11,6 +11,7 @@
 #   npx wrangler secret put TURN_KEY_ID        (the key's ID)
 #   npx wrangler secret put TURN_API_TOKEN     (the key's API token)
 #   npx wrangler secret put DISCORD_SECRET      (paste the Discord app's Client Secret)
+#   npx wrangler secret put REPORT_WEBHOOK      (optional: a Discord channel webhook URL that gets every problem report)
 #   npx wrangler deploy
 name = "moonshine"
 main = "src/index.js"

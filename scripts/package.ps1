@@ -57,7 +57,7 @@ if (Test-Path (Join-Path $ownPlayer 'Moonlight.exe')) {
     Write-Host 'Stream player: Moonshine build (build\moonlight\dist)'
     Copy-Item -Recurse $ownPlayer $moonlight
 } else {
-    Write-Host 'Stream player: official Moonlight release (vendor\moonlight)'
+    Write-Host 'Stream player (vendor\moonlight)'
     Copy-Item -Recurse (Join-Path $root 'vendor\moonlight') $moonlight
 }
 # Installed system-wide it must not run in portable mode (Program Files isn't writable).

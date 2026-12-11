@@ -50,9 +50,19 @@ async function call(method, path, body, asToken) {
 
 /** Open Discord sign-in in the browser and wait for it to finish. Resolves { username } (null until picked). */
 async function signIn() {
-  if (loginAttempt) loginAttempt.cancelled = true;
+  // Pressing Sign in again while one is waiting opens the browser again for the SAME sign-in. A new one would
+  // leave the page the person already authorised in the old browser tab pointing at a sign-in nobody waits for.
+  if (loginAttempt && !loginAttempt.cancelled) {
+    await shell.openExternal(`${SERVICE_URL}/auth/discord/start?session=${loginAttempt.session}`);
+    return loginAttempt.done;
+  }
   const attempt = { session: crypto.randomBytes(24).toString('base64url'), cancelled: false };
   loginAttempt = attempt;
+  attempt.done = waitForLogin(attempt);
+  return attempt.done;
+}
+
+async function waitForLogin(attempt) {
   await shell.openExternal(`${SERVICE_URL}/auth/discord/start?session=${attempt.session}`);
   const started = Date.now();
   const deadline = started + LOGIN_WAIT_MS;

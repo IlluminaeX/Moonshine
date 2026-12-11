@@ -305,7 +305,7 @@ async function promptForOffer(offer) {
       if (!asGuest) await replaceStaleDevice(added, friend || (device && device.user)).catch(() => {});
     }
     await apollo.decidePair(offer.id, true);
-    notifyRenderer('app:toast', `Paired with ${name}.`);
+    if (!friend) notifyRenderer('app:toast', `Paired with ${name}.`); // friends pair quietly
     notifyRenderer('host:changed');
   } finally {
     invitePairing.set(offer.address, Date.now());
@@ -1557,39 +1557,25 @@ async function buildDiagnostics() {
   return `${lines.join('\n')}\n\nRecent host errors/warnings:\n${hostLog}`;
 }
 
-ipcMain.handle('app:copyDiagnostics', async () => {
-  const text = await buildDiagnostics();
-  clipboard.writeText(text);
-  return text.length;
-});
-
-/** A file for support: the diagnostics plus the host's recent log, with addresses and paths scrubbed. */
-ipcMain.handle('app:saveSupportLog', async () => {
-  const res = await dialog.showSaveDialog(mainWindow, {
-    title: 'Save log for support',
-    defaultPath: path.join(app.getPath('documents'), `moonshine-log-${new Date().toISOString().slice(0, 10)}.txt`),
-    filters: [{ name: 'Text', extensions: ['txt'] }],
-  });
-  if (res.canceled || !res.filePath) return { ok: false };
-  let hostLog = '(the host is not running, so there is no host log)';
-  if ((await apollo.serviceState().catch(() => '')) === 'running') {
-    try { hostLog = (await apollo.getLogs()).split(/\r?\n/).slice(-3000).map(redact).join('\n'); } catch { hostLog = '(could not read the host log)'; }
+/** The host's saved logs (the current one and the last few), oldest first, scrubbed, as much as will fit. */
+function hostLogFiles() {
+  const dir = path.join(path.dirname(app.getPath('exe')), 'host', 'config');
+  const parts = [];
+  for (const name of ['host.log.5', 'host.log.4', 'host.log.3', 'host.log.2', 'host.log.1', 'host.log']) {
+    try { parts.push(`---- ${name} ----\n${fs.readFileSync(path.join(dir, name), 'utf8').split(/\r?\n/).map(redact).join('\n')}`); } catch { /* not there */ }
   }
-  fs.writeFileSync(res.filePath, `${await buildDiagnostics()}\n\n---- Host log (last 3000 lines) ----\n${hostLog}\n`);
-  return { ok: true, path: res.filePath };
-});
+  return parts.join('\n\n');
+}
 
-/** "Send a problem report": what the person wrote plus the scrubbed diagnostics, last stream's summary and the host's recent log. */
+/** "Send a problem report": what the person wrote, then everything useful: diagnostics, last stream, the host's saved logs. */
 ipcMain.handle('app:sendProblem', async (_e, note) => {
   if (!service.signedIn()) throw new Error('Sign in to Moonshine first, so the report can reach us.');
-  let csv = '';
-  try { csv = fs.readFileSync(statsFile(), 'utf8'); } catch { /* no stream yet */ }
-  let hostLog = '';
-  if ((await apollo.serviceState().catch(() => '')) === 'running') {
-    try { hostLog = (await apollo.getLogs()).split(/\r?\n/).slice(-150).map(redact).join('\n'); } catch { /* none */ }
+  let hostLog = hostLogFiles();
+  if (!hostLog && (await apollo.serviceState().catch(() => '')) === 'running') {
+    try { hostLog = (await apollo.getLogs()).split(/\r?\n/).map(redact).join('\n'); } catch { /* none */ }
   }
-  const log = `${await buildDiagnostics()}\n\n---- Last stream ----\n${playerLog.started ? summarizePlayerStats(csv) : '(none)'}\n${playerLog.lines.slice(-60).join('\n')}\n\n---- Host log (last 150 lines) ----\n${hostLog || '(none)'}`;
-  await service.reportProblem({ platform: 'pc', version: app.getVersion(), note: String(note || '').slice(0, 1000), log });
+  const log = `${await buildDiagnostics()}\n\n${playerLogText() || '(no stream yet, so no player log)'}\n\n---- Host log ----\n${hostLog || '(none)'}`;
+  await service.reportProblem({ platform: 'pc', version: app.getVersion(), note: String(note || '').slice(0, 1000), log: log.slice(-REPORT_LOG_MAX) });
   return true;
 });
 
@@ -1643,7 +1629,15 @@ ipcMain.handle('update:prepare', async () => {
   if (status !== 'available' && status !== 'ready') throw new Error('There is no update to install.');
   return prepareUpdate();
 });
-ipcMain.handle('update:install', async () => {
+// Repair: the newest installer run over this one puts back anything missing (host, service, drivers)
+ipcMain.handle('update:repair', async () => {
+  if (['downloading', 'installing'].includes(updater.getState().status)) throw new Error('Moonshine is already updating.');
+  const state = await updater.check({ repair: true });
+  if (state.status !== 'available') throw new Error(state.message || 'Couldn’t reach the download. Check your internet and try again.');
+  return runInstall();
+});
+ipcMain.handle('update:install', () => runInstall());
+async function runInstall() {
   try {
     await updater.download();
   } catch (err) {
@@ -1652,7 +1646,7 @@ ipcMain.handle('update:install', async () => {
   if (streamProcess) { try { streamProcess.kill(); } catch { /* gone */ } }
   await updater.install(() => { quitting = true; app.quit(); });
   return true;
-});
+}
 
 const START_TABS = ['host', 'friends', 'arcade', 'settings'];
 ipcMain.handle('app:startTab', () => store.get('startTab'));
@@ -1918,24 +1912,19 @@ function summarizePlayerStats(csv) {
   ].join('\n');
 }
 
-ipcMain.handle('app:savePlayerLog', async () => {
+/** The last stream as text for a report: summary and every second. '' if nothing was streamed yet. */
+function playerLogText() {
   let csv = '';
   try { csv = fs.readFileSync(statsFile(), 'utf8'); } catch { /* nothing yet */ }
-  if (!playerLog.started && !csv) return { ok: false, empty: true };
-  const res = await dialog.showSaveDialog(mainWindow, {
-    title: 'Save player log',
-    defaultPath: path.join(app.getPath('documents'), 'moonshine-player-log-' + new Date().toISOString().slice(0, 10) + '.txt'),
-    filters: [{ name: 'Text', extensions: ['txt'] }],
-  });
-  if (res.canceled || !res.filePath) return { ok: false };
+  if (!playerLog.started && !csv) return '';
   const head = [
     'Moonshine ' + app.getVersion() + ' player log',
     'Watching: ' + (playerLog.app || '?') + (playerLog.started ? ' (started ' + new Date(playerLog.started).toISOString() + ')' : ''),
     'Columns of the per-second lines: time(ms), fps shown, fps received, frames lost, frames late, loss %, rtt ms, rtt variance ms, host ms per frame (-1: unknown), decode ms (-1: unknown)',
   ].join('\n');
-  fs.writeFileSync(res.filePath, head + '\n\n' + summarizePlayerStats(csv) + '\n\n---- Player messages ----\n' + (playerLog.lines.join('\n') || '(none)') + '\n\n---- Every second ----\n' + (csv.trim() || '(none)') + '\n');
-  return { ok: true, path: res.filePath };
-});
+  return head + '\n\n' + summarizePlayerStats(csv) + '\n\n---- Every second ----\n' + (csv.trim() || '(none)') + '\n';
+}
+const REPORT_LOG_MAX = 8 * 1024 * 1024; // what a report may hold (Discord takes files up to 25 MB)
 let dropTarget = null;
 let dropRead = 0;
 function watchDropFile(pc) {
@@ -2105,6 +2094,7 @@ async function startStream(host, appName, { resumed = false } = {}) {
   playerLogStart(host.address, appName);
   streamProcess = moonlight.stream(host.address, appName, streamSettings.toArgs(forThisPc), {
     ...streamSettings.toEnv(forThisPc), MOONSHINE_STATS_FILE: statsFile(), MOONSHINE_VOLUME_FILE: volumeFile(), MOONSHINE_DROP_FILE: dropFile(), ...(reconnects ? { MOONSHINE_RECONNECT: '1' } : {}),
+    ...(tunnels.isTunnelAddress(requested.address) ? { MOONSHINE_ESC_MENU: '1' } : {}), // on a friend’s PC, Esc opens the Moonshine button
   });
   watchVolumeFile(true);
   holdWifi(true);
@@ -2116,6 +2106,8 @@ async function startStream(host, appName, { resumed = false } = {}) {
   presenceOnce();
   updateDiscord();
   streamProcess.stderr.on('data', (chunk) => {
+    if (chunk.includes('MOONSHINE_ESC')) streamButton.setOpen(true);
+    else if (chunk.includes('MOONSHINE_CAPTURE')) streamButton.setOpen(false);
     errorOutput = (errorOutput + chunk).slice(-4000); // only the end is needed, for the error message
     playerLogAdd(chunk);
   });
@@ -2218,19 +2210,29 @@ ipcMain.handle('connect:pair', async (_e, host) => {
  */
 ipcMain.handle('friends:status', (_e, full, manual) => friendsStatus(full, manual));
 
+const probes = new Map(); // address -> { at, run }: one look at a PC is shared for a few seconds
+function probeHost(address, port) {
+  const key = `${address}:${port}`;
+  const seen = probes.get(key);
+  if (seen && Date.now() - seen.at < 4000) return seen.run;
+  const run = library.serverInfo(address, port, 1000);
+  probes.set(key, { at: Date.now(), run });
+  return run;
+}
+
 async function friendsStatus(full, manual = false) {
   // The first look takes a while (it searches the network), so the list shows what the service knows meanwhile;
   // the search keeps going and the next refresh has its results. Later searches are waited for.
+  // Nothing waits for the search: the list shows what is known at once, and a change shows when it finishes.
   if (full || !lastHosts.length) {
-    const search = findHosts();
-    if (lastHosts.length) await search;
-    else search.catch(() => {});
+    const had = lastHosts.length;
+    findHosts().then(() => { if (!had || lastHosts.length !== had) notifyRenderer('friends:changed'); }).catch(() => {});
   }
   const ts = await tailscale.status();
   const me = ts ? ts.self.user : '';
   const pcs = await Promise.all(lastHosts.map(async (h) => {
     const { host: address, port } = library.splitAddress(h.address);
-    const info = address ? await library.serverInfo(address, port, 1500) : null;
+    const info = address ? await probeHost(address, port) : null;
     if (info) rememberMac(info, address);
     const hello = info && h.moonshine ? await invite.probe(h.address) : null;
     return {
@@ -2512,8 +2514,7 @@ async function autoPairOne(pc) {
   if (res.ok) {
     reachCache.set(pc.uuid, { at: Date.now(), address, paired: true });
     markFriendPcPaired(pc.uuid);
-    notifyRenderer('app:toast', `Paired with ${pc.name}. You can connect to it any time it’s on.`);
-    return 'paired';
+    return 'paired'; // quietly: the PC simply shows up ready to connect
   }
   return res.reason === 'declined' ? 'declined' : 'failed';
 }
@@ -2975,7 +2976,7 @@ async function ensureHosting() {
   if (state === 'not-installed') return 'Moonshine’s host isn’t installed on this PC.';
   if (state !== 'running') {
     try {
-      await apollo.setService(true);
+      if (!(await apollo.setServiceQuiet(true))) await apollo.setService(true);
     } catch {
       return 'Hosting didn’t start. Windows asks for permission to start it; allow that and try again.';
     }
@@ -3608,6 +3609,8 @@ app.whenReady().then(() => {
     openMoonshine: () => showWindow(),
     endStream: () => endStream(),
   });
+  // The host runs only while Moonshine is open, so start it now (unless hosting was turned off)
+  apollo.serviceState().then((state) => { if (state === 'stopped' && !isHostingOff()) apollo.setServiceQuiet(true); }).catch(() => {});
   watchGuests();
   startInvites();
   startLocalApi();
@@ -3667,6 +3670,7 @@ app.on('before-quit', (event) => {
   if (stopLocalApi) { stopLocalApi(); stopLocalApi = null; }
   tunnels.closeAll();
   webplay.stopAll();
+  apollo.stopServiceOnExit(); // the host only runs while Moonshine is open
   // Say "bye" on the live link first, so friends see this PC go offline straight away
   if (!saidBye && hub.isConnected()) {
     saidBye = true;

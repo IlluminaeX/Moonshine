@@ -2,6 +2,33 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.6.3",
+      "new": [
+        "The Moonshine button on a friend’s stream is now the moon itself, and its glow grows when you point at it.",
+        "On a friend’s PC, your mouse hides while you use theirs. Press Esc to get yours back, and Esc again to give control back.",
+        "On Android, the stream menu is now a grid of buttons with icons. Leaving a PC that nobody else is on ends the session by itself.",
+        "Online now shows (mobile), (TV) or (not hosting) so you can tell what a friend is using.",
+        "Repair Moonshine in Settings, and a choice of install folder in the installer.",
+        "Play button next to Connect on Android, and a Mute audio on PC setting.",
+        "Report a problem now sends everything we need in one go."
+      ],
+      "fixes": [
+        "Moonshine’s host now only runs while Moonshine is open.",
+        "Friends no longer show up twice when someone signs in again on the same PC.",
+        "Pairing with a friend’s PC no longer pops up a notification.",
+        "Faster friends list, and signing in with Discord is steadier.",
+        "Server commands are hidden on Android when there are none for you.",
+        "The × on app chips is centred."
+      ]
+    },
+    {
+      "version": "0.9.6.2",
+      "new": [],
+      "fixes": [
+        "Game sound is no longer missing from the stream when you leave one app out of it. Only that app is left out now."
+      ]
+    },
+    {
       "version": "0.9.6.1",
       "new": [
         "Your settings (stream quality, sounds, call options and more) now follow your account between this app and the browser player.",

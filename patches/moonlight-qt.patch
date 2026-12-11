@@ -69,6 +69,28 @@ index 1c0661b3..57b148bf 100644
 +    # GNU ld resolves symbols in order, so system libraries go after the static libraries that use them.
 +    LIBS += -lws2_32 -lwinmm -lqwave -liphlpapi -ldxva2 -lole32 -lgdi32 -luser32 -ld3d9 -ldwmapi -ldbghelp -ldxgi -ld3d11 -ldxguid -luuid
 +}
+diff --git a/app/backend/autoupdatechecker.cpp b/app/backend/autoupdatechecker.cpp
+index 83e68711..eb36306f 100644
+--- a/app/backend/autoupdatechecker.cpp
++++ b/app/backend/autoupdatechecker.cpp
+@@ -20,7 +20,7 @@ AutoUpdateChecker::AutoUpdateChecker(QObject *parent) :
+             this, &AutoUpdateChecker::handleUpdateCheckRequestFinished);
+ 
+     QString currentVersion(VERSION_STR);
+-    qDebug() << "Current Moonlight version:" << currentVersion;
++    qDebug() << "Current Moonshine version:" << currentVersion;
+     parseStringToVersionQuad(currentVersion, m_CurrentVersionQuad);
+ 
+     // Should at least have a 1.0-style version number
+@@ -180,7 +180,7 @@ void AutoUpdateChecker::handleUpdateCheckRequestFinished(QNetworkReply* reply)
+                     qDebug() << "Found update manifest match for current platform";
+ 
+                     QString latestVersion = updateObj["version"].toString();
+-                    qDebug() << "Latest version of Moonlight for this platform is:" << latestVersion;
++                    qDebug() << "Latest version of Moonshine for this platform is:" << latestVersion;
+ 
+                     QVector<int> latestVersionQuad;
+                     parseStringToVersionQuad(latestVersion, latestVersionQuad);
 diff --git a/app/backend/nvcomputer.cpp b/app/backend/nvcomputer.cpp
 index 60f06e01..1f8d75b0 100644
 --- a/app/backend/nvcomputer.cpp
@@ -121,6 +143,67 @@ index f447b4ff..9d02b1d3 100644
                                     LiGetLaunchUrlQueryParameters(),
                                     LAUNCH_TIMEOUT_MS);
  
+diff --git a/app/cli/commandlineparser.cpp b/app/cli/commandlineparser.cpp
+index 2acac458..0855ea97 100644
+--- a/app/cli/commandlineparser.cpp
++++ b/app/cli/commandlineparser.cpp
+@@ -154,7 +154,7 @@ GlobalCommandLineParser::ParseResult GlobalCommandLineParser::parse(const QStrin
+     parser.setupCommonOptions();
+     parser.setApplicationDescription(
+         "\n"
+-        "Starts Moonlight normally if no arguments are given.\n"
++        "Starts Moonshine normally if no arguments are given.\n"
+         "\n"
+         "Available actions:\n"
+         "  list            List the available apps on a host\n"
+@@ -360,7 +360,7 @@ void StreamCommandLineParser::parse(const QStringList &args, StreamingPreference
+     parser.addToggleOption("game-optimization", "game optimizations");
+     parser.addToggleOption("audio-on-host", "audio on host PC");
+     parser.addToggleOption("frame-pacing", "frame pacing");
+-    parser.addToggleOption("mute-on-focus-loss", "mute audio when Moonlight window loses focus");
++    parser.addToggleOption("mute-on-focus-loss", "mute audio when Moonshine window loses focus");
+     parser.addToggleOption("background-gamepad", "background gamepad input");
+     parser.addToggleOption("reverse-scroll-direction", "inverted scroll direction");
+     parser.addToggleOption("swap-gamepad-buttons", "swap A/B and X/Y gamepad buttons (Nintendo-style)");
+diff --git a/app/cli/listapps.cpp b/app/cli/listapps.cpp
+index c2d2bd1f..d140c64c 100644
+--- a/app/cli/listapps.cpp
++++ b/app/cli/listapps.cpp
+@@ -106,7 +106,7 @@ public:
+                 } else {
+                     m_State = StateFailure;
+                     fprintf(stderr, "%s\n", qPrintable(QObject::tr("Computer %1 has not been paired. "
+-                                            "Please open Moonlight to pair before retrieving games list.")
++                                            "Please open Moonshine to pair before retrieving games list.")
+                                             .arg(event.computer->name)));
+ 
+                     QCoreApplication::exit(-1);
+diff --git a/app/cli/quitstream.cpp b/app/cli/quitstream.cpp
+index 00838658..d926a43b 100644
+--- a/app/cli/quitstream.cpp
++++ b/app/cli/quitstream.cpp
+@@ -86,7 +86,7 @@ public:
+                 } else {
+                     m_State = StateFailure;
+                     QString msg = QObject::tr("Computer %1 has not been paired. "
+-                                              "Please open Moonlight to pair before streaming.")
++                                              "Please open Moonshine to pair before streaming.")
+                             .arg(event.computer->name);
+                     emit q->failed(msg);
+                 }
+diff --git a/app/cli/startstream.cpp b/app/cli/startstream.cpp
+index 5f79b555..60a44dee 100644
+--- a/app/cli/startstream.cpp
++++ b/app/cli/startstream.cpp
+@@ -87,7 +87,7 @@ public:
+                 } else {
+                     m_State = StateFailure;
+                     QString msg = QObject::tr("Computer %1 has not been paired. "
+-                                              "Please open Moonlight to pair before streaming.")
++                                              "Please open Moonshine to pair before streaming.")
+                             .arg(event.computer->name);
+                     emit q->failed(msg);
+                 }
 diff --git a/app/gui/CliPair.qml b/app/gui/CliPair.qml
 index 7ac7dd0e..21fa3dae 100644
 --- a/app/gui/CliPair.qml
@@ -159,8 +242,133 @@ index cc1be12a..ef3d08ac 100644
      }
  
      function onSearchingApp() {
+diff --git a/app/gui/PcView.qml b/app/gui/PcView.qml
+index e80135c1..550f9c7c 100644
+--- a/app/gui/PcView.qml
++++ b/app/gui/PcView.qml
+@@ -63,7 +63,7 @@ CenteredGridView {
+             errorDialog.text = qsTr("Unable to connect to the specified PC.")
+ 
+             if (detectedPortBlocking) {
+-                errorDialog.text += "\n\n" + qsTr("This PC's Internet connection is blocking Moonlight. Streaming over the Internet may not work while connected to this network.")
++                errorDialog.text += "\n\n" + qsTr("This PC's Internet connection is blocking Moonshine. Streaming over the Internet may not work while connected to this network.")
+             }
+             else {
+                 errorDialog.helpText = qsTr("Click the Help button for possible solutions.")
+@@ -222,7 +222,7 @@ CenteredGridView {
+         onClicked: {
+             if (model.online) {
+                 if (!model.serverSupported) {
+-                    errorDialog.text = qsTr("The version of GeForce Experience on %1 is not supported by this build of Moonlight. You must update Moonlight to stream from %1.").arg(model.name)
++                    errorDialog.text = qsTr("The version of GeForce Experience on %1 is not supported by this build of Moonshine. You must update Moonshine to stream from %1.").arg(model.name)
+                     errorDialog.helpText = ""
+                     errorDialog.open()
+                 }
+@@ -295,7 +295,7 @@ CenteredGridView {
+         // don't allow edits to the rest of the window while open
+         property string pin : "0000"
+         text:qsTr("Please enter %1 on your host PC. This dialog will close when pairing is completed.").arg(pin)+"\n\n"+
+-             qsTr("If your host PC is running Sunshine, navigate to the Sunshine web UI to enter the PIN.")
++             qsTr("On the host PC, open Moonshine and enter the PIN there.")
+         standardButtons: Dialog.Cancel
+         onRejected: {
+             // FIXME: We should interrupt pairing here
+@@ -321,22 +321,22 @@ CenteredGridView {
+         standardButtons: Dialog.Ok
+ 
+         onAboutToShow: {
+-            testConnectionDialog.text = qsTr("Moonlight is testing your network connection to determine if any required ports are blocked.") + "\n\n" + qsTr("This may take a few seconds…")
++            testConnectionDialog.text = qsTr("Moonshine is testing your network connection to determine if any required ports are blocked.") + "\n\n" + qsTr("This may take a few seconds…")
+             showSpinner = true
+         }
+ 
+         function connectionTestComplete(result, blockedPorts)
+         {
+             if (result === -1) {
+-                text = qsTr("The network test could not be performed because none of Moonlight's connection testing servers were reachable from this PC. Check your Internet connection or try again later.")
++                text = qsTr("The network test could not be performed because none of Moonshine's connection testing servers were reachable from this PC. Check your Internet connection or try again later.")
+                 imageSrc = "qrc:/res/baseline-warning-24px.svg"
+             }
+             else if (result === 0) {
+-                text = qsTr("This network does not appear to be blocking Moonlight. If you still have trouble connecting, check your PC's firewall settings.") + "\n\n" + qsTr("If you are trying to stream over the Internet, install the Moonlight Internet Hosting Tool on your gaming PC and run the included Internet Streaming Tester to check your gaming PC's Internet connection.")
++                text = qsTr("This network does not appear to be blocking Moonshine. If you still have trouble connecting, check your PC's firewall settings.") + "\n\n" + qsTr("If you are trying to stream over the Internet, install the Moonshine Internet Hosting Tool on your gaming PC and run the included Internet Streaming Tester to check your gaming PC's Internet connection.")
+                 imageSrc = "qrc:/res/baseline-check_circle_outline-24px.svg"
+             }
+             else {
+-                text = qsTr("Your PC's current network connection seems to be blocking Moonlight. Streaming over the Internet may not work while connected to this network.") + "\n\n" + qsTr("The following network ports were blocked:") + "\n"
++                text = qsTr("Your PC's current network connection seems to be blocking Moonshine. Streaming over the Internet may not work while connected to this network.") + "\n\n" + qsTr("The following network ports were blocked:") + "\n"
+                 text += blockedPorts
+                 imageSrc = "qrc:/res/baseline-error_outline-24px.svg"
+             }
+diff --git a/app/gui/SettingsView.qml b/app/gui/SettingsView.qml
+index c119d155..ebddbde7 100644
+--- a/app/gui/SettingsView.qml
++++ b/app/gui/SettingsView.qml
+@@ -952,7 +952,7 @@ Flickable {
+                 CheckBox {
+                     id: muteOnFocusLossCheck
+                     width: parent.width
+-                    text: qsTr("Mute audio stream when Moonlight is not the active window")
++                    text: qsTr("Mute audio stream when Moonshine is not the active window")
+                     font.pointSize: 12
+                     visible: SystemProperties.hasDesktopEnvironment
+                     checked: StreamingPreferences.muteOnFocusLoss
+@@ -963,7 +963,7 @@ Flickable {
+                     ToolTip.delay: 1000
+                     ToolTip.timeout: 5000
+                     ToolTip.visible: hovered
+-                    ToolTip.text: qsTr("Mutes Moonlight's audio when you Alt+Tab out of the stream or click on a different window.")
++                    ToolTip.text: qsTr("Mutes Moonshine's audio when you Alt+Tab out of the stream or click on a different window.")
+                 }
+             }
+         }
+@@ -1183,7 +1183,7 @@ Flickable {
+                         if (StreamingPreferences.language !== new_language) {
+                             StreamingPreferences.language = languageListModel.get(currentIndex).val
+                             if (!StreamingPreferences.retranslate()) {
+-                                ToolTip.show(qsTr("You must restart Moonlight for this change to take effect"), 5000)
++                                ToolTip.show(qsTr("You must restart Moonshine for this change to take effect"), 5000)
+                             }
+                             else {
+                                 // Force the back operation to pop any AppView pages that exist.
+@@ -1363,7 +1363,7 @@ Flickable {
+                         ToolTip.timeout: 10000
+                         ToolTip.visible: hovered
+                         ToolTip.text: qsTr("This enables the capture of system-wide keyboard shortcuts like Alt+Tab that would normally be handled by the client OS while streaming.") + "\n\n" +
+-                                      qsTr("NOTE: Certain keyboard shortcuts like Ctrl+Alt+Del on Windows cannot be intercepted by any application, including Moonlight.")
++                                      qsTr("NOTE: Certain keyboard shortcuts like Ctrl+Alt+Del on Windows cannot be intercepted by any application, including Moonshine.")
+                     }
+ 
+                     AutoResizingComboBox {
+@@ -1524,7 +1524,7 @@ Flickable {
+                 CheckBox {
+                     id: backgroundGamepadCheck
+                     width: parent.width
+-                    text: qsTr("Process gamepad input when Moonlight is in the background")
++                    text: qsTr("Process gamepad input when Moonshine is in the background")
+                     font.pointSize: 12
+                     visible: SystemProperties.hasDesktopEnvironment
+                     checked: StreamingPreferences.backgroundGamepad
+@@ -1535,7 +1535,7 @@ Flickable {
+                     ToolTip.delay: 1000
+                     ToolTip.timeout: 5000
+                     ToolTip.visible: hovered
+-                    ToolTip.text: qsTr("Allows Moonlight to capture gamepad inputs even if it's not the current window in focus")
++                    ToolTip.text: qsTr("Allows Moonshine to capture gamepad inputs even if it's not the current window in focus")
+                 }
+             }
+         }
+@@ -1758,7 +1758,7 @@ Flickable {
+                     ToolTip.delay: 1000
+                     ToolTip.timeout: 5000
+                     ToolTip.visible: hovered
+-                    ToolTip.text: qsTr("This unlocks extremely high video bitrates for use with Sunshine hosts. It should only be used when streaming over an Ethernet LAN connection.")
++                    ToolTip.text: qsTr("This unlocks extremely high video bitrates for use with Moonshine hosts. It should only be used when streaming over an Ethernet LAN connection.")
+                 }
+ 
+                 CheckBox {
 diff --git a/app/gui/StreamSegue.qml b/app/gui/StreamSegue.qml
-index d7c0c5d1..92d5b929 100644
+index d7c0c5d1..45e29e79 100644
 --- a/app/gui/StreamSegue.qml
 +++ b/app/gui/StreamSegue.qml
 @@ -10,7 +10,7 @@ Item {
@@ -172,8 +380,17 @@ index d7c0c5d1..92d5b929 100644
      property bool isResume : false
      property bool quitAfter : false
  
+@@ -62,7 +62,7 @@ Item {
+     function sessionFinished(portTestResult)
+     {
+         if (portTestResult !== 0 && portTestResult !== -1 && streamSegueErrorDialog.text) {
+-            streamSegueErrorDialog.text += "\n\n" + qsTr("This PC's Internet connection is blocking Moonlight. Streaming over the Internet may not work while connected to this network.")
++            streamSegueErrorDialog.text += "\n\n" + qsTr("This PC's Internet connection is blocking Moonshine. Streaming over the Internet may not work while connected to this network.")
+         }
+ 
+         // Re-enable GUI gamepad usage now
 diff --git a/app/gui/main.qml b/app/gui/main.qml
-index 84e7d9de..58504eb0 100644
+index 84e7d9de..181e09be 100644
 --- a/app/gui/main.qml
 +++ b/app/gui/main.qml
 @@ -21,15 +21,16 @@ ApplicationWindow {
@@ -196,8 +413,44 @@ index 84e7d9de..58504eb0 100644
  
          SdlGamepadKeyNavigation.enable()
      }
+@@ -363,7 +364,7 @@ ApplicationWindow {
+ 
+                 function updateAvailable(version, url)
+                 {
+-                    ToolTip.text = qsTr("Update available for Moonlight: Version %1").arg(version)
++                    ToolTip.text = qsTr("Update available for Moonshine: Version %1").arg(version)
+                     updateButton.browserUrl = url
+                     updateButton.visible = true
+                 }
+@@ -448,7 +449,7 @@ ApplicationWindow {
+ 
+     ErrorMessageDialog {
+         id: noHwDecoderDialog
+-        text: qsTr("No functioning hardware accelerated video decoder was detected by Moonlight. " +
++        text: qsTr("No functioning hardware accelerated video decoder was detected by Moonshine. " +
+                    "Your streaming performance may be severely degraded in this configuration.")
+         helpText: qsTr("Click the Help button for more information on solving this problem.")
+         helpUrl: "https://github.com/moonlight-stream/moonlight-docs/wiki/Fixing-Hardware-Decoding-Problems"
+@@ -465,7 +466,7 @@ ApplicationWindow {
+     NavigableMessageDialog {
+         id: wow64Dialog
+         standardButtons: Dialog.Ok | Dialog.Cancel
+-        text: qsTr("This version of Moonlight isn't optimized for your PC. Please download the '%1' version of Moonlight for the best streaming performance.").arg(SystemProperties.friendlyNativeArchName)
++        text: qsTr("This version of Moonshine isn't optimized for your PC. Please download the '%1' version of Moonshine for the best streaming performance.").arg(SystemProperties.friendlyNativeArchName)
+         onAccepted: {
+             Qt.openUrlExternally("https://github.com/moonlight-stream/moonlight-qt/releases");
+         }
+@@ -474,7 +475,7 @@ ApplicationWindow {
+     ErrorMessageDialog {
+         id: unmappedGamepadDialog
+         property string unmappedGamepads : ""
+-        text: qsTr("Moonlight detected gamepads without a mapping:") + "\n" + unmappedGamepads
++        text: qsTr("Moonshine detected gamepads without a mapping:") + "\n" + unmappedGamepads
+         helpTextSeparator: "\n\n"
+         helpText: qsTr("Click the Help button for information on how to map your gamepads.")
+         helpUrl: "https://github.com/moonlight-stream/moonlight-docs/wiki/Gamepad-Mapping"
 diff --git a/app/main.cpp b/app/main.cpp
-index 2b701d71..5e724c22 100644
+index 2b701d71..66c3d7c6 100644
 --- a/app/main.cpp
 +++ b/app/main.cpp
 @@ -1,3 +1,4 @@
@@ -257,6 +510,15 @@ index 2b701d71..5e724c22 100644
      // Force AntiHooking.dll to be statically imported and loaded
      // by ntdll on Win32 platforms by calling a dummy function.
      AntiHookingDummyImport();
+@@ -551,7 +569,7 @@ int main(int argc, char *argv[])
+ 
+             if (!QFile("/dev/dri").exists()) {
+                 qWarning() << "Unable to find a KMSDRM display device!";
+-                qWarning() << "On the Raspberry Pi, you must enable the 'fake KMS' driver in raspi-config to use Moonlight outside of the GUI environment.";
++                qWarning() << "On the Raspberry Pi, you must enable the 'fake KMS' driver in raspi-config to use Moonshine outside of the GUI environment.";
+             }
+             else if (!qEnvironmentVariableIsSet("QT_QPA_EGLFS_KMS_CONFIG")) {
+                 // HACK: Remove this when Qt is fixed to properly check for display support before picking a card
 @@ -601,7 +619,8 @@ int main(int argc, char *argv[])
      // because this API must be called before the first swapchain (which Qt will
      // create when the window is displayed). This is supported on Win11 22H2+.
@@ -278,6 +540,19 @@ index 2b701d71..5e724c22 100644
  
      // SDL will try to lock the mouse cursor on Wayland if it's not visible in order to
      // support applications that assume they can warp the cursor (which isn't possible
+@@ -926,9 +945,9 @@ int main(int argc, char *argv[])
+ #endif
+ 
+     // This is necessary to show our icon correctly on Wayland
+-    app.setDesktopFileName("com.moonlight_stream.Moonlight");
+-    qputenv("SDL_VIDEO_WAYLAND_WMCLASS", "com.moonlight_stream.Moonlight");
+-    qputenv("SDL_VIDEO_X11_WMCLASS", "com.moonlight_stream.Moonlight");
++    app.setDesktopFileName("com.moonlight_stream.Moonshine");
++    qputenv("SDL_VIDEO_WAYLAND_WMCLASS", "com.moonlight_stream.Moonshine");
++    qputenv("SDL_VIDEO_X11_WMCLASS", "com.moonlight_stream.Moonshine");
+ 
+     // Register our C++ types for QML
+     qmlRegisterType<ComputerModel>("ComputerModel", 1, 0, "ComputerModel");
 @@ -970,8 +989,15 @@ int main(int argc, char *argv[])
      qputenv("QT_QUICK_CONTROLS_MATERIAL_THEME", "Dark");
  
@@ -4289,6 +4564,19 @@ index b16b1721..563a711c 100644
 +  <circle cx="173" cy="84" r="24" fill="url(#flare)"/>
 +  <circle cx="173" cy="84" r="4.5" fill="#fff6f7"/>
 +</svg>
+diff --git a/app/settings/compatfetcher.cpp b/app/settings/compatfetcher.cpp
+index 9882d708..d4533160 100644
+--- a/app/settings/compatfetcher.cpp
++++ b/app/settings/compatfetcher.cpp
+@@ -115,7 +115,7 @@ bool CompatFetcher::isGfeVersionSupported(QString gfeVersion)
+         }
+         else if (actualVerVal > latestSupportedVal) {
+             // Actual version is greater than latest supported - this is bad
+-            qWarning() << "GFE version" << gfeVersion << "is not supported by this version of Moonlight";
++            qWarning() << "GFE version" << gfeVersion << "is not supported by this version of Moonshine";
+             return false;
+         }
+     }
 diff --git a/app/streaming/audio/audio.cpp b/app/streaming/audio/audio.cpp
 index 4668eec9..b3cb5320 100644
 --- a/app/streaming/audio/audio.cpp
@@ -4474,7 +4762,7 @@ index b649971b..cc478f12 100644
          // Clear buttons down on this gamepad
          LiSendMultiControllerEvent(state->index, m_GamepadMask,
 diff --git a/app/streaming/input/input.cpp b/app/streaming/input/input.cpp
-index 2597f998..615beb44 100644
+index 2597f998..0746ba02 100644
 --- a/app/streaming/input/input.cpp
 +++ b/app/streaming/input/input.cpp
 @@ -135,6 +135,16 @@ SdlInputHandler::SdlInputHandler(StreamingPreferences& prefs, int streamWidth, i
@@ -4494,19 +4782,52 @@ index 2597f998..615beb44 100644
      m_OldIgnoreDevices = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES);
      m_OldIgnoreDevicesExcept = SDL_GetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT);
  
+@@ -352,7 +362,26 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
+ 
+ void SdlInputHandler::setCaptureActive(bool active)
+ {
+-    if (active) {
++    // Moonshine: tell Moonshine when the stream has the mouse back, so it can close its popup (see Escape in handleKeyEvent)
++    static const bool escMenu = qEnvironmentVariableIsSet("MOONSHINE_ESC_MENU");
++    if (escMenu && m_HostMouseAllowed) {
++        if (active) {
++            fprintf(stderr, "MOONSHINE_CAPTURE\n");
++            fflush(stderr);
++        }
++        if (Session::get()) {
++            auto& overlays = Session::get()->getOverlayManager();
++            overlays.updateOverlayText(Overlay::OverlayStatusUpdate, "Press Esc again to disable mouse");
++            overlays.setOverlayState(Overlay::OverlayStatusUpdate, !active);
++        }
++    }
++
++    if (active && !m_HostMouseAllowed) {
++        // Moonshine: the host ignores this viewer's mouse, so they keep their own cursor on the stream
++        SDL_ShowCursor(SDL_ENABLE);
++        m_FakeMouseCaptureActive = true;
++    }
++    else if (active) {
+         // If we're in relative mode, try to activate SDL's relative mouse mode
+         if (m_AbsoluteMouseMode || SDL_SetRelativeMouseMode(SDL_TRUE) < 0) {
+             // Relative mouse mode didn't work or was disabled, so we'll just hide the cursor
 diff --git a/app/streaming/input/input.h b/app/streaming/input/input.h
-index 151c69c4..a1f4b3e4 100644
+index 151c69c4..d8c7de20 100644
 --- a/app/streaming/input/input.h
 +++ b/app/streaming/input/input.h
-@@ -95,6 +95,7 @@ public:
-     void handleMouseButtonEvent(SDL_MouseButtonEvent* event);
+@@ -146,6 +146,12 @@ public:
  
-     void handleMouseMotionEvent(SDL_MouseMotionEvent* event);
-+    void hideIdleCursor(); // Moonshine
+     void setCaptureActive(bool active);
  
-     void handleMouseWheelEvent(SDL_MouseWheelEvent* event);
++    // Moonshine: false when the host doesn't let this viewer use the mouse (the viewer then keeps their own cursor)
++    void setHostMouseAllowed(bool allowed) {
++        m_HostMouseAllowed = allowed;
++        if (!allowed) m_MouseCursorCapturedVisibilityState = SDL_ENABLE; // their own cursor stays visible
++    }
++
+     bool isMouseInVideoRegion(int mouseX, int mouseY, int windowWidth = -1, int windowHeight = -1);
  
-@@ -168,6 +169,8 @@ private:
+     void updateKeyboardGrabState();
+@@ -168,6 +174,8 @@ private:
          KeyComboTogglePointerRegionLock,
          KeyComboQuitAndExit,
          KeyComboToggleKeyboardGrab,
@@ -4515,16 +4836,16 @@ index 151c69c4..a1f4b3e4 100644
          KeyComboMax
      };
  
-@@ -212,6 +215,7 @@ private:
- 
-     bool m_NeedsManualCaptureOnLeave;
-     bool m_MouseWasInVideoRegion;
-+    Uint32 m_LastMouseMoveTick = 0; // Moonshine
-     bool m_PendingMouseButtonsAllUpOnVideoRegionLeave;
-     bool m_PointerRegionLockActive;
-     bool m_PointerRegionLockToggledByUser;
+@@ -220,6 +228,7 @@ private:
+     GamepadState m_GamepadState[MAX_GAMEPADS];
+     QSet<uint32_t> m_KeysDown;
+     bool m_FakeMouseCaptureActive;
++    bool m_HostMouseAllowed = true; // Moonshine
+     bool m_KeyboardCaptureActive;
+     QString m_OldIgnoreDevices;
+     QString m_OldIgnoreDevicesExcept;
 diff --git a/app/streaming/input/keyboard.cpp b/app/streaming/input/keyboard.cpp
-index 29e218da..8b38ca09 100644
+index 29e218da..73283bf3 100644
 --- a/app/streaming/input/keyboard.cpp
 +++ b/app/streaming/input/keyboard.cpp
 @@ -63,8 +63,7 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
@@ -4552,36 +4873,30 @@ index 29e218da..8b38ca09 100644
      case KeyComboToggleKeyboardGrab:
          SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                      "Detected keyboard grab toggle combo");
-diff --git a/app/streaming/input/mouse.cpp b/app/streaming/input/mouse.cpp
-index c5bd1fdd..7433fd08 100644
---- a/app/streaming/input/mouse.cpp
-+++ b/app/streaming/input/mouse.cpp
-@@ -176,6 +176,23 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
-     else {
-         LiSendMouseMoveEvent(xrel, yrel);
+@@ -195,6 +202,21 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
+         return;
      }
-+
-+    // Moonshine: show the cursor while it moves, and hide it again after 5 seconds (see hideIdleCursor)
-+    m_LastMouseMoveTick = SDL_GetTicks();
-+    if (m_MouseCursorCapturedVisibilityState == SDL_DISABLE && !SDL_GetRelativeMouseMode() &&
-+            SDL_ShowCursor(SDL_QUERY) == SDL_DISABLE && (!m_AbsoluteMouseMode || m_MouseWasInVideoRegion)) {
-+        SDL_ShowCursor(SDL_ENABLE);
-+    }
-+}
-+
-+// Moonshine: called from the stream's event loop
-+void SdlInputHandler::hideIdleCursor()
-+{
-+    if (m_MouseCursorCapturedVisibilityState == SDL_DISABLE && isCaptureActive() && !SDL_GetRelativeMouseMode() &&
-+            SDL_GetTicks() - m_LastMouseMoveTick > 5000 && SDL_ShowCursor(SDL_QUERY) == SDL_ENABLE &&
-+            (!m_AbsoluteMouseMode || m_MouseWasInVideoRegion)) {
-+        SDL_ShowCursor(SDL_DISABLE);
-+    }
- }
  
- void SdlInputHandler::handleMouseWheelEvent(SDL_MouseWheelEvent* event)
++    // Moonshine: on someone else's PC, Escape gives the viewer their own mouse back (and opens Moonshine's
++    // popup); Escape again, or a click on the stream, hands the mouse back to the stream.
++    static const bool escMenu = qEnvironmentVariableIsSet("MOONSHINE_ESC_MENU");
++    if (escMenu && m_HostMouseAllowed && event->state == SDL_PRESSED && event->keysym.scancode == SDL_SCANCODE_ESCAPE &&
++            !(event->keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_SHIFT | KMOD_GUI))) {
++        bool release = isCaptureActive();
++        setCaptureActive(!release);
++        raiseAllKeys();
++        if (release) {
++            fprintf(stderr, "MOONSHINE_ESC\n");
++            fflush(stderr);
++        }
++        return;
++    }
++
+     // Check for our special key combos
+     if ((event->state == SDL_PRESSED) &&
+             (event->keysym.mod & KMOD_CTRL) &&
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59c..4ceab662 100644
+index 40c1e59c..70774b4e 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -1,9 +1,11 @@
@@ -4626,7 +4941,41 @@ index 40c1e59c..4ceab662 100644
      // Display the termination dialog if this was not intended
      switch (errorCode) {
      case ML_ERROR_GRACEFUL_TERMINATION:
-@@ -1685,6 +1710,17 @@ bool Session::startConnectionAsync()
+@@ -972,7 +997,7 @@ void Session::emitLaunchWarning(QString text)
+ bool Session::validateLaunch(SDL_Window* testWindow)
+ {
+     if (!m_Computer->isSupportedServerVersion) {
+-        emit displayLaunchError(tr("The version of GeForce Experience on %1 is not supported by this build of Moonlight. You must update Moonlight to stream from %1.").arg(m_Computer->name));
++        emit displayLaunchError(tr("The version of GeForce Experience on %1 is not supported by this build of Moonshine. You must update Moonshine to stream from %1.").arg(m_Computer->name));
+         return false;
+     }
+ 
+@@ -1201,7 +1226,7 @@ bool Session::validateLaunch(SDL_Window* testWindow)
+ 
+     // Check for unmapped gamepads
+     if (!SdlInputHandler::getUnmappedGamepads().isEmpty()) {
+-        emitLaunchWarning(tr("An attached gamepad has no mapping and won't be usable. Visit the Moonlight help to resolve this."));
++        emitLaunchWarning(tr("An attached gamepad has no mapping and won't be usable. Visit the Moonshine help to resolve this."));
+     }
+ 
+     // If we removed all codecs with the checks above, use H.264 as the codec of last resort.
+@@ -1611,6 +1636,15 @@ bool Session::startConnectionAsync()
+ 
+     try {
+         NvHTTP http(m_Computer);
++        // Moonshine: without mouse permission on that PC the viewer keeps their own cursor on the stream.
++        // The permission bits are Apollo's (input_mouse is 0x800); an answer we can't read changes nothing.
++        try {
++            QString perm = NvHTTP::getXmlString(http.getServerInfo(NvHTTP::NVLL_NONE, true), "Permission");
++            if (!perm.isEmpty() && perm.toUInt() != 0) {
++                m_InputHandler->setHostMouseAllowed((perm.toUInt() & 0x800u) != 0);
++            }
++        } catch (...) {
++        }
+         http.startApp(m_Computer->currentGameId != 0 ? "resume" : "launch",
+                       m_Computer->isNvidiaServerSoftware,
+                       m_App.id, &m_StreamConfig,
+@@ -1685,6 +1719,17 @@ bool Session::startConnectionAsync()
          }
      }
  
@@ -4644,7 +4993,7 @@ index 40c1e59c..4ceab662 100644
      // If the user has chosen YUV444 without adjusting the bitrate but the host doesn't
      // support YUV444 streaming, use the default non-444 bitrate for the stream instead.
      // This should provide equivalent image quality for YUV420 as the stream would have
-@@ -1843,7 +1879,7 @@ void Session::exec()
+@@ -1843,7 +1888,7 @@ void Session::exec()
  #ifdef Q_OS_DARWIN
      std::string windowName = QString(m_Computer->name).toStdString();
  #else
@@ -4653,23 +5002,7 @@ index 40c1e59c..4ceab662 100644
  #endif
  
      m_Window = SDL_CreateWindow(windowName.c_str(),
-@@ -1976,6 +2012,7 @@ void Session::exec()
-         // and other problems.
-         if (!SDL_WaitEventTimeout(&event, 1000)) {
-             presence.runCallbacks();
-+            if (m_InputHandler) m_InputHandler->hideIdleCursor(); // Moonshine
-             continue;
-         }
- #else
-@@ -1992,6 +2029,7 @@ void Session::exec()
-             SDL_Delay(10);
- #endif
-             presence.runCallbacks();
-+            if (m_InputHandler) m_InputHandler->hideIdleCursor(); // Moonshine
-             continue;
-         }
- #endif
-@@ -2001,6 +2039,22 @@ void Session::exec()
+@@ -2001,6 +2046,22 @@ void Session::exec()
                          "Quit event received");
              goto DispatchDeferredCleanup;
  
@@ -4745,6 +5078,19 @@ index fed027f1..9ef87aa0 100644
      }
  
      renderRect.w = width;
+diff --git a/app/streaming/video/ffmpeg-renderers/drm.cpp b/app/streaming/video/ffmpeg-renderers/drm.cpp
+index 50d7a395..8fef8893 100644
+--- a/app/streaming/video/ffmpeg-renderers/drm.cpp
++++ b/app/streaming/video/ffmpeg-renderers/drm.cpp
+@@ -1019,7 +1019,7 @@ int DrmRenderer::getRendererAttributes()
+                         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                                     "Streaming resolution is limited to 1080p on the Pi 4 inside the desktop environment!");
+                         SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+-                                    "Run Moonlight directly from the console to stream above 1080p resolution!");
++                                    "Run Moonshine directly from the console to stream above 1080p resolution!");
+                         attributes |= RENDERER_ATTRIBUTE_1080P_MAX;
+                         break;
+                     }
 diff --git a/app/streaming/video/ffmpeg-renderers/dxva2.cpp b/app/streaming/video/ffmpeg-renderers/dxva2.cpp
 index e4386157..9c37a394 100644
 --- a/app/streaming/video/ffmpeg-renderers/dxva2.cpp
@@ -4798,6 +5144,28 @@ index 1faf3c45..4f3e28d7 100644
              }
  
              m_OverlayRects[type].w = newSurface->w;
+diff --git a/app/streaming/video/ffmpeg-renderers/vaapi.cpp b/app/streaming/video/ffmpeg-renderers/vaapi.cpp
+index 90e042eb..17079d78 100644
+--- a/app/streaming/video/ffmpeg-renderers/vaapi.cpp
++++ b/app/streaming/video/ffmpeg-renderers/vaapi.cpp
+@@ -124,7 +124,7 @@ VAAPIRenderer::openDisplay(SDL_Window* window)
+         }
+ #else
+         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+-                     "Moonlight not compiled with VAAPI X11 support!");
++                     "Moonshine not compiled with VAAPI X11 support!");
+         return nullptr;
+ #endif
+     }
+@@ -138,7 +138,7 @@ VAAPIRenderer::openDisplay(SDL_Window* window)
+         }
+ #else
+         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
+-                     "Moonlight not compiled with VAAPI Wayland support!");
++                     "Moonshine not compiled with VAAPI Wayland support!");
+         return nullptr;
+ #endif
+     }
 diff --git a/app/streaming/video/ffmpeg.cpp b/app/streaming/video/ffmpeg.cpp
 index c20d3126..19ed7dfa 100644
 --- a/app/streaming/video/ffmpeg.cpp

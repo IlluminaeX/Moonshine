@@ -63,6 +63,7 @@ Var ProgressFile ; in-app updates: where to report progress (/PROGRESS="..."), e
 Var PlanText
 Var DesktopShortcut ; 1 or 0, from the tick-boxes on the first page
 Var StartShortcut
+Var LocLabel ; the install-folder line on the first page
 ; The tick-boxes: a rounded ring, a rounded fill inside it (crimson with a tick when on), and a text line
 Var DesktopRing
 Var DesktopFill
@@ -312,6 +313,21 @@ Function OnStartBoxClick
   Call ShowShortcutBoxes
 FunctionEnd
 
+Function OnChangeDirClick
+  Pop $0
+  nsDialogs::SelectFolderDialog "Choose where to install Moonshine" "$INSTDIR"
+  Pop $0
+  ${If} $0 != "error"
+  ${AndIf} $0 != ""
+    ${GetFileName} $0 $1
+    ${If} $1 != "Moonshine"
+      StrCpy $0 "$0\Moonshine" ; everything of Moonshine's stays in one folder of its own
+    ${EndIf}
+    StrCpy $INSTDIR $0
+    ${NSD_SetText} $LocLabel "Install in $INSTDIR"
+  ${EndIf}
+FunctionEnd
+
 Function WelcomePage
   nsDialogs::Create 1018
   Pop $0
@@ -322,9 +338,20 @@ Function WelcomePage
   !insertmacro TEXT_LABEL 80 120 480 130 ${TEXT} $TitleFont "Moonshine"
   !insertmacro TEXT_LABEL 80 280 470 60 ${TEXT} "" "Stream your games to friends, and play on theirs."
   !insertmacro TEXT_LABEL 80 380 440 200 ${MUTED} "" "$PlanText"
-  !insertmacro CHECK_ROW 610 $DesktopRing $DesktopFill $DesktopText "Add a desktop shortcut" OnDesktopBoxClick
-  !insertmacro CHECK_ROW 680 $StartRing $StartFill $StartText "Add a Start menu shortcut" OnStartBoxClick
+  !insertmacro CHECK_ROW 570 $DesktopRing $DesktopFill $DesktopText "Add a desktop shortcut" OnDesktopBoxClick
+  !insertmacro CHECK_ROW 635 $StartRing $StartFill $StartText "Add a Start menu shortcut" OnStartBoxClick
   Call ShowShortcutBoxes
+  ; Where it installs. Only a first install can pick; an update stays where it is.
+  ${If} ${FileExists} "$INSTDIR\Moonshine.exe"
+    !insertmacro TEXT_LABEL 80 715 840 55 ${MUTED} "" "Installed in $INSTDIR"
+    ${NSD_AddStyle} $R5 0x8200
+    StrCpy $LocLabel $R5
+  ${Else}
+    !insertmacro TEXT_LABEL 80 715 600 55 ${MUTED} "" "Install in $INSTDIR"
+    ${NSD_AddStyle} $R5 0x8200 ; one line, long paths shortened in the middle, centred up and down
+    StrCpy $LocLabel $R5
+    !insertmacro FLAT_BUTTON 700 715 220 55 ${SURFACE} "Change" OnChangeDirClick
+  ${EndIf}
   !insertmacro FLAT_BUTTON 80 800 210 95 ${ACCENT} "Install" OnNextClick
   !insertmacro FLAT_BUTTON 310 800 170 95 ${SURFACE} "Cancel" OnCancelClick
   !insertmacro BACKGROUND_BEHIND
@@ -474,7 +501,7 @@ Section "-Moonshine app" SEC_APP
   ; Run with 64-bit PowerShell and a time limit, so this step can never leave the installer stuck;
   ; what it did is written to install.log.
   ${If} $HostPlan == "migrate"
-    DetailPrint "Moving your Apollo settings into Moonshine..."
+    DetailPrint "Moving your old host settings into Moonshine..."
   ${EndIf}
   CreateDirectory "$INSTDIR"
   InitPluginsDir
@@ -520,14 +547,11 @@ Section "-Host" SEC_HOST
   !insertmacro Progress 60 "Starting the host"
   DetailPrint "Starting the host..."
   nsExec::ExecToLog /TIMEOUT=180000 '"${HOST_DIR}\scripts\install-service.bat"'
-  nsExec::ExecToLog /TIMEOUT=180000 '"${HOST_DIR}\scripts\autostart-service.bat"'
+  ; The host runs only while Moonshine is open (Moonshine starts and stops it), so it isn't started with Windows.
+  ; Everyone using this PC may start and stop it, so Moonshine needn't ask Windows for permission each time.
+  nsExec::ExecToLog /TIMEOUT=60000 'sc.exe config MoonshineHost start= demand'
+  nsExec::ExecToLog /TIMEOUT=60000 'sc.exe sdset MoonshineHost D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPWPDTLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)'
   SetOutPath "$INSTDIR"
-
-  ; Tailscale powers the friend invites; offer it if it's missing.
-  IfFileExists "$PROGRAMFILES64\Tailscale\tailscale.exe" tailscale_ok
-    MessageBox MB_YESNO|MB_ICONQUESTION "Moonshine uses Tailscale to connect with friends. Open the Tailscale download page?" /SD IDNO IDNO tailscale_ok
-    ExecShell "open" "https://tailscale.com/download/windows"
-  tailscale_ok:
 SectionEnd
 
 Section "-Moonshine files" SEC_FILES
@@ -571,6 +595,9 @@ Section "-Moonshine files" SEC_FILES
   WriteRegStr HKLM "${UNINSTALL_KEY}" "Publisher" "Moonshine"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\Moonshine.exe"
   WriteRegStr HKLM "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKLM "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegDWORD HKLM "${UNINSTALL_KEY}" "DesktopShortcut" $DesktopShortcut
+  WriteRegDWORD HKLM "${UNINSTALL_KEY}" "StartShortcut" $StartShortcut
   WriteRegDWORD HKLM "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINSTALL_KEY}" "NoRepair" 1
   DeleteRegValue HKLM "${UNINSTALL_KEY}" "ManagesApollo" ; from installers that kept Apollo separate
@@ -619,8 +646,19 @@ SectionEnd
 Function .onInit
   ${GetParameters} $R0
   ${GetOptions} $R0 "/PROGRESS=" $ProgressFile
-  ; Fresh install: Start menu ticked, desktop unticked. Over an earlier install (an in-app update, or
-  ; setup run again) each box matches whether that shortcut exists, so a removed one isn't re-added.
+  ${IfNot} ${RunningX64}
+    MessageBox MB_ICONSTOP "Moonshine needs 64-bit Windows."
+    Abort
+  ${EndIf}
+  SetRegView 64
+  ; Where it was installed last time (a folder the person chose stays chosen).
+  ReadRegStr $0 HKLM "${UNINSTALL_KEY}" "InstallLocation"
+  ${If} $0 != ""
+  ${AndIf} ${FileExists} "$0\Moonshine.exe"
+    StrCpy $INSTDIR $0
+  ${EndIf}
+  ; Fresh install: Start menu ticked, desktop unticked. Over an earlier install the boxes keep what was
+  ; chosen last time (or, for installs from before that was saved, whether that shortcut exists).
   ${If} ${FileExists} "$INSTDIR\Moonshine.exe"
     StrCpy $DesktopShortcut 0
     StrCpy $StartShortcut 0
@@ -630,15 +668,15 @@ Function .onInit
     ${If} ${FileExists} "$SMPROGRAMS\Moonshine.lnk"
       StrCpy $StartShortcut 1
     ${EndIf}
+    ReadRegStr $0 HKLM "${UNINSTALL_KEY}" "DesktopShortcut"
+    ${If} $0 != ""
+      StrCpy $DesktopShortcut $0
+      ReadRegStr $StartShortcut HKLM "${UNINSTALL_KEY}" "StartShortcut"
+    ${EndIf}
   ${Else}
     StrCpy $DesktopShortcut 0
     StrCpy $StartShortcut 1
   ${EndIf}
-  ${IfNot} ${RunningX64}
-    MessageBox MB_ICONSTOP "Moonshine needs 64-bit Windows."
-    Abort
-  ${EndIf}
-  SetRegView 64
 
   StrCpy $HostPlan "fresh"
   ${If} ${FileExists} "${APOLLO_DIR}\sunshine.exe"
@@ -648,7 +686,7 @@ Function .onInit
   ${EndIf}
 
   ${If} $HostPlan == "migrate"
-    StrCpy $PlanText "This installs Moonshine and moves your Apollo settings, apps and paired devices into it. The separate Apollo is then removed, and nothing has to pair again."
+    StrCpy $PlanText "This installs Moonshine and moves the settings, apps and paired devices of your old host program into it. The old program is then removed, and nothing has to pair again."
   ${ElseIf} $HostPlan == "update"
     StrCpy $PlanText "This updates Moonshine. Your settings, apps and paired devices are kept."
   ${Else}
@@ -669,7 +707,7 @@ Section "Uninstall"
   nsExec::ExecToLog /TIMEOUT=180000 '"$INSTDIR\host\scripts\delete-firewall-rule.bat"'
   nsExec::ExecToLog /TIMEOUT=180000 '"$INSTDIR\host\scripts\uninstall-service.bat"'
   nsExec::ExecToLog /TIMEOUT=180000 '"$INSTDIR\host\sunshine.exe" --restore-nvprefs-undo'
-  MessageBox MB_YESNO|MB_ICONQUESTION "Also remove the virtual display and virtual gamepad drivers?$\r$\n$\r$\nChoose No if another streaming host on this PC (Apollo or Sunshine) uses them." /SD IDNO IDNO keep_drivers
+  MessageBox MB_YESNO|MB_ICONQUESTION "Also remove the virtual display and virtual gamepad drivers?$\r$\n$\r$\nChoose No if another streaming host program on this PC uses them." /SD IDNO IDNO keep_drivers
     nsExec::ExecToLog /TIMEOUT=180000 'powershell.exe -ExecutionPolicy Bypass -File "$INSTDIR\host\scripts\uninstall-gamepad.ps1"'
     nsExec::ExecToLog /TIMEOUT=180000 '"$INSTDIR\host\drivers\sudovda\uninstall.bat"'
   keep_drivers:

@@ -159,9 +159,6 @@ contextBridge.exposeInMainWorld('moonshine', {
   setStartAtLogin: invoke('app:setStartAtLogin'),
   startTab: invoke('app:startTab'),
   setStartTab: invoke('app:setStartTab'),
-  copyDiagnostics: invoke('app:copyDiagnostics'),
-  saveSupportLog: invoke('app:saveSupportLog'),
-  savePlayerLog: invoke('app:savePlayerLog'),
   sendProblem: invoke('app:sendProblem'),
   wakePc: invoke('pc:wake'),
   files: {
@@ -184,6 +181,7 @@ contextBridge.exposeInMainWorld('moonshine', {
     getEvery: invoke('update:getEvery'),
     setEvery: invoke('update:setEvery'),
     install: invoke('update:install'),
+    repair: invoke('update:repair'),
     onAsk: listen('update:ask'),
     onState: listen('update:state'),
   },

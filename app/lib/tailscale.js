@@ -28,7 +28,17 @@ function installed() {
  * This PC and its online tailnet peers, including devices shared with you.
  * @returns {Promise<{self: object, peers: object[]}|null>} null when Tailscale isn't running.
  */
-async function status() {
+let statusCache = { at: 0, run: null };
+const STATUS_CACHE_MS = 15000;
+
+/** What Tailscale says, shared by everything asking within a few seconds (each ask starts a program). */
+function status() {
+  if (statusCache.run && Date.now() - statusCache.at < STATUS_CACHE_MS) return statusCache.run;
+  statusCache = { at: Date.now(), run: readStatus() };
+  return statusCache.run;
+}
+
+async function readStatus() {
   let raw;
   try {
     raw = JSON.parse(await cli(['status', '--json']));

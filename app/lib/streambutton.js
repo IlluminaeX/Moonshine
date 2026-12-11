@@ -10,9 +10,9 @@
 const path = require('path');
 const { BrowserWindow, ipcMain, screen } = require('electron');
 
-const SIZE = 46;
+const SIZE = 112; // the moon is 44px; the rest is room for its glow
 const PANEL_WIDTH = 290;
-const MARGIN = 10;
+const MARGIN = 0;
 const CHECK_MS = 1000;
 
 let deps = null; // { calls, store, isStreaming, mainHidden, info, setBoost, openMoonshine, endStream, callable }
@@ -117,10 +117,19 @@ ipcMain.handle('streambutton:boost', (event, value) => { if (mine(event)) return
 ipcMain.handle('streambutton:open', (event) => { if (mine(event)) deps.openMoonshine(); });
 ipcMain.handle('streambutton:end', (event) => { if (mine(event)) deps.endStream(); });
 
+// Opens or closes the panel from outside (Escape in the player opens it; clicking the stream closes it)
+function setOpen(on) {
+  if (!win || win.isDestroyed() || expanded === Boolean(on)) return;
+  expanded = Boolean(on);
+  win.setBounds(bounds());
+  lastSent = '';
+  tick();
+}
+
 function shutdown() {
   clearInterval(timer);
   if (win && !win.isDestroyed()) win.destroy();
   win = null;
 }
 
-module.exports = { init, shutdown };
+module.exports = { init, shutdown, setOpen };

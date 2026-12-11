@@ -1,5 +1,5 @@
 diff --git a/src/config.cpp b/src/config.cpp
-index f30596d5..5455ff52 100644
+index f30596d5..3c32b8c5 100644
 --- a/src/config.cpp
 +++ b/src/config.cpp
 @@ -516,6 +516,7 @@ namespace config {
@@ -27,6 +27,15 @@ index f30596d5..5455ff52 100644
      false, // hide_tray_controls
      true, // enable_pairing
      true, // enable_discovery
+@@ -593,7 +597,7 @@ namespace config {
+     {},  // cmd args
+     47989,  // Base port number
+     "ipv4",  // Address family
+-    platf::appdata().string() + "/sunshine.log",  // log file
++    platf::appdata().string() + "/host.log",  // log file
+     false,  // notify_pre_releases
+     false,  // legacy_ordering
+     {},  // prep commands
 @@ -1207,6 +1211,7 @@ namespace config {
      string_f(vars, "fallback_mode", video.fallback_mode);
      bool_f(vars, "isolated_virtual_display_option", video.isolated_virtual_display_option);
@@ -52,6 +61,15 @@ index f30596d5..5455ff52 100644
      bool_f(vars, "hide_tray_controls", sunshine.hide_tray_controls);
      bool_f(vars, "enable_pairing", sunshine.enable_pairing);
      bool_f(vars, "enable_discovery", sunshine.enable_discovery);
+@@ -1473,7 +1481,7 @@ namespace config {
+     // so that service instance will do the work instead.
+ 
+     if (!config_loaded && !shortcut_launch) {
+-      BOOST_LOG(fatal) << "To relaunch Apollo successfully, use the shortcut in the Start Menu. Do not run sunshine.exe manually."sv;
++      BOOST_LOG(fatal) << "To relaunch Moonshine successfully, use the shortcut in the Start Menu. Do not run the host program manually."sv;
+       std::this_thread::sleep_for(10s);
+ #else
+     if (!config_loaded) {
 diff --git a/src/config.h b/src/config.h
 index bec1ac95..a42d7a78 100644
 --- a/src/config.h
@@ -677,11 +695,43 @@ index 350bb5cc..530923b4 100644
    };
  
    using p_named_cert_t = std::shared_ptr<named_cert_t>;
+diff --git a/src/display_device.cpp b/src/display_device.cpp
+index b8b4f36f..d59e2e2d 100644
+--- a/src/display_device.cpp
++++ b/src/display_device.cpp
+@@ -310,7 +310,7 @@ namespace display_device {
+         case resolution_option_e::automatic:
+           {
+             if (!session.enable_sops) {
+-              BOOST_LOG(warning) << R"(Sunshine is configured to change resolution automatically, but the "Optimize game settings" is not set in the client! Resolution will not be changed.)";
++              BOOST_LOG(warning) << R"(Moonshine is configured to change resolution automatically, but the "Optimize game settings" is not set in the client! Resolution will not be changed.)";
+             } else if (session.width >= 0 && session.height >= 0) {
+               config.m_resolution = Resolution {
+                 static_cast<unsigned int>(session.width),
+@@ -325,7 +325,7 @@ namespace display_device {
+         case resolution_option_e::manual:
+           {
+             if (!session.enable_sops) {
+-              BOOST_LOG(warning) << R"(Sunshine is configured to change resolution manually, but the "Optimize game settings" is not set in the client! Resolution will not be changed.)";
++              BOOST_LOG(warning) << R"(Moonshine is configured to change resolution manually, but the "Optimize game settings" is not set in the client! Resolution will not be changed.)";
+             } else {
+               if (!parse_resolution_string(video_config.dd.manual_resolution, config.m_resolution)) {
+                 BOOST_LOG(error) << "Failed to parse manual resolution string!";
 diff --git a/src/entry_handler.cpp b/src/entry_handler.cpp
-index c5810898..9bed5741 100644
+index c5810898..d614339e 100644
 --- a/src/entry_handler.cpp
 +++ b/src/entry_handler.cpp
-@@ -138,7 +138,7 @@ namespace service_ctrl {
+@@ -102,9 +102,6 @@ namespace lifetime {
+ }  // namespace lifetime
+ 
+ void log_publisher_data() {
+-  BOOST_LOG(info) << "Package Publisher: "sv << SUNSHINE_PUBLISHER_NAME;
+-  BOOST_LOG(info) << "Publisher Website: "sv << SUNSHINE_PUBLISHER_WEBSITE;
+-  BOOST_LOG(info) << "Get support: "sv << SUNSHINE_PUBLISHER_ISSUE_URL;
+ }
+ 
+ #ifdef _WIN32
+@@ -138,7 +135,7 @@ namespace service_ctrl {
          return;
        }
  
@@ -690,6 +740,15 @@ index c5810898..9bed5741 100644
        if (!service_handle) {
          auto winerr = GetLastError();
          BOOST_LOG(error) << "OpenService() failed: "sv << winerr;
+@@ -212,7 +209,7 @@ namespace service_ctrl {
+   bool start_service() {
+     service_controller sc {SERVICE_QUERY_STATUS | SERVICE_START};
+ 
+-    std::cout << "Starting Sunshine..."sv;
++    std::cout << "Starting Moonshine..."sv;
+ 
+     // This operation is asynchronous, so we must wait for it to complete
+     if (!sc.start_service()) {
 diff --git a/src/globals.h b/src/globals.h
 index 1617b7c6..bcbdfa23 100644
 --- a/src/globals.h
@@ -703,7 +762,7 @@ index 1617b7c6..bcbdfa23 100644
  
  }  // namespace mail
 diff --git a/src/input.cpp b/src/input.cpp
-index 6c03d0d3..d860fe20 100644
+index 6c03d0d3..7b6807d2 100644
 --- a/src/input.cpp
 +++ b/src/input.cpp
 @@ -13,6 +13,7 @@ extern "C" {
@@ -726,6 +785,15 @@ index 6c03d0d3..d860fe20 100644
      // When emulating the HOME button, we may need to artificially release the back button.
      // Afterwards, the gamepad state on sunshine won't match the state on Moonlight.
      // To prevent Sunshine from sending erroneous input data to the active application,
+@@ -531,7 +537,7 @@ namespace input {
+     // Prevent divide by zero
+     // Don't expect it to happen, but just in case
+     if (!packet->width || !packet->height) {
+-      BOOST_LOG(warning) << "Moonlight passed invalid dimensions"sv;
++      BOOST_LOG(warning) << "the player passed invalid dimensions"sv;
+ 
+       return;
+     }
 @@ -844,7 +850,7 @@ namespace input {
        return;
      }
@@ -1101,10 +1169,57 @@ index 37fe7d60..82674465 100644
    void passthrough(std::shared_ptr<input_t> &input, std::vector<std::uint8_t> &&input_data, const crypto::PERM& permission);
  
    [[nodiscard]] std::unique_ptr<platf::deinit_t> init();
+diff --git a/src/logging.cpp b/src/logging.cpp
+index c9d682f8..624d4500 100644
+--- a/src/logging.cpp
++++ b/src/logging.cpp
+@@ -153,19 +153,22 @@ namespace logging {
+       deinit();
+     }
+ 
+-    // Check if the log file exists and handle backup
+-    std::string backup_log_file = log_file + ".backup";
+-    if (std::filesystem::exists(log_file)) {
+-      try {
+-        // If the backup file exists, remove it
+-        if (std::filesystem::exists(backup_log_file)) {
+-          std::filesystem::remove(backup_log_file);
++    // Moonshine: keep the last five sessions (host.log.1 is the newest old one), so the evidence of a crash
++    // survives a few restarts. Before, one restart kept it and a second one deleted it.
++    try {
++      constexpr int keep = 5;
++      std::filesystem::remove(log_file + "." + std::to_string(keep));
++      for (int i = keep - 1; i >= 1; --i) {
++        const auto from = log_file + "." + std::to_string(i);
++        if (std::filesystem::exists(from)) {
++          std::filesystem::rename(from, log_file + "." + std::to_string(i + 1));
+         }
+-        // Rename the current log file to the backup name
+-        std::filesystem::rename(log_file, backup_log_file);
+-      } catch (std::exception& e) {
+-        std::cout << "Failed to rotate log file: " << e.what() << std::endl;
+       }
++      if (std::filesystem::exists(log_file)) {
++        std::filesystem::rename(log_file, log_file + ".1");
++      }
++    } catch (std::exception &e) {
++      std::cout << "Failed to rotate log file: " << e.what() << std::endl;
+     }
+ 
+ #ifndef __ANDROID__
 diff --git a/src/main.cpp b/src/main.cpp
-index 51a59989..9b9d1773 100644
+index 51a59989..f6191b86 100644
 --- a/src/main.cpp
 +++ b/src/main.cpp
+@@ -132,7 +132,7 @@ int main(int argc, char *argv[]) {
+   // logging can begin at this point
+   // if anything is logged prior to this point, it will appear in stdout, but not in the log viewer in the UI
+   // the version should be printed to the log before anything else
+-  BOOST_LOG(info) << PROJECT_NAME << " version: " << PROJECT_VERSION << " commit: " << PROJECT_VERSION_COMMIT;
++  BOOST_LOG(info) << "Moonshine host version: " << PROJECT_VERSION << " commit: " << PROJECT_VERSION_COMMIT;
+ 
+   // Log publisher metadata
+   log_publisher_data();
 @@ -257,8 +257,10 @@ int main(int argc, char *argv[]) {
    task_pool.start(1);
  
@@ -1118,6 +1233,44 @@ index 51a59989..9b9d1773 100644
  #endif
  
    // Create signal handler after logging has been initialized
+@@ -267,7 +269,7 @@ int main(int argc, char *argv[]) {
+     BOOST_LOG(info) << "Interrupt handler called"sv;
+ 
+     auto task = []() {
+-      BOOST_LOG(fatal) << "10 seconds passed, yet Sunshine's still running: Forcing shutdown"sv;
++      BOOST_LOG(fatal) << "10 seconds passed, yet Moonshine's still running: Forcing shutdown"sv;
+       logging::log_flush();
+       lifetime::debug_trap();
+     };
+@@ -284,7 +286,7 @@ int main(int argc, char *argv[]) {
+     BOOST_LOG(info) << "Terminate handler called"sv;
+ 
+     auto task = []() {
+-      BOOST_LOG(fatal) << "10 seconds passed, yet Sunshine's still running: Forcing shutdown"sv;
++      BOOST_LOG(fatal) << "10 seconds passed, yet Moonshine's still running: Forcing shutdown"sv;
+       logging::log_flush();
+       lifetime::debug_trap();
+     };
+@@ -370,7 +372,7 @@ int main(int argc, char *argv[]) {
+     BOOST_LOG(fatal) << "HTTP interface failed to initialize"sv;
+ 
+ #ifdef _WIN32
+-    BOOST_LOG(fatal) << "To relaunch Apollo successfully, use the shortcut in the Start Menu. Do not run sunshine.exe manually."sv;
++    BOOST_LOG(fatal) << "To relaunch Moonshine successfully, use the shortcut in the Start Menu. Do not run the host program manually."sv;
+     std::this_thread::sleep_for(10s);
+ #endif
+ 
+@@ -401,8 +403,8 @@ int main(int argc, char *argv[]) {
+ #ifdef _WIN32
+   // If we're using the default port and GameStream is enabled, warn the user
+   if (config::sunshine.port == 47989 && is_gamestream_enabled()) {
+-    BOOST_LOG(fatal) << "GameStream is still enabled in GeForce Experience! This *will* cause streaming problems with Apollo!"sv;
+-    BOOST_LOG(fatal) << "Disable GameStream on the SHIELD tab in GeForce Experience or change the Port setting on the Advanced tab in the Apollo Web UI."sv;
++    BOOST_LOG(fatal) << "GameStream is still enabled in GeForce Experience! This *will* cause streaming problems with Moonshine!"sv;
++    BOOST_LOG(fatal) << "Disable GameStream on the SHIELD tab in GeForce Experience or change the Port setting on the Advanced tab in the Moonshine Web UI."sv;
+   }
+ #endif
+ 
 diff --git a/src/moonshine_adaptive.h b/src/moonshine_adaptive.h
 new file mode 100644
 index 00000000..b0cfe3f5
@@ -1286,6 +1439,18 @@ index 00000000..b0cfe3f5
 +    bool rose_last_ = false;
 +  };
 +}  // namespace moonshine
+diff --git a/src/network.cpp b/src/network.cpp
+index d388afd6..00d4ce78 100644
+--- a/src/network.cpp
++++ b/src/network.cpp
+@@ -221,6 +221,6 @@ namespace net {
+       }
+     }
+ 
+-    return !instancename.empty() ? instancename : "Apollo";
++    return !instancename.empty() ? instancename : "Moonshine";
+   }
+ }  // namespace net
 diff --git a/src/nvenc/nvenc_base.cpp b/src/nvenc/nvenc_base.cpp
 index bcd12ca1..04eea890 100644
 --- a/src/nvenc/nvenc_base.cpp
@@ -1372,7 +1537,7 @@ index a4615a84..109b3e6f 100644
      uint32_t minimum_api_version = 0;
  
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index e6df1c0b..336f4070 100644
+index e6df1c0b..a29bf196 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -6,9 +6,19 @@
@@ -1496,6 +1661,15 @@ index e6df1c0b..336f4070 100644
  
        auto it = map_id_sess.find(client.uniqueID);
        map_id_sess.erase(it);
+@@ -738,7 +789,7 @@ namespace nvhttp {
+         auto deviceName { get_arg(args, "devicename") };
+ 
+         if (deviceName == "roth"sv) {
+-          deviceName = "Legacy Moonlight Client";
++          deviceName = "Older player";
+         }
+ 
+         sess.client.uniqueID = std::move(uniqID);
 @@ -746,9 +797,14 @@ namespace nvhttp {
          sess.client.cert = util::from_hex_vec(get_arg(args, "clientcert"), true);
  
@@ -1556,7 +1730,16 @@ index e6df1c0b..336f4070 100644
      getservercert(sess, tree, pin);
  
      if (!name.empty()) {
-@@ -1025,6 +1108,8 @@ namespace nvhttp {
+@@ -997,6 +1080,8 @@ namespace nvhttp {
+       }
+       tree.put("root.currentgame", current_appid);
+       tree.put("root.currentgameuuid", proc::proc.get_running_app_uuid());
++      // Moonshine: how many are streaming right now, so a phone leaving alone can end the session
++      if (config::sunshine.moonshine_managed) tree.put("root.Viewers", rtsp_stream::get_all_session_activity().size());
+       tree.put("root.state", current_appid > 0 ? "SUNSHINE_SERVER_BUSY" : "SUNSHINE_SERVER_FREE");
+     } else {
+       tree.put("root.currentgame", 0);
+@@ -1025,6 +1110,8 @@ namespace nvhttp {
        named_cert_node["enable_legacy_ordering"] = named_cert->enable_legacy_ordering;
        named_cert_node["allow_client_commands"] = named_cert->allow_client_commands;
        named_cert_node["always_use_virtual_display"] = named_cert->always_use_virtual_display;
@@ -1565,7 +1748,7 @@ index e6df1c0b..336f4070 100644
  
        // Add "do" commands if available
        if (!named_cert->do_cmds.empty()) {
-@@ -1065,6 +1150,29 @@ namespace nvhttp {
+@@ -1065,6 +1152,29 @@ namespace nvhttp {
      return named_cert_nodes;
    }
  
@@ -1595,7 +1778,7 @@ index e6df1c0b..336f4070 100644
    void applist(resp_https_t response, req_https_t request) {
      print_req<SunshineHTTPS>(request);
  
-@@ -1098,6 +1206,9 @@ namespace nvhttp {
+@@ -1098,6 +1208,9 @@ namespace nvhttp {
        for (size_t i = 0; i < app_list.size(); i++) {
          auto& app = app_list[i];
          auto appid = util::from_view(app.id);
@@ -1605,7 +1788,7 @@ index e6df1c0b..336f4070 100644
          if (should_hide_inactive_apps) {
            if (
              appid != current_appid
-@@ -1147,6 +1258,889 @@ namespace nvhttp {
+@@ -1147,6 +1260,889 @@ namespace nvhttp {
  
    }
  
@@ -2495,7 +2678,7 @@ index e6df1c0b..336f4070 100644
    void launch(bool &host_audio, resp_https_t response, req_https_t request) {
      print_req<SunshineHTTPS>(request);
  
-@@ -1192,6 +2186,39 @@ namespace nvhttp {
+@@ -1192,6 +2188,39 @@ namespace nvhttp {
  
        return;
      }
@@ -2535,7 +2718,7 @@ index e6df1c0b..336f4070 100644
      if (
        args.find("rikey"s) == std::end(args) ||
        args.find("rikeyid"s) == std::end(args) ||
-@@ -1267,7 +2294,8 @@ namespace nvhttp {
+@@ -1267,7 +2296,8 @@ namespace nvhttp {
          }
        }
      } else if (appid > 0 || !appuuid_str.empty()) {
@@ -2545,7 +2728,7 @@ index e6df1c0b..336f4070 100644
          // We're basically resuming the same app
  
          BOOST_LOG(debug) << "Resuming app [" << proc::proc.get_last_run_app_name() << "] from launch app path...";
-@@ -1368,6 +2396,23 @@ namespace nvhttp {
+@@ -1368,6 +2398,23 @@ namespace nvhttp {
        return;
      }
  
@@ -2569,7 +2752,7 @@ index e6df1c0b..336f4070 100644
      auto args = request->parse_query_string();
      if (
        args.find("rikey"s) == std::end(args) ||
-@@ -1380,13 +2425,13 @@ namespace nvhttp {
+@@ -1380,13 +2427,13 @@ namespace nvhttp {
        return;
      }
  
@@ -2588,7 +2771,7 @@ index e6df1c0b..336f4070 100644
      auto launch_session = make_launch_session(host_audio, false, args, named_cert_p);
  
      if (!proc::proc.allow_client_commands || !named_cert_p->allow_client_commands) {
-@@ -1462,6 +2507,15 @@ namespace nvhttp {
+@@ -1462,6 +2509,15 @@ namespace nvhttp {
        return;
      }
  
@@ -2604,7 +2787,7 @@ index e6df1c0b..336f4070 100644
      tree.put("root.cancel", 1);
      tree.put("root.<xmlattr>.status_code", 200);
  
-@@ -1702,15 +2756,23 @@ namespace nvhttp {
+@@ -1702,15 +2758,23 @@ namespace nvhttp {
      https_server.resource["^/pair$"]["GET"] = pair<SunshineHTTPS>;
      https_server.resource["^/applist$"]["GET"] = applist;
      https_server.resource["^/appasset$"]["GET"] = appasset;
@@ -2632,7 +2815,7 @@ index e6df1c0b..336f4070 100644
  
      https_server.config.reuse_address = true;
      https_server.config.address = net::af_to_any_address_string(address_family);
-@@ -1719,6 +2781,12 @@ namespace nvhttp {
+@@ -1719,6 +2783,12 @@ namespace nvhttp {
      http_server.default_resource["GET"] = not_found<SimpleWeb::HTTP>;
      http_server.resource["^/serverinfo$"]["GET"] = serverinfo<SimpleWeb::HTTP>;
      http_server.resource["^/pair$"]["GET"] = pair<SimpleWeb::HTTP>;
@@ -2645,7 +2828,7 @@ index e6df1c0b..336f4070 100644
  
      http_server.config.reuse_address = true;
      http_server.config.address = net::af_to_any_address_string(address_family);
-@@ -1814,7 +2882,9 @@ namespace nvhttp {
+@@ -1814,7 +2884,9 @@ namespace nvhttp {
      const crypto::PERM newPerm,
      const bool enable_legacy_ordering,
      const bool allow_client_commands,
@@ -2656,7 +2839,7 @@ index e6df1c0b..336f4070 100644
    ) {
      find_and_udpate_session_info(uuid, name, newPerm);
  
-@@ -1831,6 +2901,10 @@ namespace nvhttp {
+@@ -1831,6 +2903,10 @@ namespace nvhttp {
          named_cert_p->enable_legacy_ordering = enable_legacy_ordering;
          named_cert_p->allow_client_commands = allow_client_commands;
          named_cert_p->always_use_virtual_display = always_use_virtual_display;
@@ -2794,7 +2977,7 @@ index 6d2c6e06..1f11ad04 100644
 +  nlohmann::json shared_files();
  }  // namespace nvhttp
 diff --git a/src/platform/common.h b/src/platform/common.h
-index 2073d593..0ec2f09d 100644
+index 2073d593..1efaad9d 100644
 --- a/src/platform/common.h
 +++ b/src/platform/common.h
 @@ -6,6 +6,8 @@
@@ -2853,8 +3036,17 @@ index 2073d593..0ec2f09d 100644
    void move_mouse(input_t &input, int deltaX, int deltaY);
    void abs_mouse(input_t &input, const touch_port_t &touch_port, float x, float y);
    void button_mouse(input_t &input, int button, bool release);
+@@ -827,7 +869,7 @@ namespace platf {
+    */
+   platform_caps::caps_t get_capabilities();
+ 
+-#define SERVICE_NAME "Apollo"
++#define SERVICE_NAME "Moonshine"
+ #define SERVICE_TYPE "_nvstream._tcp"
+ 
+   namespace publish {
 diff --git a/src/platform/windows/audio.cpp b/src/platform/windows/audio.cpp
-index b6853e4a..b6196d3a 100644
+index b6853e4a..e3d22c65 100644
 --- a/src/platform/windows/audio.cpp
 +++ b/src/platform/windows/audio.cpp
 @@ -6,11 +6,17 @@
@@ -3032,7 +3224,7 @@ index b6853e4a..b6196d3a 100644
    device_t default_device(device_enum_t &device_enum) {
      device_t device;
      HRESULT status;
-@@ -351,6 +507,212 @@ namespace platf::audio {
+@@ -351,6 +507,215 @@ namespace platf::audio {
      return device;
    }
  
@@ -3170,8 +3362,11 @@ index b6853e4a..b6196d3a 100644
 +        return plan;
 +      }
 +      auto apps = config::audio.capture_mode == "system" ? std::vector<std::wstring> {} : configured_apps();
-+      // Moonshine: Moonshine's own sounds (voice calls, ringing, notices) never go to the people watching
-+      if (config::audio.capture_mode != "include" && config::sunshine.moonshine_managed) {
++      // Moonshine: Moonshine's own sounds (voice calls, ringing, notices) never go to the people watching.
++      // Not when the host picked apps to leave out: Windows can leave out only one app, and a second one
++      // forces the keep-list plan below, which can miss games. The host's own choice wins.
++      if (config::audio.capture_mode != "include" && config::sunshine.moonshine_managed &&
++          !(config::audio.capture_mode == "exclude" && !apps.empty())) {
 +        apps.push_back(L"Moonshine.exe");
 +      }
 +      if (apps.empty()) {
@@ -3245,7 +3440,7 @@ index b6853e4a..b6196d3a 100644
    class audio_notification_t: public ::IMMNotificationClient {
    public:
      audio_notification_t() {
-@@ -481,6 +843,12 @@ namespace platf::audio {
+@@ -481,6 +846,12 @@ namespace platf::audio {
          return -1;
        }
  
@@ -3258,7 +3453,7 @@ index b6853e4a..b6196d3a 100644
        for (const auto &format : formats) {
          if (format.channel_count != channels_out) {
            BOOST_LOG(debug) << "Skipping audio format ["sv << format.name << "] with channel count ["sv
-@@ -489,9 +857,24 @@ namespace platf::audio {
+@@ -489,9 +860,24 @@ namespace platf::audio {
          }
  
          BOOST_LOG(debug) << "Trying audio format ["sv << format.name << ']';
@@ -3284,7 +3479,7 @@ index b6853e4a..b6196d3a 100644
            BOOST_LOG(debug) << "Found audio format ["sv << format.name << ']';
            channels = channels_out;
            break;
-@@ -503,7 +886,8 @@ namespace platf::audio {
+@@ -503,7 +889,8 @@ namespace platf::audio {
          return -1;
        }
  
@@ -3294,7 +3489,7 @@ index b6853e4a..b6196d3a 100644
        audio_client->GetDevicePeriod(&default_latency, nullptr);
        default_latency_ms = default_latency / 1000;
  
-@@ -548,6 +932,21 @@ namespace platf::audio {
+@@ -548,6 +935,21 @@ namespace platf::audio {
          return -1;
        }
  
@@ -3316,7 +3511,7 @@ index b6853e4a..b6196d3a 100644
        return 0;
      }
  
-@@ -556,6 +955,10 @@ namespace platf::audio {
+@@ -556,6 +958,10 @@ namespace platf::audio {
          device_enum->UnregisterEndpointNotificationCallback(&endpt_notification);
        }
  
@@ -3327,7 +3522,7 @@ index b6853e4a..b6196d3a 100644
        if (audio_client) {
          audio_client->Stop();
        }
-@@ -591,6 +994,25 @@ namespace platf::audio {
+@@ -591,6 +997,25 @@ namespace platf::audio {
          return capture_e::reinit;
        }
  
@@ -3353,7 +3548,7 @@ index b6853e4a..b6196d3a 100644
        status = WaitForSingleObjectEx(audio_event.get(), default_latency_ms, FALSE);
        switch (status) {
          case WAIT_OBJECT_0:
-@@ -673,6 +1095,110 @@ namespace platf::audio {
+@@ -673,6 +1098,110 @@ namespace platf::audio {
  
      REFERENCE_TIME default_latency_ms;
  
@@ -3810,6 +4005,111 @@ index 9d182c7f..d6f088d5 100644
    /**
     * @brief Calls SendInput() and switches input desktops if required.
     * @param i The `INPUT` struct to send.
+diff --git a/src/platform/windows/misc.cpp b/src/platform/windows/misc.cpp
+index cf04d0f2..9e5503ac 100644
+--- a/src/platform/windows/misc.cpp
++++ b/src/platform/windows/misc.cpp
+@@ -345,7 +345,7 @@ namespace platf {
+     if (elevated && (elevationType == TokenElevationTypeDefault && !IsUserAdmin(userToken))) {
+       // We don't have to strip the token or do anything here, but let's give the user a warning so they're aware what is happening.
+       BOOST_LOG(warning) << "This command requires elevation and the current user account logged in does not have administrator rights. "
+-                         << "For security reasons Sunshine will retain the same access level as the current user and will not elevate it.";
++                         << "For security reasons Moonshine will retain the same access level as the current user and will not elevate it.";
+     }
+ 
+     // User has a limited token, this means they have UAC enabled and is an Administrator
+@@ -1193,7 +1193,7 @@ namespace platf {
+ 
+     // If there is no mouse connected, enable Mouse Keys to force the cursor to appear
+     if (!GetSystemMetrics(SM_MOUSEPRESENT)) {
+-      BOOST_LOG(info) << "A mouse was not detected. Sunshine will enable Mouse Keys while streaming to force the mouse cursor to appear.";
++      BOOST_LOG(info) << "A mouse was not detected. Moonshine will enable Mouse Keys while streaming to force the mouse cursor to appear.";
+ 
+       // Get the current state of Mouse Keys so we can restore it when streaming is over
+       previous_mouse_keys_state.cbSize = sizeof(previous_mouse_keys_state);
+@@ -1259,14 +1259,14 @@ namespace platf {
+     WCHAR executable[MAX_PATH];
+     if (GetModuleFileNameW(NULL, executable, ARRAYSIZE(executable)) == 0) {
+       auto winerr = GetLastError();
+-      BOOST_LOG(fatal) << "Failed to get Sunshine path: "sv << winerr;
++      BOOST_LOG(fatal) << "Failed to get Moonshine path: "sv << winerr;
+       return;
+     }
+ 
+     PROCESS_INFORMATION process_info;
+     if (!CreateProcessW(executable, GetCommandLineW(), nullptr, nullptr, false, CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, (LPSTARTUPINFOW) &startup_info, &process_info)) {
+       auto winerr = GetLastError();
+-      BOOST_LOG(fatal) << "Unable to restart Sunshine: "sv << winerr;
++      BOOST_LOG(fatal) << "Unable to restart Moonshine: "sv << winerr;
+       return;
+     }
+ 
+@@ -1800,7 +1800,7 @@ namespace platf {
+     WCHAR hostname[256];
+     if (GetHostNameW(hostname, ARRAYSIZE(hostname)) == SOCKET_ERROR) {
+       BOOST_LOG(error) << "GetHostNameW() failed: "sv << WSAGetLastError();
+-      return "Sunshine"s;
++      return "Moonshine"s;
+     }
+     return to_utf8(hostname);
+   }
+diff --git a/src/platform/windows/publish.cpp b/src/platform/windows/publish.cpp
+index 999f1939..90f184e8 100644
+--- a/src/platform/windows/publish.cpp
++++ b/src/platform/windows/publish.cpp
+@@ -174,21 +174,21 @@ namespace platf::publish {
+     mdns_registration_t():
+         existing_instance(nullptr) {
+       if (service(true, existing_instance)) {
+-        BOOST_LOG(error) << "Unable to register Apollo mDNS service"sv;
++        BOOST_LOG(error) << "Unable to register Moonshine mDNS service"sv;
+         return;
+       }
+ 
+-      BOOST_LOG(info) << "Registered Apollo mDNS service"sv;
++      BOOST_LOG(info) << "Registered Moonshine mDNS service"sv;
+     }
+ 
+     ~mdns_registration_t() override {
+       if (existing_instance) {
+         if (service(false, existing_instance)) {
+-          BOOST_LOG(error) << "Unable to unregister Apollo mDNS service"sv;
++          BOOST_LOG(error) << "Unable to unregister Moonshine mDNS service"sv;
+           return;
+         }
+ 
+-        BOOST_LOG(info) << "Unregistered Apollo mDNS service"sv;
++        BOOST_LOG(info) << "Unregistered Moonshine mDNS service"sv;
+       }
+     }
+ 
+@@ -218,7 +218,7 @@ namespace platf::publish {
+     HMODULE handle = LoadLibrary("dnsapi.dll");
+ 
+     if (!handle || load_funcs(handle)) {
+-      BOOST_LOG(error) << "Couldn't load dnsapi.dll, You'll need to add PC manually from Moonlight"sv;
++      BOOST_LOG(error) << "Couldn't load dnsapi.dll, You'll need to add PC manually from the player"sv;
+       return nullptr;
+     }
+ 
+diff --git a/src/platform/windows/windows.rc b/src/platform/windows/windows.rc
+index e2463aad..778da74e 100644
+--- a/src/platform/windows/windows.rc
++++ b/src/platform/windows/windows.rc
+@@ -19,10 +19,10 @@ BEGIN
+         BLOCK "040904E4"
+         BEGIN
+             VALUE "CompanyName",      TOSTRING(PROJECT_VENDOR)
+-            VALUE "FileDescription",  TOSTRING(PROJECT_NAME)
++            VALUE "FileDescription",  "Moonshine Host"
+             VALUE "FileVersion",      TOSTRING(PROJECT_VERSION)
+-            VALUE "InternalName",     TOSTRING(PROJECT_NAME)
+-            VALUE "ProductName",      TOSTRING(PROJECT_NAME)
++            VALUE "InternalName",     "Moonshine Host"
++            VALUE "ProductName",      "Moonshine Host"
+             VALUE "ProductVersion",   TOSTRING(PROJECT_VERSION)
+             VALUE "LegalCopyright",   "https://raw.githubusercontent.com/ClassicOldSong/Apollo/master/LICENSE"
+         END
 diff --git a/src/rtsp.cpp b/src/rtsp.cpp
 index c81687de..2a970aa0 100644
 --- a/src/rtsp.cpp
@@ -3973,7 +4273,7 @@ index c426bd93..b7d745b9 100644
     * @brief Terminates all running streaming sessions.
     */
 diff --git a/src/stream.cpp b/src/stream.cpp
-index bceeb93d..25a64402 100644
+index bceeb93d..d2c5ddf4 100644
 --- a/src/stream.cpp
 +++ b/src/stream.cpp
 @@ -4,9 +4,12 @@
@@ -4042,7 +4342,7 @@ index bceeb93d..25a64402 100644
              auto type = *(std::uint16_t *) packet->data;
              std::string_view payload {(char *) packet->data + sizeof(type), packet->dataLength - sizeof(type)};
  
-@@ -793,6 +821,58 @@ namespace stream {
+@@ -793,9 +821,61 @@ namespace stream {
     * @param msg The message to pass.
     * @return 0 on success.
     */
@@ -4100,7 +4400,20 @@ index bceeb93d..25a64402 100644
 +
    int send_feedback_msg(session_t *session, platf::gamepad_feedback_msg_t &msg) {
      if (!session->control.peer) {
-       BOOST_LOG(warning) << "Couldn't send gamepad feedback data, still waiting for PING from Moonlight"sv;
+-      BOOST_LOG(warning) << "Couldn't send gamepad feedback data, still waiting for PING from Moonlight"sv;
++      BOOST_LOG(warning) << "Couldn't send gamepad feedback data, still waiting for PING from the player"sv;
+       // Still waiting for PING from Moonlight
+       return -1;
+     }
+@@ -900,7 +980,7 @@ namespace stream {
+ 
+   int send_hdr_mode(session_t *session, video::hdr_info_t hdr_info) {
+     if (!session->control.peer) {
+-      BOOST_LOG(warning) << "Couldn't send HDR mode, still waiting for PING from Moonlight"sv;
++      BOOST_LOG(warning) << "Couldn't send HDR mode, still waiting for PING from the player"sv;
+       // Still waiting for PING from Moonlight
+       return -1;
+     }
 @@ -927,9 +1007,34 @@ namespace stream {
      return 0;
    }
@@ -4369,6 +4682,129 @@ index 1aa08f42..8c423cdc 100644
 +    void rebalance_bitrate();
    }  // namespace session
  }  // namespace stream
+diff --git a/src/system_tray.cpp b/src/system_tray.cpp
+index fb62e382..9b64b605 100644
+--- a/src/system_tray.cpp
++++ b/src/system_tray.cpp
+@@ -102,11 +102,11 @@ namespace system_tray {
+   // Tray menu
+   static struct tray tray = {
+     .icon = TRAY_ICON,
+-    .tooltip = PROJECT_NAME,
++    .tooltip = "Moonshine",
+     .menu =
+       (struct tray_menu[]) {
+         // todo - use boost/locale to translate menu strings
+-        { .text = "Open Apollo", .cb = tray_open_ui_cb },
++        { .text = "Open Moonshine", .cb = tray_open_ui_cb },
+         { .text = "-" },
+         // { .text = "-" },
+         // { .text = "Donate",
+@@ -224,10 +224,10 @@ namespace system_tray {
+     // create tray in separate thread
+ 
+   #ifdef _WIN32
+-    std::string tmp_str = "Open Apollo (" + config::nvhttp.sunshine_name + ":" + std::to_string(net::map_port(confighttp::PORT_HTTPS)) + ")";
++    std::string tmp_str = "Open Moonshine (" + config::nvhttp.sunshine_name + ":" + std::to_string(net::map_port(confighttp::PORT_HTTPS)) + ")";
+     static const std::string title_str = utf8ToAcp(tmp_str);
+   #else
+-    static const std::string title_str = "Open Apollo (" + config::nvhttp.sunshine_name + ":" + std::to_string(net::map_port(confighttp::PORT_HTTPS)) + ")";
++    static const std::string title_str = "Open Moonshine (" + config::nvhttp.sunshine_name + ":" + std::to_string(net::map_port(confighttp::PORT_HTTPS)) + ")";
+   #endif
+     tray.menu[0].text = title_str.c_str();
+ 
+@@ -270,7 +270,7 @@ namespace system_tray {
+   #endif
+     tray.notification_text = msg;
+     tray.notification_icon = TRAY_ICON_PLAYING;
+-    tray.tooltip = PROJECT_NAME;
++    tray.tooltip = "Moonshine";
+     tray.menu[2].text = force_close_msg;
+     tray_update(&tray);
+   }
+@@ -295,7 +295,7 @@ namespace system_tray {
+     tray.notification_title = "Stream Paused";
+     tray.notification_text = msg;
+     tray.notification_icon = TRAY_ICON_PAUSING;
+-    tray.tooltip = PROJECT_NAME;
++    tray.tooltip = "Moonshine";
+     tray_update(&tray);
+   }
+ 
+@@ -319,7 +319,7 @@ namespace system_tray {
+     tray.notification_icon = TRAY_ICON;
+     tray.notification_title = "Application Stopped";
+     tray.notification_text = msg;
+-    tray.tooltip = PROJECT_NAME;
++    tray.tooltip = "Moonshine";
+     tray.menu[2].text = TRAY_MSG_NO_APP_RUNNING;
+     tray_update(&tray);
+   }
+@@ -349,7 +349,7 @@ namespace system_tray {
+       BOOST_LOG(info) << "Force stop from notification"sv;
+       proc::proc.terminate();
+     };
+-    tray.tooltip = PROJECT_NAME;
++    tray.tooltip = "Moonshine";
+     tray_update(&tray);
+   }
+ 
+@@ -368,7 +368,7 @@ namespace system_tray {
+     tray.notification_title = "Incoming Pairing Request";
+     tray.notification_text = "Click here to complete the pairing process";
+     tray.notification_icon = TRAY_ICON_LOCKED;
+-    tray.tooltip = PROJECT_NAME;
++    tray.tooltip = "Moonshine";
+     tray.notification_cb = []() {
+       launch_ui_with_path("/pin#PIN");
+     };
+@@ -394,7 +394,7 @@ namespace system_tray {
+     tray.notification_title = "Device Paired Succesfully";
+     tray.notification_text = msg;
+     tray.notification_icon = TRAY_ICON;
+-    tray.tooltip = PROJECT_NAME;
++    tray.tooltip = "Moonshine";
+     tray_update(&tray);
+   }
+ 
+@@ -418,7 +418,7 @@ namespace system_tray {
+     tray.notification_title = "Client Connected";
+     tray.notification_text = msg;
+     tray.notification_icon = TRAY_ICON;
+-    tray.tooltip = PROJECT_NAME;
++    tray.tooltip = "Moonshine";
+     tray_update(&tray);
+   }
+ 
+diff --git a/src/upnp.cpp b/src/upnp.cpp
+index b7edd025..348d68a1 100644
+--- a/src/upnp.cpp
++++ b/src/upnp.cpp
+@@ -75,17 +75,17 @@ namespace upnp {
+       auto wm_http = std::to_string(net::map_port(confighttp::PORT_HTTPS));
+ 
+       mappings.assign({
+-        {{rtsp, rtsp, "TCP"s}, "Sunshine - RTSP"s},
+-        {{video, video, "UDP"s}, "Sunshine - Video"s},
+-        {{audio, audio, "UDP"s}, "Sunshine - Audio"s},
+-        {{control, control, "UDP"s}, "Sunshine - Control"s},
+-        {{gs_http, gs_http, "TCP"s}, "Sunshine - Client HTTP"s},
+-        {{gs_https, gs_https, "TCP"s}, "Sunshine - Client HTTPS"s},
++        {{rtsp, rtsp, "TCP"s}, "Moonshine - RTSP"s},
++        {{video, video, "UDP"s}, "Moonshine - Video"s},
++        {{audio, audio, "UDP"s}, "Moonshine - Audio"s},
++        {{control, control, "UDP"s}, "Moonshine - Control"s},
++        {{gs_http, gs_http, "TCP"s}, "Moonshine - Client HTTP"s},
++        {{gs_https, gs_https, "TCP"s}, "Moonshine - Client HTTPS"s},
+       });
+ 
+       // Only map port for the Web Manager if it is configured to accept connection from WAN
+       if (net::from_enum_string(config::nvhttp.origin_web_ui_allowed) > net::LAN) {
+-        mappings.emplace_back(mapping_t {{wm_http, wm_http, "TCP"s}, "Sunshine - Web UI"s});
++        mappings.emplace_back(mapping_t {{wm_http, wm_http, "TCP"s}, "Moonshine - Web UI"s});
+       }
+ 
+       // Start the mapping thread
 diff --git a/src/video.cpp b/src/video.cpp
 index 6893137c..bb093cf7 100644
 --- a/src/video.cpp

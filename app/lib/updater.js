@@ -99,7 +99,7 @@ function sigFromNotes(body) {
 }
 
 /** Look for a newer release. Quiet failures when `background`; otherwise the error is shown. */
-async function check({ background = false } = {}) {
+async function check({ background = false, repair = false } = {}) {
   if (['downloading', 'ready', 'installing'].includes(state.status)) return state;
   const before = state;
   if (!background) setState({ status: 'checking' });
@@ -114,12 +114,13 @@ async function check({ background = false } = {}) {
     const installer = (release.assets || []).find((a) => a.name === ASSET);
     const sigAsset = (release.assets || []).find((a) => a.name === `${ASSET}.sig`);
     const sig = sigFromNotes(release.body);
-    if (!version || !installer || (!sig && !sigAsset) || compareVersions(version, currentVersion) <= 0) {
+    if (!version || !installer || (!sig && !sigAsset) || (!repair && compareVersions(version, currentVersion) <= 0)) {
       setState({ status: 'current', checkedAt: Date.now() });
       return state;
     }
     setState({
       status: 'available',
+      repair,
       checkedAt: lastChecked,
       version,
       notes: String(release.body || '').replace(SIG_COMMENT, '').trim().slice(0, 4000),

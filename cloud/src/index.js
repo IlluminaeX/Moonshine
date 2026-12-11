@@ -383,14 +383,44 @@ async function friendProfile(env, me, url) {
 }
 
 /** A problem report from inside the app: what happened, the version and the app's recent log. Read by hand. */
-async function reportProblem(env, me, body) {
+async function reportProblem(env, ctx, me, body) {
   const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM problem_reports WHERE user_id = ? AND created > ?').bind(me.user_id, Date.now() - 3600000).first();
   if (recent.n >= 5) return fail(429, 'You have sent a few reports already. Try again in a while.');
   const platform = ['pc', 'phone', 'tv'].includes(body.platform) ? body.platform : 'pc';
   const version = /^\d{1,4}(\.\d{1,4}){2,7}$/.test(String(body.version || '')) ? String(body.version) : '';
   await env.DB.prepare('INSERT INTO problem_reports (user_id, platform, version, note, log, created) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(me.user_id, platform, version, cleanText(body.note, 1000), String(body.log || '').slice(0, 20000), Date.now()).run();
+    .bind(me.user_id, platform, version, cleanText(body.note, 1000), String(body.log || '').slice(-20000), Date.now()).run(); // the database keeps the end; Discord gets it all
+  if (env.REPORT_WEBHOOK) ctx.waitUntil(sendReportToDiscord(env, me, platform, version, body));
   return json({ ok: true });
+}
+
+/** Posts a report to your private Discord channel (secret REPORT_WEBHOOK): an embed with the note, who and what, and the log as a file. */
+async function sendReportToDiscord(env, me, platform, version, body) {
+  try {
+    const note = cleanText(body.note, 1000) || '(no note)';
+    const log = String(body.log || '').slice(-8 * 1024 * 1024);
+    const device = { pc: '🖥️ PC', phone: '📱 Phone', tv: '📺 TV' }[platform] || platform;
+    const fields = [
+      { name: 'From', value: me.username || 'unknown', inline: true },
+      { name: 'Device', value: device, inline: true },
+      { name: 'Version', value: version || 'unknown', inline: true },
+    ];
+    const form = new FormData();
+    form.append('payload_json', JSON.stringify({
+      username: 'Moonshine reports',
+      allowed_mentions: { parse: [] },
+      embeds: [{
+        title: '⚠️ Problem report',
+        description: '>>> ' + note,
+        color: 0xe5384f,
+        fields,
+        footer: { text: 'Full log attached below' },
+        timestamp: new Date().toISOString(),
+      }],
+    }));
+    form.append('files[0]', new Blob([log || '(no log)'], { type: 'text/plain' }), 'log.txt');
+    await fetch(env.REPORT_WEBHOOK, { method: 'POST', body: form });
+  } catch { /* the report is saved in the database either way */ }
 }
 
 /** Your own name for a PC, kept for all your devices ('' puts the PC's own name back). */
@@ -799,7 +829,12 @@ async function listFriends(env, me, request) {
       `SELECT id, user_id, name, host_uuid, port, addrs, public_ip, hosting, busy, guests, tunnel, version, game, kind, dnd, last_seen FROM devices
        WHERE user_id IN (${owners.map(() => '?').join(',')}) AND last_seen > ?`,
     ).bind(...owners, Date.now() - DEVICE_SHOWN_MS).all();
+    // Signing in again on the same PC leaves its old sign-in behind: list each PC once, by its newest sign-in
+    const pcKey = (d) => `${d.user_id}/${d.host_uuid || d.name}`;
+    const newest = new Map();
+    for (const d of results) if (!d.kind) newest.set(pcKey(d), Math.max(newest.get(pcKey(d)) || 0, d.last_seen));
     for (const d of results) {
+      if (!d.kind && d.last_seen < newest.get(pcKey(d))) continue;
       if (d.kind === 'phone' || d.kind === 'tv') {
         // Phones only watch: listed apart from PCs (so no Moonshine shows them as a PC to connect to), with
         // the addresses their owner's friends may see them pair from (Tailscale, or the same network)
@@ -2271,7 +2306,7 @@ export default {
         case 'POST /presence': return await presence(env, ctx, me, body, request);
         case 'GET /friends': return await listFriends(env, me, request);
         case 'GET /friends/profile': return await friendProfile(env, me, url);
-        case 'POST /report-problem': return await reportProblem(env, me, body);
+        case 'POST /report-problem': return await reportProblem(env, ctx, me, body);
         case 'POST /pcnames': return await setPcName(env, me, body);
         case 'GET /me/settings': return await accountSettings(env, me, {}, false);
         case 'POST /me/settings': return await accountSettings(env, me, body, true);

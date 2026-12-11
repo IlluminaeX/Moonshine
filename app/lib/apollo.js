@@ -3,7 +3,7 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 const store = require('./store');
 
 const SERVICE = 'MoonshineHost';
@@ -156,6 +156,24 @@ function setService(running) {
       `Start-Process sc.exe -ArgumentList '${verb}','${SERVICE}' -Verb RunAs -WindowStyle Hidden -Wait`,
     ], { windowsHide: true }, (err) => (err ? reject(err) : resolve()));
   });
+}
+
+/**
+ * Start or stop the host with no Windows prompt (the installer lets this PC's users do that, and the host
+ * only runs while Moonshine is open). Resolves true if it worked; false on an install from before that,
+ * where only an administrator may.
+ */
+function setServiceQuiet(running) {
+  return new Promise((resolve) => {
+    execFile('sc.exe', [running ? 'start' : 'stop', SERVICE], { windowsHide: true }, (err, stdout) => resolve(!err && !/FAILED/.test(stdout || '')));
+  });
+}
+
+/** Ask the host to stop as Moonshine closes: sc.exe carries on after this program has gone. */
+function stopServiceOnExit() {
+  const child = spawn('sc.exe', ['stop', SERVICE], { windowsHide: true, detached: true, stdio: 'ignore' });
+  child.on('error', () => {});
+  child.unref();
 }
 
 // Keys getConfig adds that aren't part of the config file.
@@ -405,6 +423,8 @@ module.exports = {
   setWebLogin,
   serviceState,
   setService,
+  setServiceQuiet,
+  stopServiceOnExit,
   ensureCredentials,
   setCredentials,
   getConfig,

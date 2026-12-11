@@ -508,7 +508,7 @@ function apolloReachable(res) {
   const goHost = () => selectTab('host');
   if (res.reason === 'login') showApolloMessage('Sign in to the host on the Host tab first.', 'Go to Host', goHost);
   else if (res.reason === 'stopped') showApolloMessage('Hosting is off, so its settings aren’t available.', 'Go to Host', goHost);
-  else showApolloMessage('The host isn’t installed on this PC. Run the Moonshine installer again to add it.', 'Go to Host', goHost);
+  else showApolloMessage('The host isn’t installed on this PC, so its settings aren’t available.', 'Repair Moonshine', repairMoonshine);
   return false;
 }
 
@@ -534,7 +534,7 @@ $('#apollo-restart').addEventListener('click', (e) => apolloAction(e.target, 'Re
 async function loadApolloTools() {
   const res = await apollo.getConfig();
   if (!apolloReachable(res)) return;
-  $('#host-version').textContent = `Host engine: Apollo ${res.data.version || ''} with Moonshine’s changes.`;
+  $('#host-version').textContent = `Host engine version ${res.data.version || ''}.`;
 }
 
 $('#tool-close-app').addEventListener('click', (e) => apolloAction(e.target, 'Closing…', async () => {
@@ -1076,7 +1076,7 @@ function showPairDialog(state) {
   } else if (state.moonshine) {
     $('#pair-text').textContent = `Waiting for ${state.host} to accept. They get a popup in Moonshine; nobody has to type the PIN.`;
   } else {
-    $('#pair-text').textContent = 'Enter this PIN on that PC. Apollo and Sunshine have a PIN page in their web UI.';
+    $('#pair-text').textContent = 'Enter this PIN on that PC, in Moonshine’s PIN page.';
   }
 }
 
@@ -1785,6 +1785,12 @@ function renderInviteLinks(invites, signedIn) {
   box.replaceChildren(...(list.length ? [el('div', { className: 'account-title', textContent: 'Invite links' }), ...list.map(inviteRow)] : []));
 }
 
+/** An online friend with no PC hosting: which of their devices is on. */
+function notHostingLabel(account) {
+  const kinds = new Set((account.phones || []).map((p) => (p.kind === 'tv' ? 'TV' : 'mobile')));
+  return kinds.size ? `Online (${['mobile', 'TV'].filter((k) => kinds.has(k)).join('+')})` : 'Online (not hosting)';
+}
+
 function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, version, service, self, invites = [] }) {
   showGate(service, pcs.some((p) => p.guest));
   renderAccount(service);
@@ -1817,7 +1823,7 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(pc);
   }
-  const rank = (key, list) => (key === 'invite' ? -1 : key === 'me' ? 2 : key === 'other' ? 3 : list.some((p) => p.online) ? 0 : 1);
+  const rank = (key, list) => (key === 'invite' ? -1 : key === 'me' ? 2 : key === 'other' ? 3 : list.some((p) => p.online) || (service && service.friends || []).some((f) => f.username === key && f.online) ? 0 : 1);
   const ordered = [...groups].sort(([a, la], [b, lb]) => (rank(a, la) - rank(b, lb)) || a.localeCompare(b));
   box.replaceChildren(...ordered.map(([key, list]) => {
     list.sort((a, b) => (b.online - a.online) || (a.name || '').localeCompare(b.name || ''));
@@ -1828,7 +1834,7 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
     const playing = list.find((p) => p.online && p.game);
     const summary = key === 'invite' ? 'You’re a guest on this PC' : key === 'me' || key === 'other'
       ? `${list.filter((p) => p.online).length} of ${list.length} online`
-      : !online ? 'Offline'
+      : !online ? (account && account.online ? notHostingLabel(account) : 'Offline')
       : playing ? `Playing ${gameLabel(playing.game)}`
       : list.some((p) => p.guests > 0) ? 'Hosting' : list.some((p) => p.busy) ? 'In a game' : 'Online';
     const name = el('div', { className: 'friend-name', textContent: title });
@@ -1841,7 +1847,7 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
       avatarFor(key, title, photo, isAccount ? (account.dnd && account.online ? 'dnd' : account.online ? 'online' : 'offline') : '', isAccount && Boolean(account.mobileOnly)),
       el('div', { className: 'friend-head-text' },
         name,
-        el('div', { className: 'friend-summary', textContent: list.length || !isAccount ? summary : (account.online ? 'Online' : 'Offline'), title: key.includes('@') ? key : '' })));
+        el('div', { className: 'friend-summary', textContent: list.length || !isAccount ? summary : (account.online ? notHostingLabel(account) : 'Offline'), title: key.includes('@') ? key : '' })));
     const actions = el('div', { className: 'friend-actions' });
     if (key === 'me') {
       head.append(el('div', { className: 'friend-head-buttons' },
@@ -2307,11 +2313,13 @@ async function updateGroup(g, change, message) {
 function groupDetails(g, person) {
   const first = g.devices[0];
   const own = g.devices.every((c) => c.own);
-  const box = (checked, onChange, label, title) => {
+  // `some`: only part of the person's devices have it on. The box shows a dash, and a click sets it for all of them.
+  const box = (checked, onChange, label, title, some = false) => {
     const input = el('input', { type: 'checkbox', checked });
+    input.indeterminate = !checked && some;
     input.addEventListener('change', async () => { if (!(await onChange(input.checked))) input.checked = !input.checked; });
     const row = el('label', { className: 'check' }, input, label);
-    if (title) row.title = title;
+    row.title = title || (input.indeterminate ? 'On for some of their devices. Click to turn it on for all.' : '');
     return row;
   };
   // Devices limited to one app (a party or a shared window) keep their limits: only their "ask first" and app can change
@@ -2321,7 +2329,7 @@ function groupDetails(g, person) {
   const groups = PERMISSIONS.map((group) => el('div', { className: 'perm-group' },
     el('h3', { textContent: group.title }),
     ...group.items.map(([bit, label]) => box(freeDevices.every((c) => c.perm & bit), (on) => updateGroup(g,
-      (c) => (free(c) ? { perm: (on ? c.perm | bit : c.perm & ~bit) >>> 0 } : null)), label))));
+      (c) => (free(c) ? { perm: (on ? c.perm | bit : c.perm & ~bit) >>> 0 } : null)), label, '', freeDevices.some((c) => c.perm & bit)))));
 
   const setBypass = async (on) => {
     try {
@@ -2627,19 +2635,6 @@ $('#login-form').addEventListener('submit', (e) => {
 $('#open-webui').addEventListener('click', () => openSettings('host'));
 $('#start-tab').addEventListener('change', (e) => window.moonshine.setStartTab(e.target.value));
 $('#start-at-login').addEventListener('change', (e) => window.moonshine.setStartAtLogin(e.target.checked));
-$('#copy-diagnostics').addEventListener('click', (e) => busy(e.target, 'Copying…', async () => {
-  await window.moonshine.copyDiagnostics();
-  toast('Diagnostics copied. Safe to paste into a bug report.');
-}));
-$('#save-support-log').addEventListener('click', (e) => busy(e.target, 'Saving…', async () => {
-  const res = await window.moonshine.saveSupportLog();
-  if (res.ok) toast('Log saved. Send that file when you ask for help.');
-}));
-$('#save-player-log').addEventListener('click', (e) => busy(e.target, 'Saving…', async () => {
-  const res = await window.moonshine.savePlayerLog();
-  if (res.ok) toast('Player log saved. Send it together with the host’s log.');
-  else if (res.empty) toast('Watch a stream first, then save the log.');
-}));
 $('#send-problem').addEventListener('click', () => {
   $('#problem-note').value = '';
   $('#problem-dialog').classList.remove('hidden');
@@ -3075,7 +3070,7 @@ function showUpdateBanner(s) {
   banner.classList.toggle('hidden', !active || dismissed);
   if (!active || dismissed) return;
   $('#update-banner-title').textContent = working
-    ? `Updating to Moonshine ${s.version}…`
+    ? (s.repair ? 'Repairing Moonshine…' : `Updating to Moonshine ${s.version}…`)
     : `Moonshine ${s.version} is available`;
   let detail = `You have ${s.current}. Moonshine stays open while it updates, then restarts by itself.`;
   if (working) detail = updateStepText(s);
@@ -3122,7 +3117,7 @@ function showUpdatesPanel(s = panelState) {
   let text = 'Not checked yet.';
   if (s.status === 'checking') text = 'Checking…';
   else if (s.status === 'current') text = `You have the latest version. Checked ${s.checkedAt ? agoText(s.checkedAt) : 'just now'}.`;
-  else if (working) text = `Updating to Moonshine ${s.version}: ${updateStepText(s)}`;
+  else if (working) text = `${s.repair ? 'Repairing Moonshine' : `Updating to Moonshine ${s.version}`}: ${updateStepText(s)}`;
   else if (s.status === 'available') text = s.error || `Moonshine ${s.version} is available${s.size ? ` (${mb(s.size)})` : ''}.`;
   else if (s.status === 'ready') text = s.error || `Moonshine ${s.version} is downloaded and checked. Install it when you’re ready.`;
   else if (s.status === 'error') text = s.message;
@@ -3201,6 +3196,20 @@ $('#update-install').addEventListener('click', async () => {
     if (bannerState) showUpdate(bannerState);
   }
 });
+
+async function repairMoonshine() {
+  const button = $('#repair-moonshine');
+  button.disabled = true;
+  toast('Downloading Moonshine to repair it…');
+  try {
+    await updates.repair();
+  } catch (err) {
+    toast(errorText(err));
+  } finally {
+    button.disabled = false;
+  }
+}
+$('#repair-moonshine').addEventListener('click', repairMoonshine);
 
 loadHosts();
 // ---- Sign-in gate: nothing but this shows until the person has signed in -------------------------
