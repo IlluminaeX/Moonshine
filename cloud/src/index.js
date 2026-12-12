@@ -447,7 +447,7 @@ const SETTING_CHECKS = {
   overlayCorner: (v) => typeof v === 'string' && /^[a-z-]{3,20}$/.test(v),
   overlayOpacity: (v) => Number.isInteger(v) && v >= 10 && v <= 100,
 };
-for (const k of ['joinNotice', 'joinSoundOn', 'callNoise', 'callMuteKey', 'streamButton', 'friendAlerts', 'shareGame', 'discordStatus', 'muteOnFocusLoss', 'immersive', 'directMouse', 'autoReconnect']) {
+for (const k of ['joinNotice', 'joinSoundOn', 'callNoise', 'callMuteKey', 'streamButtonOn', 'friendAlerts', 'shareGame', 'discordStatus', 'muteOnFocusLoss', 'immersive', 'directMouse', 'autoReconnect']) {
   SETTING_CHECKS[k] = (v) => typeof v === 'boolean';
 }
 
@@ -842,10 +842,11 @@ async function listFriends(env, me, request) {
       if (d.kind === 'phone' || d.kind === 'tv') {
         // Phones only watch: listed apart from PCs (so no Moonshine shows them as a PC to connect to), with
         // the addresses their owner's friends may see them pair from (Tailscale, or the same network)
-        if (Date.now() - d.last_seen >= ONLINE_MS) continue;
+        const offline = Date.now() - d.last_seen >= ONLINE_MS;
+        if (offline && d.user_id !== me.user_id) continue; // only your own TV or phone stays listed while it is closed
         const sameNetwork = d.public_ip && d.public_ip === myIp;
         const list = phones.get(d.user_id) || [];
-        list.push({ device: d.id, name: d.name, kind: d.kind, addrs: JSON.parse(d.addrs).filter((a) => isTailnet(a) || sameNetwork), version: d.version, dnd: Boolean(d.dnd) });
+        list.push({ device: d.id, name: d.name, kind: d.kind, addrs: JSON.parse(d.addrs).filter((a) => isTailnet(a) || sameNetwork), version: d.version, dnd: Boolean(d.dnd), offline });
         phones.set(d.user_id, list);
         continue;
       }

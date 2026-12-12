@@ -1510,12 +1510,12 @@ function friendDeviceRow(target) {
   const send = el('button', { className: 'secondary', textContent: 'Send file', title: `Send a file to ${target.name}. They get to say yes or no first.` });
   send.addEventListener('click', () => pick.click());
   const row = el('div', { className: 'friend-pc' },
-    el('span', { className: 'dot online' }),
+    el('span', { className: target.offline ? 'dot' : 'dot online' }),
     el('div', { className: 'friend-pc-text' },
       el('div', { className: 'friend-pc-name static', textContent: target.name }),
-      el('div', { className: 'friend-pc-status', textContent: `${target.kind} with Moonshine` })),
-    send, pick);
-  acceptDrops(row, () => target);
+      el('div', { className: 'friend-pc-status', textContent: target.offline ? `${target.kind}, Moonshine is closed` : `${target.kind} with Moonshine` })),
+    ...(target.offline ? [] : [send, pick]));
+  if (!target.offline) acceptDrops(row, () => target);
   return row;
 }
 
@@ -1913,7 +1913,7 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
     const phoneTargets = phones.map((p) => {
       const kind = p.kind === 'tv' ? 'TV' : 'Phone';
       const name = p.name || (key === 'me' ? `Your ${kind.toLowerCase()}` : `${title}’s ${kind.toLowerCase()}`); // each device by its own name
-      return { kind, name, sendPaths: (paths) => window.moonshine.files.sendToPhone(key, p.device, name, paths).catch((err) => toast(err.message)) };
+      return { kind, name, offline: Boolean(p.offline), sendPaths: (paths) => window.moonshine.files.sendToPhone(key, p.device, name, paths).catch((err) => toast(err.message)) };
     });
     const phoneTarget = phoneTargets[0] || null;
     // Every device the person has shows in one list: PCs first, then phones and TVs
@@ -2278,7 +2278,7 @@ async function loadHost(statusOnly = false) {
 
   if (serviceRunning && !s.loginNeeded) loadClients();
   else {
-    const why = serviceRunning ? 'Sign in on the Host tab to see who is paired.' : changing ? 'Starting the host…' : 'Start hosting (Host tab) to see who is paired.';
+    const why = serviceRunning ? 'Sign in on the Host tab to see who is paired.' : changing ? 'Starting the host…' : 'Starting the host…';
     $('#clients').replaceChildren(el('div', { className: 'empty', textContent: why }));
     clientsSnapshot = null; // whatever shows up next repaints the list
   }
@@ -2470,7 +2470,7 @@ function openClientsDialog(key, title, pcs = []) {
   }
   $('#clients-title').textContent = key === 'me' ? title : `${title} on this PC`;
   clientsSnapshot = null;
-  $('#clients').replaceChildren(el('div', { className: 'empty', textContent: serviceRunning ? 'Loading…' : 'Start hosting (Host tab) to manage who can stream from this PC.' }));
+  $('#clients').replaceChildren(el('div', { className: 'empty', textContent: serviceRunning ? 'Loading…' : 'Starting the host…' }));
   $('#clients-dialog').classList.remove('hidden');
   if (serviceRunning) loadClients();
 }

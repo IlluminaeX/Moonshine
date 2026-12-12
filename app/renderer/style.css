@@ -722,12 +722,14 @@ h3 { font-size: 13px; margin: 0 0 6px; }
   background: rgb(0 0 0 / 0.3);
   color: var(--text);
   position: relative;
-  font-size: 0; /* the cross is drawn below so it sits exactly in the middle */
+  font-size: 0; /* the cross is a centred picture, not text, so it can't sit off to one side */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 2.5l5 5m0-5l-5 5' stroke='%23f4eef6' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 11px 11px;
   box-shadow: none;
 }
-.chip button::before, .chip button::after { content: ''; position: absolute; left: 50%; top: 50%; width: 9px; height: 1.5px; margin: -0.75px 0 0 -4.5px; background: currentColor; border-radius: 1px; transform: rotate(45deg); }
-.chip button::after { transform: rotate(-45deg); }
-.chip button:not(:disabled):hover { background: var(--accent); filter: none; box-shadow: none; }
+.chip button:not(:disabled):hover { background-color: var(--accent); filter: none; box-shadow: none; }
 .suggest {
   max-height: 210px;
   overflow-y: auto;

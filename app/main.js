@@ -919,14 +919,14 @@ ipcMain.handle('beta:set', (_e, id, on) => { beta.set(String(id), on); return be
 // Voice settings (Settings › Voice): microphone, speaker, noise suppression, the mute key and the stream button
 ipcMain.handle('call:getSettings', () => ({
   mic: store.get('callMic'), speaker: store.get('callSpeaker'), noise: store.get('callNoise') !== false,
-  muteKey: store.get('callMuteKey') !== false, streamButton: store.get('streamButton') === true,
+  muteKey: store.get('callMuteKey') !== false, streamButton: store.get('streamButtonOn') === true,
 }));
 ipcMain.handle('call:setSettings', (_e, c) => {
   if ('mic' in c) store.set('callMic', String(c.mic || ''));
   if ('speaker' in c) store.set('callSpeaker', String(c.speaker || ''));
   if ('noise' in c) store.set('callNoise', Boolean(c.noise));
   if ('muteKey' in c) store.set('callMuteKey', Boolean(c.muteKey));
-  if ('streamButton' in c) store.set('streamButton', Boolean(c.streamButton));
+  if ('streamButton' in c) store.set('streamButtonOn', Boolean(c.streamButton));
   calls.settingsChanged();
 });
 // "What's new": shown once in the main window after updating (whatsnew/whatsnew.json, also used by the Android app)
@@ -2470,7 +2470,7 @@ async function accountFriends(fresh = false) {
     canCall: Boolean(f.canCall), // has a PC or phone open that is new enough for voice calls
     phones: (f.phones || []).filter((p) => p.device && updater.compareVersions(p.version, '0.8.0') >= 0).map((p) => ({ device: p.device, name: p.name, kind: p.kind === 'tv' ? 'tv' : 'phone' })),
   }));
-  state.myPhones = (data.minePhones || []).filter((p) => p.device && updater.compareVersions(p.version, '0.8.0') >= 0).map((p) => ({ device: p.device, name: p.name, kind: p.kind === 'tv' ? 'tv' : 'phone' }));
+  state.myPhones = (data.minePhones || []).filter((p) => p.device && updater.compareVersions(p.version, '0.8.0') >= 0).map((p) => ({ device: p.device, name: p.name, kind: p.kind === 'tv' ? 'tv' : 'phone', offline: Boolean(p.offline) }));
   const names = store.get('pcNames');
   // A PC the player has a saved pairing with counts as paired before, even if this list never saw it online
   const savedPaired = new Set((await library.readSavedHosts().catch(() => [])).filter((h) => h.paired).map((h) => String(h.uuid).toUpperCase()));

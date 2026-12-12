@@ -2,6 +2,18 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.6.8",
+      "new": [
+        "The Moonshine button setting now lives in Settings > Streaming, and it is off for everyone until you turn it on.",
+        "Your own TV or phone stays on your card when Moonshine is closed on it, shown as offline."
+      ],
+      "fixes": [
+        "Without mouse permission on a friend’s PC, your own pointer always shows and is no longer held inside the stream window.",
+        "The cross on the little remove tags is centred.",
+        "If the player ever crashes, it now writes where and why into its log, so a problem report can pinpoint it."
+      ]
+    },
+    {
       "version": "0.9.6.7",
       "new": [
         "The Moonshine button now sits on the stream window itself, only while that window is in front, so it never blocks the rest of your screen. It is off unless you turn it on in Settings > Voice, and Shift+Esc always opens it.",

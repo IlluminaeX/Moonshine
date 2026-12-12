@@ -5,7 +5,7 @@ const store = require('./store');
 const streamSettings = require('./stream-settings');
 const service = require('./friends-service');
 
-const TOP = ['joinNotice', 'joinSoundOn', 'joinSound', 'callNoise', 'callMuteKey', 'streamButton', 'friendAlerts', 'shareGame', 'discordStatus'];
+const TOP = ['joinNotice', 'joinSoundOn', 'joinSound', 'callNoise', 'callMuteKey', 'streamButtonOn', 'friendAlerts', 'shareGame', 'discordStatus'];
 const STREAM = ['fps', 'bitrateMbps', 'overlayMode', 'overlayCorner', 'overlayOpacity', 'muteOnFocusLoss', 'immersive', 'autoReconnect'];
 const NAMES = [...TOP, ...STREAM];
 const EVERY_MS = 15 * 60 * 1000;

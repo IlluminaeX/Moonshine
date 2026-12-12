@@ -86,7 +86,7 @@ function tick() {
   if (!deps) return;
   const streaming = deps.isStreaming();
   if (!streaming) { playerRect = null; playerFront = false; forced = false; }
-  const on = streaming ? (deps.store.get('streamButton') === true || forced) && playerFront : Boolean(deps.calls.view() && deps.mainHidden());
+  const on = streaming ? (deps.store.get('streamButtonOn') === true || forced) && playerFront : Boolean(deps.calls.view() && deps.mainHidden());
   if (!on) {
     if (win && !win.isDestroyed()) win.destroy();
     win = null;

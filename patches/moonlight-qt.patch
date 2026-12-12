@@ -450,7 +450,7 @@ index 84e7d9de..181e09be 100644
          helpText: qsTr("Click the Help button for information on how to map your gamepads.")
          helpUrl: "https://github.com/moonlight-stream/moonlight-docs/wiki/Gamepad-Mapping"
 diff --git a/app/main.cpp b/app/main.cpp
-index 2b701d71..66c3d7c6 100644
+index 2b701d71..294f5099 100644
 --- a/app/main.cpp
 +++ b/app/main.cpp
 @@ -1,3 +1,4 @@
@@ -468,7 +468,71 @@ index 2b701d71..66c3d7c6 100644
  
  #define WIN32_LEAN_AND_MEAN
  #include <Windows.h>
-@@ -422,15 +425,28 @@ int main(int argc, char *argv[])
+@@ -277,6 +280,54 @@ void ffmpegLogToDiskHandler(void* ptr, int level, const char* fmt, va_list vl)
+ 
+ static UINT s_HitUnhandledException = 0;
+ 
++// Moonshine: name the crash in the log (code, where, and the call stack as module + function/offset), so a
++// report is useful even when the dump alone isn't
++static void logCrashWhere(struct _EXCEPTION_POINTERS *info)
++{
++    qCritical("Unhandled exception 0x%08lx at %p, thread %lu",
++              info->ExceptionRecord->ExceptionCode, info->ExceptionRecord->ExceptionAddress, GetCurrentThreadId());
++    if (info->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && info->ExceptionRecord->NumberParameters >= 2) {
++        qCritical("  while %s address %p", info->ExceptionRecord->ExceptionInformation[0] == 0 ? "reading" : info->ExceptionRecord->ExceptionInformation[0] == 1 ? "writing" : "running",
++                  (void*)info->ExceptionRecord->ExceptionInformation[1]);
++    }
++#if defined(_M_X64) || defined(__x86_64__)
++    HANDLE process = GetCurrentProcess();
++    SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
++    SymInitialize(process, nullptr, TRUE);
++    CONTEXT ctx = *info->ContextRecord;
++    STACKFRAME64 frame = {};
++    frame.AddrPC.Offset = ctx.Rip;
++    frame.AddrFrame.Offset = ctx.Rbp;
++    frame.AddrStack.Offset = ctx.Rsp;
++    frame.AddrPC.Mode = frame.AddrFrame.Mode = frame.AddrStack.Mode = AddrModeFlat;
++    for (int i = 0; i < 24; i++) {
++        if (!StackWalk64(IMAGE_FILE_MACHINE_AMD64, process, GetCurrentThread(), &frame, &ctx, nullptr,
++                         SymFunctionTableAccess64, SymGetModuleBase64, nullptr) || frame.AddrPC.Offset == 0) {
++            break;
++        }
++        DWORD64 addr = frame.AddrPC.Offset;
++        DWORD64 base = SymGetModuleBase64(process, addr);
++        char modName[MAX_PATH] = "?";
++        if (base) {
++            GetModuleFileNameA((HMODULE)base, modName, sizeof(modName));
++        }
++        const char* shortName = strrchr(modName, '\\');
++        shortName = shortName ? shortName + 1 : modName;
++        alignas(SYMBOL_INFO) char buf[sizeof(SYMBOL_INFO) + 256] = {};
++        SYMBOL_INFO* sym = (SYMBOL_INFO*)buf;
++        sym->SizeOfStruct = sizeof(SYMBOL_INFO);
++        sym->MaxNameLen = 255;
++        DWORD64 disp = 0;
++        if (SymFromAddr(process, addr, &disp, sym)) {
++            qCritical("  #%d %s!%s+0x%llx", i, shortName, sym->Name, (unsigned long long)disp);
++        }
++        else {
++            qCritical("  #%d %s+0x%llx", i, shortName, (unsigned long long)(addr - base));
++        }
++    }
++#endif
++}
++
+ LONG WINAPI UnhandledExceptionHandler(struct _EXCEPTION_POINTERS *ExceptionInfo)
+ {
+     // Only write a dump for the first unhandled exception
+@@ -284,6 +335,8 @@ LONG WINAPI UnhandledExceptionHandler(struct _EXCEPTION_POINTERS *ExceptionInfo)
+         return EXCEPTION_CONTINUE_SEARCH;
+     }
+ 
++    logCrashWhere(ExceptionInfo); // Moonshine
++
+     WCHAR dmpFileName[MAX_PATH];
+     swprintf_s(dmpFileName, L"%ls\\Moonlight-%I64u.dmp",
+                (PWCHAR)QDir::toNativeSeparators(Path::getLogDir()).utf16(), QDateTime::currentSecsSinceEpoch());
+@@ -422,15 +475,28 @@ int main(int argc, char *argv[])
  {
      SDL_SetMainReady();
  
@@ -499,7 +563,7 @@ index 2b701d71..66c3d7c6 100644
  
      if (QFile(QDir::currentPath() + "/portable.dat").exists()) {
          QSettings::setDefaultFormat(QSettings::IniFormat);
-@@ -504,7 +520,9 @@ int main(int argc, char *argv[])
+@@ -504,7 +570,9 @@ int main(int argc, char *argv[])
      }
  #endif
  
@@ -510,7 +574,7 @@ index 2b701d71..66c3d7c6 100644
      // Force AntiHooking.dll to be statically imported and loaded
      // by ntdll on Win32 platforms by calling a dummy function.
      AntiHookingDummyImport();
-@@ -551,7 +569,7 @@ int main(int argc, char *argv[])
+@@ -551,7 +619,7 @@ int main(int argc, char *argv[])
  
              if (!QFile("/dev/dri").exists()) {
                  qWarning() << "Unable to find a KMSDRM display device!";
@@ -519,7 +583,7 @@ index 2b701d71..66c3d7c6 100644
              }
              else if (!qEnvironmentVariableIsSet("QT_QPA_EGLFS_KMS_CONFIG")) {
                  // HACK: Remove this when Qt is fixed to properly check for display support before picking a card
-@@ -601,7 +619,8 @@ int main(int argc, char *argv[])
+@@ -601,7 +669,8 @@ int main(int argc, char *argv[])
      // because this API must be called before the first swapchain (which Qt will
      // create when the window is displayed). This is supported on Win11 22H2+.
      auto fnDXGIDisableVBlankVirtualization =
@@ -529,7 +593,7 @@ index 2b701d71..66c3d7c6 100644
                                                                     "DXGIDisableVBlankVirtualization");
      if (fnDXGIDisableVBlankVirtualization) {
          fnDXGIDisableVBlankVirtualization();
-@@ -715,8 +734,8 @@ int main(int argc, char *argv[])
+@@ -715,8 +784,8 @@ int main(int argc, char *argv[])
      // Set our app name for SDL to use with PulseAudio and PipeWire. This matches what we
      // provide as our app name to libsoundio too. On SDL 2.0.18+, SDL_APP_NAME is also used
      // for screensaver inhibitor reporting.
@@ -540,7 +604,7 @@ index 2b701d71..66c3d7c6 100644
  
      // SDL will try to lock the mouse cursor on Wayland if it's not visible in order to
      // support applications that assume they can warp the cursor (which isn't possible
-@@ -926,9 +945,9 @@ int main(int argc, char *argv[])
+@@ -926,9 +995,9 @@ int main(int argc, char *argv[])
  #endif
  
      // This is necessary to show our icon correctly on Wayland
@@ -553,7 +617,7 @@ index 2b701d71..66c3d7c6 100644
  
      // Register our C++ types for QML
      qmlRegisterType<ComputerModel>("ComputerModel", 1, 0, "ComputerModel");
-@@ -970,8 +989,15 @@ int main(int argc, char *argv[])
+@@ -970,8 +1039,15 @@ int main(int argc, char *argv[])
      qputenv("QT_QUICK_CONTROLS_MATERIAL_THEME", "Dark");
  
      // These are defaults that we allow the user to override
@@ -570,7 +634,7 @@ index 2b701d71..66c3d7c6 100644
      }
      if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_MATERIAL_VARIANT")) {
          qputenv("QT_QUICK_CONTROLS_MATERIAL_VARIANT", "Dense");
-@@ -980,7 +1006,7 @@ int main(int argc, char *argv[])
+@@ -980,7 +1056,7 @@ int main(int argc, char *argv[])
          // Qt 6.9 began to use a different shade of Material.Indigo when we use a dark theme
          // (which is all the time). The new color looks washed out, so manually specify the
          // old primary color unless the user overrides it themselves.
@@ -579,7 +643,7 @@ index 2b701d71..66c3d7c6 100644
      }
  
      QQmlApplicationEngine engine;
-@@ -1044,6 +1070,15 @@ int main(int argc, char *argv[])
+@@ -1044,6 +1120,15 @@ int main(int argc, char *argv[])
  
      int err = app.exec();
  
@@ -4789,7 +4853,7 @@ index b649971b..f79421b2 100644
          // Clear buttons down on this gamepad
          LiSendMultiControllerEvent(state->index, m_GamepadMask,
 diff --git a/app/streaming/input/input.cpp b/app/streaming/input/input.cpp
-index 2597f998..323b06a4 100644
+index 2597f998..090134cd 100644
 --- a/app/streaming/input/input.cpp
 +++ b/app/streaming/input/input.cpp
 @@ -1,6 +1,7 @@
@@ -4881,7 +4945,7 @@ index 2597f998..323b06a4 100644
 +    bool wasCaptured = isCaptureActive();
 +    setCaptureActive(false);
 +    m_AbsoluteMouseMode = absolute;
-+    m_MouseCursorCapturedVisibilityState = (absolute && !m_HostCursorCustom) ? SDL_ENABLE : SDL_DISABLE;
++    m_MouseCursorCapturedVisibilityState = (!m_HostMouseAllowed || (absolute && !m_HostCursorCustom)) ? SDL_ENABLE : SDL_DISABLE; // no mouse permission: their own cursor always shows
 +    if (wasCaptured) {
 +        setCaptureActive(true);
 +    }
@@ -4987,7 +5051,7 @@ index 2597f998..323b06a4 100644
 +    // Moonshine: moonlight hides the viewer's own pointer over the video in absolute mode, because it expects the
 +    // PC's pointer to be in the picture. Moonshine hides that one, so the viewer's own pointer stays visible.
 +    // (Set every time: the mode may already have been absolute from the start.)
-+    m_MouseCursorCapturedVisibilityState = (m_AbsoluteMouseMode && !m_HostCursorCustom) ? SDL_ENABLE : SDL_DISABLE;
++    m_MouseCursorCapturedVisibilityState = (!m_HostMouseAllowed || (m_AbsoluteMouseMode && !m_HostCursorCustom)) ? SDL_ENABLE : SDL_DISABLE;
 +    if (m_Window != nullptr && isCaptureActive()) {
 +        SDL_ShowCursor(m_MouseCursorCapturedVisibilityState);
 +    }
@@ -5205,7 +5269,7 @@ index 29e218da..e9e255c7 100644
      if ((event->state == SDL_PRESSED) &&
              (event->keysym.mod & KMOD_CTRL) &&
 diff --git a/app/streaming/input/mouse.cpp b/app/streaming/input/mouse.cpp
-index c5bd1fdd..4cc4652b 100644
+index c5bd1fdd..b0a9aed2 100644
 --- a/app/streaming/input/mouse.cpp
 +++ b/app/streaming/input/mouse.cpp
 @@ -28,6 +28,7 @@ void SdlInputHandler::notifyMouseLeave()
@@ -5232,6 +5296,18 @@ index c5bd1fdd..4cc4652b 100644
      if (!isCaptureActive()) {
          // Not capturing
          return;
+@@ -292,7 +295,10 @@ void SdlInputHandler::updatePointerRegionLock()
+     // Our pointer lock behavior tracks with the fullscreen mode unless the user has
+     // toggled it themselves using the keyboard shortcut. If that's the case, they
+     // have full control over it and we don't touch it anymore.
+-    if (!m_PointerRegionLockToggledByUser) {
++    if (!m_HostMouseAllowed) {
++        m_PointerRegionLockActive = false; // Moonshine: no mouse permission, so their cursor is never held inside the window
++    }
++    else if (!m_PointerRegionLockToggledByUser) {
+         // Lock the pointer in true full-screen mode or in any fullscreen mode when only a single monitor is present
+         Uint32 fullscreenFlags = SDL_GetWindowFlags(m_Window) & SDL_WINDOW_FULLSCREEN_DESKTOP;
+         m_PointerRegionLockActive = (fullscreenFlags == SDL_WINDOW_FULLSCREEN) ||
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
 index 40c1e59c..6f6805b3 100644
 --- a/app/streaming/session.cpp

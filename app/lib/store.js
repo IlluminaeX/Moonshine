@@ -26,7 +26,7 @@ const defaults = {
   callNoise: true,
   callMuteKey: true,
   callVolumes: {},
-  streamButton: false,
+  streamButtonOn: false,
   friendAlerts: true,
   // Tell friends what game you're playing or hosting
   shareGame: true,

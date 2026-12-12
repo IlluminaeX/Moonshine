@@ -1,7 +1,7 @@
 {
   "name": "moonshine",
   "productName": "Moonshine",
-  "version": "0.9.6.7",
+  "version": "0.9.6.8",
   "description": "Host and play game streams in one app",
   "main": "main.js",
   "license": "GPL-3.0-only",
