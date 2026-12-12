@@ -5187,7 +5187,7 @@ index 2597f998..937e3b32 100644
          if (m_AbsoluteMouseMode || SDL_SetRelativeMouseMode(SDL_TRUE) < 0) {
              // Relative mouse mode didn't work or was disabled, so we'll just hide the cursor
 diff --git a/app/streaming/input/input.h b/app/streaming/input/input.h
-index 151c69c4..d4b7cf3c 100644
+index 151c69c4..4e513da0 100644
 --- a/app/streaming/input/input.h
 +++ b/app/streaming/input/input.h
 @@ -5,6 +5,9 @@
@@ -5245,6 +5245,15 @@ index 151c69c4..d4b7cf3c 100644
          KeyComboMax
      };
  
+@@ -203,7 +230,7 @@ private:
+     static
+     Uint32 dragTimerCallback(Uint32 interval, void* param);
+ 
+-    SDL_Window* m_Window;
++    SDL_Window* m_Window = nullptr; // Moonshine: was uninitialised, and applyMoonshineControl() runs from the constructor
+     bool m_MultiController;
+     bool m_GamepadMouse;
+     bool m_SwapMouseButtons;
 @@ -220,6 +247,18 @@ private:
      GamepadState m_GamepadState[MAX_GAMEPADS];
      QSet<uint32_t> m_KeysDown;

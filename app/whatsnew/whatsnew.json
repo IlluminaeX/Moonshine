@@ -2,6 +2,13 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.7.1",
+      "new": [],
+      "fixes": [
+        "The stream window no longer crashes right as a stream starts."
+      ]
+    },
+    {
       "version": "0.9.7",
       "new": [
         "The Moonshine button is smaller, can be dragged anywhere on the stream, and its panel now has Full screen, Auto quality, Stats and Immersive buttons. Shift+F12 hides or shows it.",
