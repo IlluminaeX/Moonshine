@@ -1,10 +1,11 @@
-// The Moonshine button over a stream (like Parsec's): a small round button at the top-right of the screen (the stream's own stats sit top-left)
-// the stream is on. It fades when you are not using it. Clicking it opens a panel with the voice call
+// The Moonshine button over a stream (like Parsec's): a small round button at the top-right corner of the stream window
+// (the stream's own stats sit top-left), only while that window is in front. It is off unless turned on in Settings > Voice,
+// but Shift+Esc in the player always opens it. It fades when you are not using it. Clicking it opens a panel with the voice call
 // (mute, deafen, who is talking, call a friend, hang up), the stream's volume boost, and buttons to open
 // Moonshine or end the stream, so none of that needs the stream to be left.
 // During a call with Moonshine closed (or minimised) and no stream, the same button floats on the screen as a
 // small pop-out, so you can still mute or hang up. It goes away when Moonshine is opened again.
-// It is shown without focus (it never takes the keyboard from the game) and can be turned off in Settings > Voice.
+// It is shown without focus (it never takes the keyboard from the game).
 'use strict';
 
 const path = require('path');
@@ -21,7 +22,10 @@ let timer = null;
 let lastSent = '';
 let expanded = false;
 let panelHeight = 200;
-let area = null; // the screen it sits on, chosen when the stream starts
+let area = null; // what it sits on: the stream window while streaming, else the screen it was opened on
+let playerRect = null; // the stream window ({x,y,width,height} in screen units) and whether it is in front
+let playerFront = false;
+let forced = false; // Shift+Esc opened it while the setting is off
 
 function init(d) {
   deps = d;
@@ -32,7 +36,8 @@ function init(d) {
 function bounds() {
   const w = expanded ? PANEL_WIDTH : SIZE;
   const h = expanded ? panelHeight : SIZE;
-  return { x: area.x + area.width - w - MARGIN, y: area.y + MARGIN, width: w, height: h };
+  const on = deps.isStreaming() && playerRect ? playerRect : area;
+  return { x: on.x + on.width - w - MARGIN, y: on.y + MARGIN, width: w, height: h };
 }
 
 function create() {
@@ -79,7 +84,9 @@ function snapshot() {
 
 function tick() {
   if (!deps) return;
-  const on = (deps.isStreaming() || (deps.calls.view() && deps.mainHidden())) && deps.store.get('streamButton') !== false;
+  const streaming = deps.isStreaming();
+  if (!streaming) { playerRect = null; playerFront = false; forced = false; }
+  const on = streaming ? (deps.store.get('streamButton') === true || forced) && playerFront : Boolean(deps.calls.view() && deps.mainHidden());
   if (!on) {
     if (win && !win.isDestroyed()) win.destroy();
     win = null;
@@ -88,6 +95,7 @@ function tick() {
   }
   if (!win) create();
   if (win && !win.isDestroyed()) {
+    win.setBounds(bounds());
     win.setAlwaysOnTop(true, 'screen-saver'); // a full-screen stream can pull itself back to the front (moveTop() could minimise it)
     const text = JSON.stringify(snapshot());
     if (text !== lastSent && !win.webContents.isLoading()) {
@@ -120,8 +128,17 @@ ipcMain.handle('streambutton:control', (event, name, on) => { if (mine(event)) d
 ipcMain.handle('streambutton:open', (event) => { if (mine(event)) deps.openMoonshine(); });
 ipcMain.handle('streambutton:end', (event) => { if (mine(event)) deps.endStream(); });
 
-// Opens or closes the panel from outside (Escape in the player opens it; clicking the stream closes it)
+// The player reports where its window is (screen pixels) and whether it is in front
+function setPlayerRect(r) {
+  playerRect = screen.screenToDipRect(null, { x: r.x, y: r.y, width: r.width, height: r.height });
+  playerFront = Boolean(r.front);
+  tick();
+}
+
+// Opens or closes the panel from outside (Shift+Esc in the player opens it, even with the button turned off; clicking the stream closes it)
 function setOpen(on) {
+  forced = Boolean(on);
+  tick();
   if (!win || win.isDestroyed() || expanded === Boolean(on)) return;
   expanded = Boolean(on);
   win.setBounds(bounds());
@@ -135,4 +152,4 @@ function shutdown() {
   win = null;
 }
 
-module.exports = { init, shutdown, setOpen };
+module.exports = { init, shutdown, setOpen, setPlayerRect };

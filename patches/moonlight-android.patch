@@ -18132,7 +18132,7 @@ index 00000000..4ffd9cc7
 +}
 diff --git a/app/src/main/java/com/moonshine/PcPrefs.java b/app/src/main/java/com/moonshine/PcPrefs.java
 new file mode 100644
-index 00000000..82bbaaf3
+index 00000000..de6a82d8
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/PcPrefs.java
 @@ -0,0 +1,240 @@
@@ -18344,7 +18344,7 @@ index 00000000..82bbaaf3
 +
 +    /** A TV: stay reachable while idle (files and Play on TV arrive with Moonshine closed). On unless switched off. */
 +    public boolean stayOnline() {
-+        return p.getBoolean("stayOnline", true);
++        return p.getBoolean("stayOnline", false);
 +    }
 +
 +    public void setStayOnline(boolean on) {

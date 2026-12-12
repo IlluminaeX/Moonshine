@@ -4748,10 +4748,37 @@ index 4668eec9..b3cb5320 100644
              SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
                          "Reinitializing audio renderer after failure");
 diff --git a/app/streaming/input/gamepad.cpp b/app/streaming/input/gamepad.cpp
-index b649971b..cc478f12 100644
+index b649971b..f79421b2 100644
 --- a/app/streaming/input/gamepad.cpp
 +++ b/app/streaming/input/gamepad.cpp
-@@ -408,8 +408,7 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
+@@ -102,6 +102,10 @@ void SdlInputHandler::sendGamepadState(GamepadState* state)
+         }
+     }
+ 
++    if (!m_HasFocus) { // Moonshine: a stream window that isn't focused holds every controller neutral
++        buttons = 0; lt = 0; rt = 0; lsX = 0; lsY = 0; rsX = 0; rsY = 0;
++    }
++
+     LiSendMultiControllerEvent(state->index,
+                                m_GamepadMask,
+                                buttons,
+@@ -209,6 +213,15 @@ static void updateTriggerAxis(unsigned char& value, unsigned char newValue, bool
+     value = newValue;
+ }
+ 
++void SdlInputHandler::sendGamepadsAgain()
++{
++    for (int i = 0; i < MAX_GAMEPADS; i++) {
++        if (m_GamepadState[i].controller != nullptr && (m_GamepadMask == 0x1 || m_MultiController)) {
++            sendGamepadState(&m_GamepadState[i]);
++        }
++    }
++}
++
+ void SdlInputHandler::handleControllerAxisEvent(SDL_ControllerAxisEvent* event)
+ {
+     SDL_JoystickID gameControllerId = event->which;
+@@ -408,8 +421,7 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
                      "Detected stats toggle gamepad combo");
  
          // Toggle the stats overlay
@@ -4762,7 +4789,7 @@ index b649971b..cc478f12 100644
          // Clear buttons down on this gamepad
          LiSendMultiControllerEvent(state->index, m_GamepadMask,
 diff --git a/app/streaming/input/input.cpp b/app/streaming/input/input.cpp
-index 2597f998..19857f8c 100644
+index 2597f998..323b06a4 100644
 --- a/app/streaming/input/input.cpp
 +++ b/app/streaming/input/input.cpp
 @@ -1,6 +1,7 @@
@@ -4823,7 +4850,28 @@ index 2597f998..19857f8c 100644
      for (int i = 0; i < MAX_GAMEPADS; i++) {
          if (m_GamepadState[i].mouseEmulationTimer != 0) {
              Session::get()->notifyMouseEmulationMode(false);
-@@ -299,6 +329,140 @@ bool SdlInputHandler::isCaptureActive()
+@@ -272,6 +302,10 @@ void SdlInputHandler::setWindow(SDL_Window *window)
+ 
+ void SdlInputHandler::notifyFocusLost()
+ {
++    // Moonshine: while another window is in front, no key, click or controller input goes to the host
++    m_HasFocus = false;
++    updateKeyboardGrabState();
++    sendGamepadsAgain();
+     // Release mouse cursor when another window is activated (e.g. by using ALT+TAB).
+     // This lets user to interact with our window's title bar and with the buttons in it.
+     // Doing this while the window is full-screen breaks the transition out of FS
+@@ -287,6 +321,9 @@ void SdlInputHandler::notifyFocusLost()
+ 
+ void SdlInputHandler::notifyFocusGained()
+ {
++    m_HasFocus = true;
++    updateKeyboardGrabState();
++    sendGamepadsAgain();
+ }
+ 
+ bool SdlInputHandler::isCaptureActive()
+@@ -299,9 +336,143 @@ bool SdlInputHandler::isCaptureActive()
      return m_FakeMouseCaptureActive;
  }
  
@@ -4963,8 +5011,12 @@ index 2597f998..19857f8c 100644
 +
  void SdlInputHandler::updateKeyboardGrabState()
  {
-     bool shouldGrab = m_CaptureSystemKeysMode != StreamingPreferences::CSK_OFF && isCaptureActive();
-@@ -352,7 +516,33 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
+-    bool shouldGrab = m_CaptureSystemKeysMode != StreamingPreferences::CSK_OFF && isCaptureActive();
++    bool shouldGrab = m_CaptureSystemKeysMode != StreamingPreferences::CSK_OFF && isCaptureActive() && m_HasFocus;
+     if (shouldGrab) {
+         Uint32 windowFlags = SDL_GetWindowFlags(m_Window);
+         if (m_CaptureSystemKeysMode == StreamingPreferences::CSK_FULLSCREEN &&
+@@ -352,7 +523,28 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
  
  void SdlInputHandler::setCaptureActive(bool active)
  {
@@ -4983,11 +5035,6 @@ index 2597f998..19857f8c 100644
 +            fprintf(stderr, "MOONSHINE_CAPTURE\n");
 +            fflush(stderr);
 +        }
-+        if (Session::get()) {
-+            auto& overlays = Session::get()->getOverlayManager();
-+            overlays.updateOverlayText(Overlay::OverlayStatusUpdate, "Press Shift+Esc again to go back to the stream");
-+            overlays.setOverlayState(Overlay::OverlayStatusUpdate, !active);
-+        }
 +    }
 +
 +    if (active && !m_HostMouseAllowed) {
@@ -5000,7 +5047,7 @@ index 2597f998..19857f8c 100644
          if (m_AbsoluteMouseMode || SDL_SetRelativeMouseMode(SDL_TRUE) < 0) {
              // Relative mouse mode didn't work or was disabled, so we'll just hide the cursor
 diff --git a/app/streaming/input/input.h b/app/streaming/input/input.h
-index 151c69c4..8ded8370 100644
+index 151c69c4..7e57b7a2 100644
 --- a/app/streaming/input/input.h
 +++ b/app/streaming/input/input.h
 @@ -5,6 +5,9 @@
@@ -5013,7 +5060,15 @@ index 151c69c4..8ded8370 100644
  struct GamepadState {
      SDL_GameController* controller;
      SDL_JoystickID jsId;
-@@ -146,6 +149,24 @@ public:
+@@ -137,6 +140,7 @@ public:
+     void notifyMouseLeave();
+ 
+     void notifyFocusLost();
++    void sendGamepadsAgain(); // Moonshine: after a focus change (neutral while the stream window isn't focused)
+ 
+     void notifyFocusGained();
+ 
+@@ -146,6 +150,24 @@ public:
  
      void setCaptureActive(bool active);
  
@@ -5038,7 +5093,7 @@ index 151c69c4..8ded8370 100644
      bool isMouseInVideoRegion(int mouseX, int mouseY, int windowWidth = -1, int windowHeight = -1);
  
      void updateKeyboardGrabState();
-@@ -168,6 +189,8 @@ private:
+@@ -168,6 +190,8 @@ private:
          KeyComboTogglePointerRegionLock,
          KeyComboQuitAndExit,
          KeyComboToggleKeyboardGrab,
@@ -5047,11 +5102,12 @@ index 151c69c4..8ded8370 100644
          KeyComboMax
      };
  
-@@ -220,6 +243,13 @@ private:
+@@ -220,6 +244,14 @@ private:
      GamepadState m_GamepadState[MAX_GAMEPADS];
      QSet<uint32_t> m_KeysDown;
      bool m_FakeMouseCaptureActive;
 +    bool m_HostMouseAllowed = true; // Moonshine
++    bool m_HasFocus = true; // Moonshine: nothing reaches the host while the stream window isn't focused
 +    SDL_TimerID m_ControlTimer = 0; // Moonshine: polls MOONSHINE_CONTROL_FILE
 +    QByteArray m_LastControl;
 +    std::thread m_CursorThread; // Moonshine
@@ -5062,7 +5118,7 @@ index 151c69c4..8ded8370 100644
      QString m_OldIgnoreDevices;
      QString m_OldIgnoreDevicesExcept;
 diff --git a/app/streaming/input/keyboard.cpp b/app/streaming/input/keyboard.cpp
-index 29e218da..793ed1d2 100644
+index 29e218da..e9e255c7 100644
 --- a/app/streaming/input/keyboard.cpp
 +++ b/app/streaming/input/keyboard.cpp
 @@ -63,8 +63,7 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
@@ -5113,10 +5169,23 @@ index 29e218da..793ed1d2 100644
          break;
  
      default:
-@@ -195,6 +208,21 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
+@@ -195,6 +208,34 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
          return;
      }
  
++    if (!m_HasFocus) {
++        return; // Moonshine: nothing from a window that isn't focused
++    }
++
++    // Moonshine: F11 switches the stream between a window and full screen
++    if (event->keysym.scancode == SDL_SCANCODE_F11 && !(event->keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_SHIFT | KMOD_GUI))) {
++        if (event->state == SDL_PRESSED) {
++            Session::s_ActiveSession->toggleFullscreen();
++            raiseAllKeys();
++        }
++        return;
++    }
++
 +    // Moonshine: on someone else's PC, Shift+Escape gives the viewer their own mouse back (and opens Moonshine's
 +    // popup); Shift+Escape again, or a click on the stream, hands the mouse back to the stream.
 +    static const bool escMenu = qEnvironmentVariableIsSet("MOONSHINE_ESC_MENU");
@@ -5135,8 +5204,36 @@ index 29e218da..793ed1d2 100644
      // Check for our special key combos
      if ((event->state == SDL_PRESSED) &&
              (event->keysym.mod & KMOD_CTRL) &&
+diff --git a/app/streaming/input/mouse.cpp b/app/streaming/input/mouse.cpp
+index c5bd1fdd..4cc4652b 100644
+--- a/app/streaming/input/mouse.cpp
++++ b/app/streaming/input/mouse.cpp
+@@ -28,6 +28,7 @@ void SdlInputHandler::notifyMouseLeave()
+ 
+ void SdlInputHandler::handleMouseButtonEvent(SDL_MouseButtonEvent* event)
+ {
++    if (!m_HasFocus) return; // Moonshine
+     int button;
+ 
+     if (event->which == SDL_TOUCH_MOUSEID) {
+@@ -92,6 +93,7 @@ void SdlInputHandler::handleMouseButtonEvent(SDL_MouseButtonEvent* event)
+ 
+ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
+ {
++    if (!m_HasFocus) return; // Moonshine
+     if (!isCaptureActive()) {
+         // Not capturing
+         return;
+@@ -180,6 +182,7 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
+ 
+ void SdlInputHandler::handleMouseWheelEvent(SDL_MouseWheelEvent* event)
+ {
++    if (!m_HasFocus) return; // Moonshine
+     if (!isCaptureActive()) {
+         // Not capturing
+         return;
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59c..4c836495 100644
+index 40c1e59c..6f6805b3 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -1,9 +1,11 @@
@@ -5282,6 +5379,29 @@ index 40c1e59c..4c836495 100644
              case SDL_CODE_GAMECONTROLLER_RUMBLE:
                  m_InputHandler->rumble((uint16_t)(uintptr_t)event.user.data1,
                                         (uint16_t)((uintptr_t)event.user.data2 >> 16),
+@@ -2061,6 +2132,22 @@ void Session::exec()
+                 break;
+             }
+ 
++            // Moonshine: tell Moonshine where the stream window is and whether it is in front, so its button can sit on it
++            if (qEnvironmentVariableIsSet("MOONSHINE_CONTROL_FILE")) {
++                static QByteArray lastRect;
++                int wx, wy, ww, wh;
++                SDL_GetWindowPosition(m_Window, &wx, &wy);
++                SDL_GetWindowSize(m_Window, &ww, &wh);
++                Uint32 wf = SDL_GetWindowFlags(m_Window);
++                bool inFront = (wf & SDL_WINDOW_INPUT_FOCUS) && !(wf & SDL_WINDOW_MINIMIZED);
++                QByteArray rect = QString::asprintf("MOONSHINE_RECT %d %d %d %d %d\n", wx, wy, ww, wh, inFront ? 1 : 0).toUtf8();
++                if (rect != lastRect) {
++                    lastRect = rect;
++                    fputs(rect.constData(), stderr);
++                    fflush(stderr);
++                }
++            }
++
+             presence.runCallbacks();
+ 
+             // Capture the mouse on SDL_WINDOWEVENT_ENTER if needed
 diff --git a/app/streaming/session.h b/app/streaming/session.h
 index 53ac9e06..1ed5ad85 100644
 --- a/app/streaming/session.h

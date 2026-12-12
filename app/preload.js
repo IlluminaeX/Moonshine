@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('moonshine', {
   host: {
     status: invoke('host:status'),
     setService: invoke('host:setService'),
+    wake: invoke('host:wake'),
     login: invoke('host:login'),
     setAudio: invoke('host:setAudio'),
     processes: invoke('host:processes'),

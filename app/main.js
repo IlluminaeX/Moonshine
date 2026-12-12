@@ -919,7 +919,7 @@ ipcMain.handle('beta:set', (_e, id, on) => { beta.set(String(id), on); return be
 // Voice settings (Settings › Voice): microphone, speaker, noise suppression, the mute key and the stream button
 ipcMain.handle('call:getSettings', () => ({
   mic: store.get('callMic'), speaker: store.get('callSpeaker'), noise: store.get('callNoise') !== false,
-  muteKey: store.get('callMuteKey') !== false, streamButton: store.get('streamButton') !== false,
+  muteKey: store.get('callMuteKey') !== false, streamButton: store.get('streamButton') === true,
 }));
 ipcMain.handle('call:setSettings', (_e, c) => {
   if ('mic' in c) store.set('callMic', String(c.mic || ''));
@@ -1338,6 +1338,16 @@ ipcMain.handle('host:status', async () => {
     newDevicePerm: NEW_DEVICE_PERMS[store.get('newDevicePerm')] ? store.get('newDevicePerm') : 'controller',
   };
 });
+
+/** Start the host program if it's stopped, without opening it to anyone (hosting off keeps it closed). Tries again while it isn't up yet. */
+function wakeHost(tries) {
+  apollo.serviceState().then(async (state) => {
+    if (state === 'running' || state === 'not-installed' || tries <= 0) return;
+    if (state === 'stopped') await apollo.setServiceQuiet(true).catch(() => {});
+    setTimeout(() => wakeHost(tries - 1), 4000);
+  }).catch(() => {});
+}
+ipcMain.handle('host:wake', () => wakeHost(3));
 
 /** Stop hosting = closed (the host keeps running); start hosting = open, starting the host first if it's stopped. */
 ipcMain.handle('host:setService', async (_e, running) => {
@@ -2160,6 +2170,11 @@ async function startStream(host, appName, { resumed = false } = {}) {
   presenceOnce();
   updateDiscord();
   streamProcess.stderr.on('data', (chunk) => {
+    const rects = [...String(chunk).matchAll(/MOONSHINE_RECT (-?\d+) (-?\d+) (\d+) (\d+) (\d)/g)];
+    if (rects.length) {
+      const [, x, y, width, height, front] = rects[rects.length - 1].map(Number);
+      streamButton.setPlayerRect({ x, y, width, height, front });
+    }
     if (chunk.includes('MOONSHINE_ESC')) streamButton.setOpen(true);
     else if (chunk.includes('MOONSHINE_CAPTURE')) streamButton.setOpen(false);
     errorOutput = (errorOutput + chunk).slice(-4000); // only the end is needed, for the error message
@@ -3667,8 +3682,9 @@ app.whenReady().then(() => {
     openMoonshine: () => showWindow(),
     endStream: () => endStream(),
   });
-  // The host runs only while Moonshine is open, so start it now (unless hosting was turned off)
-  apollo.serviceState().then((state) => { if (state === 'stopped' && !isHostingOff()) apollo.setServiceQuiet(true); }).catch(() => {});
+  // The host runs only while Moonshine is open, so start it now. If hosting was turned off it still starts (closed to everyone),
+  // so the Devices and Applications pages work. Right after an update it can take a moment to be ready, so try a few times.
+  wakeHost(8);
   watchGuests();
   startInvites();
   startLocalApi();

@@ -2,6 +2,21 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.6.7",
+      "new": [
+        "The Moonshine button now sits on the stream window itself, only while that window is in front, so it never blocks the rest of your screen. It is off unless you turn it on in Settings > Voice, and Shift+Esc always opens it.",
+        "F11 switches the stream between a window and full screen."
+      ],
+      "fixes": [
+        "While the stream window isn’t in front, nothing from your keyboard, mouse or controller reaches the other PC.",
+        "The “Press Shift+Esc again” text is gone.",
+        "Devices and Applications work right after an update, even before you start hosting.",
+        "A PC you reinstalled Moonshine on no longer shows up twice on a friend’s card.",
+        "A friend’s card isn’t greyed out while they are online but not hosting.",
+        "A TV only shows as online while Moonshine is open on it, unless you turn on “Stay available when idle”."
+      ]
+    },
+    {
       "version": "0.9.6.6",
       "new": [
         "A game’s own mouse pointer now stays on the stream. Windows’ normal pointer is still left out, and your own pointer hides while the game’s shows.",

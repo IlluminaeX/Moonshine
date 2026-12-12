@@ -833,8 +833,12 @@ async function listFriends(env, me, request) {
     const pcKey = (d) => `${d.user_id}/${d.host_uuid || d.name}`;
     const newest = new Map();
     for (const d of results) if (!d.kind) newest.set(pcKey(d), Math.max(newest.get(pcKey(d)) || 0, d.last_seen));
+    // Installing again gives a PC a new id, leaving the old entry (same name, now offline) behind: drop it once its newer twin exists
+    const newestByName = new Map();
+    for (const d of results) if (!d.kind) newestByName.set(`${d.user_id}/${d.name}`, Math.max(newestByName.get(`${d.user_id}/${d.name}`) || 0, d.last_seen));
     for (const d of results) {
       if (!d.kind && d.last_seen < newest.get(pcKey(d))) continue;
+      if (!d.kind && d.last_seen < newestByName.get(`${d.user_id}/${d.name}`) && Date.now() - d.last_seen >= ONLINE_MS) continue;
       if (d.kind === 'phone' || d.kind === 'tv') {
         // Phones only watch: listed apart from PCs (so no Moonshine shows them as a PC to connect to), with
         // the addresses their owner's friends may see them pair from (Tailscale, or the same network)

@@ -1918,7 +1918,7 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
     const phoneTarget = phoneTargets[0] || null;
     // Every device the person has shows in one list: PCs first, then phones and TVs
     const rows = [...list.map(friendPcRow), ...phoneTargets.map(friendDeviceRow)];
-    const card = el('div', { className: `friend${online ? '' : ' away'}` },
+    const card = el('div', { className: `friend${online || (account && account.online) ? '' : ' away'}` },
       head,
       ...(actions.children.length ? [actions] : []),
       rows.length
@@ -2218,6 +2218,7 @@ $('#settings-pc-reset').addEventListener('click', async () => {
 
 // ---- Host -------------------------------------------------------------------
 
+let hostWokeAt = 0;
 let serviceRunning = false; // the host program is up (it stays up while hosting is off)
 let hostingOn = false; // up and open to streams
 let hostSnapshot = '';
@@ -2250,6 +2251,7 @@ async function loadHost(statusOnly = false) {
   state.textContent = off ? 'Off: nobody can stream from this PC' : stateText;
   state.className = `value ${s.service === 'running' && !off ? 'ok' : 'warn'}`;
   serviceRunning = s.service === 'running';
+  if (s.service === 'stopped' && Date.now() - hostWokeAt > 15000) { hostWokeAt = Date.now(); host.wake(); } // devices and apps need the host program, hosting or not
   hostingOn = serviceRunning && !s.off;
   const toggle = $('#toggle-service');
   // While the host starts or stops, a dim button with moving dots
