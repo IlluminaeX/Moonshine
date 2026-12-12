@@ -2,6 +2,23 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.7",
+      "new": [
+        "The Moonshine button is smaller, can be dragged anywhere on the stream, and its panel now has Full screen, Auto quality, Stats and Immersive buttons. Shift+F12 hides or shows it.",
+        "Shift+Esc opens the button’s panel, and the button goes away again when you close it if it was hidden.",
+        "The Host tab is gone: Guests are on the Friends tab (only while someone is streaming), and upload limit, stream audio and new devices are in Settings > Hosting.",
+        "Hosting now always follows Do not disturb, and nicer pop-ups and tooltips throughout.",
+        "A redesigned profile page for friends."
+      ],
+      "fixes": [
+        "Closing a window with the cross in the top right works the same everywhere.",
+        "Kicking someone no longer tells you they left, and they are told they were removed.",
+        "Immersive mode stays the way you set it between streams.",
+        "Problem reports now include what the player said, and the last stream’s log is saved after each stream.",
+        "Shift+Esc works on a friend’s PC even without mouse permission."
+      ]
+    },
+    {
       "version": "0.9.6.8",
       "new": [
         "The Moonshine button setting now lives in Settings > Streaming, and it is off for everyone until you turn it on.",

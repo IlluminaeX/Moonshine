@@ -10,14 +10,14 @@ After that Moonshine updates itself: it checks when it opens and then on the sch
 ## Getting started
 1. **Sign in with Discord.** It's only used to know who you are. Pick a username; friends add you by it.
 2. **Your own PCs** show up on the Computers tab, already paired, as soon as Moonshine on the PC is signed in with the same account.
-3. **Friends:** add them by username on the Friends tab. Any friend who's hosting gets a Connect button. Moonshine tries the quickest route (same network, Tailscale, a direct connection over the internet) and falls back to a relay, which adds a little delay.
+3. **Friends:** add them by username on the Friends tab. Any friend who's hosting gets a Connect button. Moonshine tries the quickest route (same network, a direct connection over the internet) and falls back to a relay, which adds a little delay.
 4. The first time you connect to a friend's PC, they get a one-tap request to accept your phone. No PIN.
 
 Tap a PC's **...** to rename it, wake it, send it files, change its stream settings, or run a speed test. The small badge says how you're connected and the delay.
 
 ## Files
 - **Send:** "Send files" on a PC you're paired with, on one of your other phones or TVs, or on a friend's phone. Sending runs in the background: you keep using the app, and a notification shows the progress with a Cancel button.
-- **Phone to phone or TV:** the file goes straight from your phone, so both devices need to be on the same Wi-Fi (or on Tailscale), and your phone has to stay on while it sends.
+- **Phone to phone or TV:** the file goes straight from your phone, so both devices need to be on the same Wi-Fi, and your phone has to stay on while it sends.
 - **Receive:** a friend gets asked "Save / Decline" every time, your own devices just save. Files go to Downloads/Moonshine. Do not disturb and turning hosting off turn friends away, never your own devices. Moonshine has to be open to receive.
 - **Transfers:** the account sheet and the banner on Computers and Friends open the Transfers screen. It shows the percent for every file, who cancelled, and Open for finished ones. Both sides see the same.
 
@@ -41,7 +41,7 @@ Someone without an account can send you an invite link. Open it, tap Join, and y
 - **Quality memory:** after a long stream that kept stuttering, Moonshine starts the next one on the same network at a lower bitrate and tells you so. The speed test says Good, OK or Poor.
 - **No PC shows up:** open Moonshine on the PC and check it's signed in with the same account. A friend's PC only shows while they're hosting.
 - **"Isn't connected right now":** their Moonshine isn't running or signed in.
-- **"Couldn't connect directly":** one of your networks blocks direct connections, which is common on mobile data. Try Wi-Fi, or install [Tailscale](https://tailscale.com) on both sides.
+- **"Couldn't connect directly":** one of your networks blocks direct connections, which is common on mobile data. Try Wi-Fi instead.
 - **PC asleep:** use Wake on its row. It needs Wake-on-LAN turned on in the PC's BIOS and network adapter, and works on the same network.
 - **Pairing waits:** your friend hasn't answered the request on their PC yet.
 - **Stutter:** lower the resolution or bitrate, or use 5 GHz Wi-Fi.

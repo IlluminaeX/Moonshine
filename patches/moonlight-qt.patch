@@ -114,7 +114,7 @@ index 60f06e01..1f8d75b0 100644
      // This is an extension which is not present in GFE. It is present for Sunshine to be able
      // to support dynamic HTTP WAN ports without requiring the user to manually enter the port.
 diff --git a/app/backend/nvhttp.cpp b/app/backend/nvhttp.cpp
-index f447b4ff..9d02b1d3 100644
+index f447b4ff..44a25798 100644
 --- a/app/backend/nvhttp.cpp
 +++ b/app/backend/nvhttp.cpp
 @@ -1,5 +1,6 @@
@@ -143,6 +143,37 @@ index f447b4ff..9d02b1d3 100644
                                     LiGetLaunchUrlQueryParameters(),
                                     LAUNCH_TIMEOUT_MS);
  
+@@ -268,6 +274,15 @@ NvHTTP::quitApp()
+     }
+ }
+ 
++void
++NvHTTP::setMoonshineAdaptive(bool on)
++{
++    openConnectionToString(m_BaseUrlHttps,
++                           "moonshine/adaptive",
++                           QString("on=") + (on ? "1" : "0"),
++                           QUIT_TIMEOUT_MS);
++}
++
+ QVector<NvDisplayMode>
+ NvHTTP::getDisplayModeList(QString serverInfo)
+ {
+diff --git a/app/backend/nvhttp.h b/app/backend/nvhttp.h
+index ea707801..a7bd84f9 100644
+--- a/app/backend/nvhttp.h
++++ b/app/backend/nvhttp.h
+@@ -161,6 +161,10 @@ public:
+     void
+     quitApp();
+ 
++    // Moonshine: turn automatic quality on or off for this device's running stream
++    void
++    setMoonshineAdaptive(bool on);
++
+     void
+     startApp(QString verb,
+              bool isGfe,
 diff --git a/app/cli/commandlineparser.cpp b/app/cli/commandlineparser.cpp
 index 2acac458..0855ea97 100644
 --- a/app/cli/commandlineparser.cpp
@@ -4853,7 +4884,7 @@ index b649971b..f79421b2 100644
          // Clear buttons down on this gamepad
          LiSendMultiControllerEvent(state->index, m_GamepadMask,
 diff --git a/app/streaming/input/input.cpp b/app/streaming/input/input.cpp
-index 2597f998..090134cd 100644
+index 2597f998..937e3b32 100644
 --- a/app/streaming/input/input.cpp
 +++ b/app/streaming/input/input.cpp
 @@ -1,6 +1,7 @@
@@ -4935,7 +4966,7 @@ index 2597f998..090134cd 100644
  }
  
  bool SdlInputHandler::isCaptureActive()
-@@ -299,9 +336,143 @@ bool SdlInputHandler::isCaptureActive()
+@@ -299,9 +336,188 @@ bool SdlInputHandler::isCaptureActive()
      return m_FakeMouseCaptureActive;
  }
  
@@ -5019,25 +5050,66 @@ index 2597f998..090134cd 100644
 +// Moonshine: the control file holds "immersive=0|1" and "mouse=relative|absolute"
 +void SdlInputHandler::applyMoonshineControl()
 +{
++    // Once the window exists, tell Moonshine how things stand (full screen, stats, quality) so its button shows them right
++    // (a moment after the window appears, so full screen has settled)
++    if (!m_ControlAnnounced && m_Window != nullptr && Session::s_ActiveSession != nullptr) {
++        if (m_ControlAnnounceAt == 0) {
++            m_ControlAnnounceAt = SDL_GetTicks() + 1500;
++        }
++        else if (SDL_GetTicks() >= m_ControlAnnounceAt) {
++            m_ControlAnnounced = true;
++            writeMoonshineControl();
++        }
++    }
 +    QByteArray path = qEnvironmentVariable("MOONSHINE_CONTROL_FILE").toUtf8();
 +    SDL_RWops* rw = path.isEmpty() ? nullptr : SDL_RWFromFile(path.constData(), "rb");
 +    if (rw == nullptr) {
 +        return;
 +    }
-+    char text[128] = {};
++    char text[256] = {};
 +    size_t read = SDL_RWread(rw, text, 1, sizeof(text) - 1);
 +    SDL_RWclose(rw);
 +    QByteArray now(text, (int)read);
 +    if (now == m_LastControl) {
 +        return;
 +    }
++    QByteArray previous = m_LastControl;
 +    m_LastControl = now;
++    // These three act only when the file's value CHANGED (not when it differs from the player's own state), so an old
++    // value in the file can never undo what happened in the stream meanwhile (it once left full screen by itself)
++    auto changed = [&](const char* key, const char* value) {
++        QByteArray line = QByteArray(key) + "=" + value;
++        return now.contains(line) && !previous.contains(line);
++    };
 +
 +    bool immersive = now.contains("immersive=1");
 +    bool absolute = now.contains("mouse=absolute");
 +    if (immersive != (m_CaptureSystemKeysMode != StreamingPreferences::CSK_OFF)) {
 +        m_CaptureSystemKeysMode = immersive ? StreamingPreferences::CSK_ALWAYS : StreamingPreferences::CSK_OFF;
 +        updateKeyboardGrabState();
++    }
++    // Moonshine: the stream button can also switch full screen, the stats overlay and automatic quality
++    // (only when the file says so: older files don't have these lines)
++    if (m_ControlAnnounced && m_Window != nullptr && (changed("fullscreen", "1") || changed("fullscreen", "0"))) {
++        bool full = now.contains("fullscreen=1");
++        if (full != ((SDL_GetWindowFlags(m_Window) & Session::s_ActiveSession->m_FullScreenFlag) != 0)) {
++            Session::s_ActiveSession->toggleFullscreen();
++            raiseAllKeys();
++        }
++    }
++    if (m_ControlAnnounced && (changed("stats", "1") || changed("stats", "0"))) {
++        bool stats = now.contains("stats=1");
++        auto& overlays = Session::get()->getOverlayManager();
++        if (stats != overlays.isOverlayEnabled(Overlay::OverlayDebug)) {
++            overlays.setOverlayState(Overlay::OverlayDebug, stats);
++        }
++    }
++    if (m_ControlAnnounced && (changed("adaptive", "1") || changed("adaptive", "0"))) {
++        bool adaptive = now.contains("adaptive=1");
++        if (adaptive != m_AdaptiveOn) {
++            m_AdaptiveOn = adaptive;
++            Session::s_ActiveSession->setMoonshineAdaptive(adaptive);
++        }
 +    }
 +    if (absolute != m_AbsoluteMouseMode && m_Window != nullptr) {
 +        bool wasCaptured = isCaptureActive();
@@ -5063,8 +5135,12 @@ index 2597f998..090134cd 100644
 +    if (path.isEmpty()) {
 +        return;
 +    }
++    bool full = m_Window != nullptr && (SDL_GetWindowFlags(m_Window) & Session::s_ActiveSession->m_FullScreenFlag) != 0;
 +    QByteArray text = QByteArray("immersive=") + (m_CaptureSystemKeysMode != StreamingPreferences::CSK_OFF ? "1" : "0") +
-+                      "\nmouse=" + (m_AbsoluteMouseMode ? "absolute" : "relative") + "\n";
++                      "\nmouse=" + (m_AbsoluteMouseMode ? "absolute" : "relative") +
++                      "\nfullscreen=" + (full ? "1" : "0") +
++                      "\nstats=" + (Session::get()->getOverlayManager().isOverlayEnabled(Overlay::OverlayDebug) ? "1" : "0") +
++                      "\nadaptive=" + (m_AdaptiveOn ? "1" : "0") + "\n";
 +    m_LastControl = text;
 +    SDL_RWops* rw = SDL_RWFromFile(path.constData(), "wb");
 +    if (rw != nullptr) {
@@ -5076,11 +5152,11 @@ index 2597f998..090134cd 100644
  void SdlInputHandler::updateKeyboardGrabState()
  {
 -    bool shouldGrab = m_CaptureSystemKeysMode != StreamingPreferences::CSK_OFF && isCaptureActive();
-+    bool shouldGrab = m_CaptureSystemKeysMode != StreamingPreferences::CSK_OFF && isCaptureActive() && m_HasFocus;
++    bool shouldGrab = m_CaptureSystemKeysMode != StreamingPreferences::CSK_OFF && isCaptureActive() && m_HasFocus && m_HostKeyboardAllowed;
      if (shouldGrab) {
          Uint32 windowFlags = SDL_GetWindowFlags(m_Window);
          if (m_CaptureSystemKeysMode == StreamingPreferences::CSK_FULLSCREEN &&
-@@ -352,7 +523,28 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
+@@ -352,7 +568,28 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
  
  void SdlInputHandler::setCaptureActive(bool active)
  {
@@ -5111,7 +5187,7 @@ index 2597f998..090134cd 100644
          if (m_AbsoluteMouseMode || SDL_SetRelativeMouseMode(SDL_TRUE) < 0) {
              // Relative mouse mode didn't work or was disabled, so we'll just hide the cursor
 diff --git a/app/streaming/input/input.h b/app/streaming/input/input.h
-index 151c69c4..7e57b7a2 100644
+index 151c69c4..d4b7cf3c 100644
 --- a/app/streaming/input/input.h
 +++ b/app/streaming/input/input.h
 @@ -5,6 +5,9 @@
@@ -5132,7 +5208,7 @@ index 151c69c4..7e57b7a2 100644
  
      void notifyFocusGained();
  
-@@ -146,6 +150,24 @@ public:
+@@ -146,6 +150,27 @@ public:
  
      void setCaptureActive(bool active);
  
@@ -5154,10 +5230,13 @@ index 151c69c4..7e57b7a2 100644
 +        if (!allowed) m_MouseCursorCapturedVisibilityState = SDL_ENABLE; // their own cursor stays visible
 +    }
 +
++    // Moonshine: false when the host doesn't let this viewer use the keyboard (the Windows key, Alt+F4 and Alt+Tab then stay theirs)
++    void setHostKeyboardAllowed(bool allowed) { m_HostKeyboardAllowed = allowed; }
++
      bool isMouseInVideoRegion(int mouseX, int mouseY, int windowWidth = -1, int windowHeight = -1);
  
      void updateKeyboardGrabState();
-@@ -168,6 +190,8 @@ private:
+@@ -168,6 +193,8 @@ private:
          KeyComboTogglePointerRegionLock,
          KeyComboQuitAndExit,
          KeyComboToggleKeyboardGrab,
@@ -5166,14 +5245,18 @@ index 151c69c4..7e57b7a2 100644
          KeyComboMax
      };
  
-@@ -220,6 +244,14 @@ private:
+@@ -220,6 +247,18 @@ private:
      GamepadState m_GamepadState[MAX_GAMEPADS];
      QSet<uint32_t> m_KeysDown;
      bool m_FakeMouseCaptureActive;
 +    bool m_HostMouseAllowed = true; // Moonshine
++    bool m_HostKeyboardAllowed = true; // Moonshine
 +    bool m_HasFocus = true; // Moonshine: nothing reaches the host while the stream window isn't focused
 +    SDL_TimerID m_ControlTimer = 0; // Moonshine: polls MOONSHINE_CONTROL_FILE
 +    QByteArray m_LastControl;
++    bool m_ControlAnnounced = false; // Moonshine
++    Uint32 m_ControlAnnounceAt = 0; // Moonshine
++    bool m_AdaptiveOn = qEnvironmentVariableIsSet("MOONSHINE_ADAPTIVE_BITRATE"); // Moonshine: automatic quality, as the host has it
 +    std::thread m_CursorThread; // Moonshine
 +    std::atomic<bool> m_CursorStop { false };
 +    bool m_AutoRelative = false;
@@ -5182,20 +5265,21 @@ index 151c69c4..7e57b7a2 100644
      QString m_OldIgnoreDevices;
      QString m_OldIgnoreDevicesExcept;
 diff --git a/app/streaming/input/keyboard.cpp b/app/streaming/input/keyboard.cpp
-index 29e218da..e9e255c7 100644
+index 29e218da..32786084 100644
 --- a/app/streaming/input/keyboard.cpp
 +++ b/app/streaming/input/keyboard.cpp
-@@ -63,8 +63,7 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
+@@ -63,8 +63,8 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
                      "Detected stats toggle combo");
  
          // Toggle the stats overlay
 -        Session::get()->getOverlayManager().setOverlayState(Overlay::OverlayDebug,
 -                                                            !Session::get()->getOverlayManager().isOverlayEnabled(Overlay::OverlayDebug));
 +        Session::get()->getOverlayManager().cycleDebugOverlay();
++        writeMoonshineControl(); // Moonshine
          break;
  
      case KeyComboToggleMouseMode:
-@@ -76,9 +75,14 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
+@@ -76,9 +76,14 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
  
          // Toggle mouse mode
          m_AbsoluteMouseMode = !m_AbsoluteMouseMode;
@@ -5210,7 +5294,7 @@ index 29e218da..e9e255c7 100644
          break;
  
      case KeyComboToggleCursorHide:
-@@ -162,6 +166,14 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
+@@ -162,6 +167,14 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
          SDL_PushEvent(&quitExitEvent);
          break;
  
@@ -5225,7 +5309,7 @@ index 29e218da..e9e255c7 100644
      case KeyComboToggleKeyboardGrab:
          SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                      "Detected keyboard grab toggle combo");
-@@ -175,6 +187,7 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
+@@ -175,6 +188,7 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
          }
  
          updateKeyboardGrabState();
@@ -5233,7 +5317,7 @@ index 29e218da..e9e255c7 100644
          break;
  
      default:
-@@ -195,6 +208,34 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
+@@ -195,6 +209,53 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
          return;
      }
  
@@ -5241,22 +5325,41 @@ index 29e218da..e9e255c7 100644
 +        return; // Moonshine: nothing from a window that isn't focused
 +    }
 +
++    static const bool escMenu = qEnvironmentVariableIsSet("MOONSHINE_ESC_MENU");
++
 +    // Moonshine: F11 switches the stream between a window and full screen
 +    if (event->keysym.scancode == SDL_SCANCODE_F11 && !(event->keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_SHIFT | KMOD_GUI))) {
 +        if (event->state == SDL_PRESSED) {
 +            Session::s_ActiveSession->toggleFullscreen();
 +            raiseAllKeys();
++            writeMoonshineControl(); // Moonshine
 +        }
++        return;
++    }
++
++    // Moonshine: Shift+F12 hides or shows Moonshine's stream button
++    if (escMenu && event->state == SDL_PRESSED && event->keysym.scancode == SDL_SCANCODE_F12 &&
++            (event->keysym.mod & KMOD_SHIFT) && !(event->keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))) {
++        fprintf(stderr, "MOONSHINE_BUTTON\n");
++        fflush(stderr);
 +        return;
 +    }
 +
 +    // Moonshine: on someone else's PC, Shift+Escape gives the viewer their own mouse back (and opens Moonshine's
 +    // popup); Shift+Escape again, or a click on the stream, hands the mouse back to the stream.
-+    static const bool escMenu = qEnvironmentVariableIsSet("MOONSHINE_ESC_MENU");
-+    if (escMenu && m_HostMouseAllowed && event->state == SDL_PRESSED && event->keysym.scancode == SDL_SCANCODE_ESCAPE &&
++    if (escMenu && event->state == SDL_PRESSED && event->keysym.scancode == SDL_SCANCODE_ESCAPE &&
 +            (event->keysym.mod & KMOD_SHIFT) && !(event->keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))) {
-+        bool release = isCaptureActive();
-+        setCaptureActive(!release);
++        // Without mouse permission the viewer already has their own pointer: only the popup opens and closes
++        static bool popupOpen = false;
++        bool release = m_HostMouseAllowed ? isCaptureActive() : !popupOpen;
++        popupOpen = release;
++        if (m_HostMouseAllowed) {
++            setCaptureActive(!release);
++        }
++        else if (!release) {
++            fprintf(stderr, "MOONSHINE_CAPTURE\n");
++            fflush(stderr);
++        }
 +        raiseAllKeys();
 +        if (release) {
 +            fprintf(stderr, "MOONSHINE_ESC\n");
@@ -5309,7 +5412,7 @@ index c5bd1fdd..b0a9aed2 100644
          Uint32 fullscreenFlags = SDL_GetWindowFlags(m_Window) & SDL_WINDOW_FULLSCREEN_DESKTOP;
          m_PointerRegionLockActive = (fullscreenFlags == SDL_WINDOW_FULLSCREEN) ||
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59c..6f6805b3 100644
+index 40c1e59c..71445e8a 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -1,9 +1,11 @@
@@ -5372,7 +5475,27 @@ index 40c1e59c..6f6805b3 100644
      }
  
      // If we removed all codecs with the checks above, use H.264 as the codec of last resort.
-@@ -1611,6 +1636,16 @@ bool Session::startConnectionAsync()
+@@ -1502,6 +1527,19 @@ void Session::updateOptimalWindowDisplayMode()
+     SDL_SetWindowDisplayMode(m_Window, &bestMode);
+ }
+ 
++// Moonshine: automatic quality on or off, asked of the host while streaming (on its own thread: the host may be slow)
++void Session::setMoonshineAdaptive(bool on)
++{
++    NvComputer* computer = m_Computer;
++    std::thread([computer, on]() {
++        try {
++            NvHTTP http(computer);
++            http.setMoonshineAdaptive(on);
++        } catch (...) {
++        }
++    }).detach();
++}
++
+ void Session::toggleFullscreen()
+ {
+     bool fullScreen = !(SDL_GetWindowFlags(m_Window) & m_FullScreenFlag);
+@@ -1611,6 +1649,18 @@ bool Session::startConnectionAsync()
  
      try {
          NvHTTP http(m_Computer);
@@ -5382,6 +5505,8 @@ index 40c1e59c..6f6805b3 100644
 +            QString perm = NvHTTP::getXmlString(http.getServerInfo(NvHTTP::NVLL_NONE, true), "Permission");
 +            if (!perm.isEmpty() && perm.toUInt() != 0) {
 +                m_InputHandler->setHostMouseAllowed((perm.toUInt() & 0x800u) != 0);
++                m_InputHandler->setHostKeyboardAllowed((perm.toUInt() & 0x1000u) != 0);
++                m_InputHandler->updateKeyboardGrabState();
 +            }
 +            m_InputHandler->startCursorWatch(m_Computer);
 +        } catch (...) {
@@ -5389,7 +5514,7 @@ index 40c1e59c..6f6805b3 100644
          http.startApp(m_Computer->currentGameId != 0 ? "resume" : "launch",
                        m_Computer->isNvidiaServerSoftware,
                        m_App.id, &m_StreamConfig,
-@@ -1685,6 +1720,17 @@ bool Session::startConnectionAsync()
+@@ -1685,6 +1735,17 @@ bool Session::startConnectionAsync()
          }
      }
  
@@ -5407,7 +5532,7 @@ index 40c1e59c..6f6805b3 100644
      // If the user has chosen YUV444 without adjusting the bitrate but the host doesn't
      // support YUV444 streaming, use the default non-444 bitrate for the stream instead.
      // This should provide equivalent image quality for YUV420 as the stream would have
-@@ -1843,7 +1889,7 @@ void Session::exec()
+@@ -1843,7 +1904,7 @@ void Session::exec()
  #ifdef Q_OS_DARWIN
      std::string windowName = QString(m_Computer->name).toStdString();
  #else
@@ -5416,7 +5541,7 @@ index 40c1e59c..6f6805b3 100644
  #endif
  
      m_Window = SDL_CreateWindow(windowName.c_str(),
-@@ -2001,6 +2047,22 @@ void Session::exec()
+@@ -2001,6 +2062,22 @@ void Session::exec()
                          "Quit event received");
              goto DispatchDeferredCleanup;
  
@@ -5439,7 +5564,7 @@ index 40c1e59c..6f6805b3 100644
          case SDL_USEREVENT:
              switch (event.user.code) {
              case SDL_CODE_FRAME_READY:
-@@ -2011,6 +2073,15 @@ void Session::exec()
+@@ -2011,6 +2088,15 @@ void Session::exec()
              case SDL_CODE_FLUSH_WINDOW_EVENT_BARRIER:
                  m_FlushingWindowEventsRef--;
                  break;
@@ -5455,7 +5580,7 @@ index 40c1e59c..6f6805b3 100644
              case SDL_CODE_GAMECONTROLLER_RUMBLE:
                  m_InputHandler->rumble((uint16_t)(uintptr_t)event.user.data1,
                                         (uint16_t)((uintptr_t)event.user.data2 >> 16),
-@@ -2061,6 +2132,22 @@ void Session::exec()
+@@ -2061,6 +2147,22 @@ void Session::exec()
                  break;
              }
  
@@ -5479,7 +5604,7 @@ index 40c1e59c..6f6805b3 100644
  
              // Capture the mouse on SDL_WINDOWEVENT_ENTER if needed
 diff --git a/app/streaming/session.h b/app/streaming/session.h
-index 53ac9e06..1ed5ad85 100644
+index 53ac9e06..c68d4e31 100644
 --- a/app/streaming/session.h
 +++ b/app/streaming/session.h
 @@ -111,6 +111,9 @@ public:
@@ -5492,6 +5617,16 @@ index 53ac9e06..1ed5ad85 100644
      static Session* get()
      {
          return s_ActiveSession;
+@@ -167,6 +170,9 @@ private:
+ 
+     void toggleFullscreen();
+ 
++    // Moonshine: tell the host to turn automatic quality on or off for this stream
++    void setMoonshineAdaptive(bool on);
++
+     void notifyMouseEmulationMode(bool enabled);
+ 
+     void updateOptimalWindowDisplayMode();
 diff --git a/app/streaming/video/ffmpeg-renderers/d3d11va.cpp b/app/streaming/video/ffmpeg-renderers/d3d11va.cpp
 index fed027f1..9ef87aa0 100644
 --- a/app/streaming/video/ffmpeg-renderers/d3d11va.cpp

@@ -8,7 +8,7 @@ Under the hood the host is a build of [Apollo](https://github.com/ClassicOldSong
 
 ## What it does
 
-**Connect** (the first tab) lists your PCs and your friends' PCs in one place. You see who's online, who's hosting, and what they're playing. Click Connect and it works out the fastest route by itself: same network, Tailscale, a direct connection through both routers, or a relay as a last resort. Streams are encrypted end to end, so the relay only carries scrambled data.
+**Connect** (the first tab) lists your PCs and your friends' PCs in one place. You see who's online, who's hosting, and what they're playing. Click Connect and it works out the fastest route by itself: same network, a direct connection through both routers, or a relay as a last resort. Streams are encrypted end to end, so the relay only carries scrambled data.
 
 - **Friends:** add people by username, set nicknames only you see, send quick messages, or invite someone into your game. Do not disturb mutes it all.
 - **Invite links:** "Copy invite link" in your account box gives you a one-time link for someone without an account. It works once and runs out after an hour if nobody uses it.

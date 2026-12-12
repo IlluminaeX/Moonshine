@@ -27,6 +27,8 @@ const defaults = {
   callMuteKey: true,
   callVolumes: {},
   streamButtonOn: false,
+  // Where the stream button was dragged to: its distance from the top-right corner of the stream window (null: the corner)
+  streamButtonSpot: null,
   friendAlerts: true,
   // Tell friends what game you're playing or hosting
   shareGame: true,
@@ -70,7 +72,7 @@ const defaults = {
   hostMacs: {}, // host uuid -> network (MAC) address, learned while the PC was on this network, to wake it later
   hostStreamSettings: {}, // host uuid (or address) -> { name, values: the stream settings that PC overrides }
   startAtLogin: false,
-  startTab: 'host', // the tab Moonshine opens on
+  startTab: 'friends', // the tab Moonshine opens on
 };
 
 let data = null;

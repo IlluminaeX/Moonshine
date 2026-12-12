@@ -7368,7 +7368,7 @@ index 116894b9..70a81983 100755
  
      @Override
 diff --git a/app/src/main/java/com/limelight/HelpActivity.java b/app/src/main/java/com/limelight/HelpActivity.java
-index ec170791..e77db23b 100755
+index ec170791..ad405839 100755
 --- a/app/src/main/java/com/limelight/HelpActivity.java
 +++ b/app/src/main/java/com/limelight/HelpActivity.java
 @@ -1,118 +1,130 @@
@@ -7585,7 +7585,7 @@ index ec170791..e77db23b 100755
 +                "If a PC won’t connect, check that Moonshine is open and signed in on it. If the stream looks bad, try a lower bitrate. You can always close the stream and connect again.");
 +
 +        section(content, "Each PC’s options",
-+                "Tap the … on a PC to rename it, wake it, boost its volume, give it its own stream settings, or send it files. The badge on a PC says how you connect: the same network, Tailscale, direct, or a relay.");
++                "Tap the … on a PC to rename it, wake it, boost its volume, give it its own stream settings, or send it files. The badge on a PC says how you connect: the same network, direct, or a relay.");
 +
 +        LinearLayout nav = com.moonshine.MainNav.create(this);
 +        com.moonshine.MainNav.fill(nav, this, com.moonshine.MainNav.HELP, com.moonshine.MainNav.from(this, com.moonshine.MainNav.HELP));
@@ -13691,7 +13691,7 @@ index 00000000..04e07853
 +}
 diff --git a/app/src/main/java/com/moonshine/FileReceiver.java b/app/src/main/java/com/moonshine/FileReceiver.java
 new file mode 100644
-index 00000000..eb0250cd
+index 00000000..5dd929ac
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/FileReceiver.java
 @@ -0,0 +1,244 @@
@@ -13899,7 +13899,7 @@ index 00000000..eb0250cd
 +                // not reachable this way: try the next address
 +            }
 +        }
-+        throw new IOException("Couldn’t reach " + o.from + "’s device. Both need to be on the same Wi-Fi, or on Tailscale.");
++        throw new IOException("Couldn’t reach " + o.from + "’s device. Both need to be on the same Wi-Fi.");
 +    }
 +
 +    /** The sender stopped offering the file (cancelled it, or closed Moonshine). */
@@ -18378,7 +18378,7 @@ index 00000000..de6a82d8
 +}
 diff --git a/app/src/main/java/com/moonshine/PcSheets.java b/app/src/main/java/com/moonshine/PcSheets.java
 new file mode 100644
-index 00000000..096801c4
+index 00000000..bf95c3e0
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/PcSheets.java
 @@ -0,0 +1,372 @@
@@ -18447,7 +18447,7 @@ index 00000000..096801c4
 +    public static String kindLabel(String kind) {
 +        switch (kind) {
 +            case "lan": return "Same network";
-+            case "tailscale": return "Tailscale";
++            case "tailscale": return "Private network";
 +            case "direct": return "Direct";
 +            case "relay": return "Relay";
 +            default: return "Internet";

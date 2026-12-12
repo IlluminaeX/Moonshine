@@ -1608,7 +1608,7 @@ index a4615a84..109b3e6f 100644
      uint32_t minimum_api_version = 0;
  
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index e6df1c0b..1d4f0d68 100644
+index e6df1c0b..3ec02c70 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -6,9 +6,19 @@
@@ -1866,7 +1866,7 @@ index e6df1c0b..1d4f0d68 100644
          if (should_hide_inactive_apps) {
            if (
              appid != current_appid
-@@ -1147,6 +1267,889 @@ namespace nvhttp {
+@@ -1147,6 +1267,901 @@ namespace nvhttp {
  
    }
  
@@ -2613,6 +2613,18 @@ index e6df1c0b..1d4f0d68 100644
 +    return named_cert_p;
 +  }
 +
++  /// GET /moonshine/adaptive?on=0|1: the viewer turns automatic quality on or off for its own running stream.
++  void moonshine_adaptive(resp_https_t response, req_https_t request) {
++    auto viewer = get_verified_cert(request);
++    if (!config::sunshine.moonshine_managed || !viewer) {
++      moonshine_reply<SunshineHTTPS>(response, SimpleWeb::StatusCode::client_error_forbidden, {{"error", "not-allowed"}});
++      return;
++    }
++    const bool on = util::from_view(get_arg(request->parse_query_string(), "on", "0")) != 0;
++    const bool found = stream::session::moonshine_set_adaptive(viewer->uuid, on);
++    moonshine_reply<SunshineHTTPS>(response, found ? SimpleWeb::StatusCode::success_ok : SimpleWeb::StatusCode::client_error_not_found, {{"adaptive", on}, {"found", found}});
++  }
++
 +  /// POST /moonshine/file/offer?name=photo.png&size=12345: ask this PC's user to accept a file.
 +  void moonshine_file_offer(resp_https_t response, req_https_t request) {
 +    auto sender = file_sender(response, request);
@@ -2756,7 +2768,7 @@ index e6df1c0b..1d4f0d68 100644
    void launch(bool &host_audio, resp_https_t response, req_https_t request) {
      print_req<SunshineHTTPS>(request);
  
-@@ -1192,6 +2195,39 @@ namespace nvhttp {
+@@ -1192,6 +2207,39 @@ namespace nvhttp {
  
        return;
      }
@@ -2796,7 +2808,7 @@ index e6df1c0b..1d4f0d68 100644
      if (
        args.find("rikey"s) == std::end(args) ||
        args.find("rikeyid"s) == std::end(args) ||
-@@ -1267,7 +2303,8 @@ namespace nvhttp {
+@@ -1267,7 +2315,8 @@ namespace nvhttp {
          }
        }
      } else if (appid > 0 || !appuuid_str.empty()) {
@@ -2806,7 +2818,7 @@ index e6df1c0b..1d4f0d68 100644
          // We're basically resuming the same app
  
          BOOST_LOG(debug) << "Resuming app [" << proc::proc.get_last_run_app_name() << "] from launch app path...";
-@@ -1368,6 +2405,23 @@ namespace nvhttp {
+@@ -1368,6 +2417,23 @@ namespace nvhttp {
        return;
      }
  
@@ -2830,7 +2842,7 @@ index e6df1c0b..1d4f0d68 100644
      auto args = request->parse_query_string();
      if (
        args.find("rikey"s) == std::end(args) ||
-@@ -1380,13 +2434,13 @@ namespace nvhttp {
+@@ -1380,13 +2446,13 @@ namespace nvhttp {
        return;
      }
  
@@ -2849,7 +2861,7 @@ index e6df1c0b..1d4f0d68 100644
      auto launch_session = make_launch_session(host_audio, false, args, named_cert_p);
  
      if (!proc::proc.allow_client_commands || !named_cert_p->allow_client_commands) {
-@@ -1462,6 +2516,15 @@ namespace nvhttp {
+@@ -1462,6 +2528,15 @@ namespace nvhttp {
        return;
      }
  
@@ -2865,7 +2877,7 @@ index e6df1c0b..1d4f0d68 100644
      tree.put("root.cancel", 1);
      tree.put("root.<xmlattr>.status_code", 200);
  
-@@ -1702,15 +2765,23 @@ namespace nvhttp {
+@@ -1702,15 +2777,24 @@ namespace nvhttp {
      https_server.resource["^/pair$"]["GET"] = pair<SunshineHTTPS>;
      https_server.resource["^/applist$"]["GET"] = applist;
      https_server.resource["^/appasset$"]["GET"] = appasset;
@@ -2886,6 +2898,7 @@ index e6df1c0b..1d4f0d68 100644
      https_server.resource["^/cancel$"]["GET"] = cancel;
      https_server.resource["^/actions/clipboard$"]["GET"] = getClipboard;
      https_server.resource["^/actions/clipboard$"]["POST"] = setClipboard;
++    https_server.resource["^/moonshine/adaptive$"]["GET"] = moonshine_adaptive;
 +    https_server.resource["^/moonshine/file/offer$"]["POST"] = moonshine_file_offer;
 +    https_server.resource["^/moonshine/file/status$"]["GET"] = moonshine_file_status;
 +    https_server.resource["^/moonshine/file/chunk$"]["POST"] = moonshine_file_chunk;
@@ -2893,7 +2906,7 @@ index e6df1c0b..1d4f0d68 100644
  
      https_server.config.reuse_address = true;
      https_server.config.address = net::af_to_any_address_string(address_family);
-@@ -1719,6 +2790,12 @@ namespace nvhttp {
+@@ -1719,6 +2803,12 @@ namespace nvhttp {
      http_server.default_resource["GET"] = not_found<SimpleWeb::HTTP>;
      http_server.resource["^/serverinfo$"]["GET"] = serverinfo<SimpleWeb::HTTP>;
      http_server.resource["^/pair$"]["GET"] = pair<SimpleWeb::HTTP>;
@@ -2906,7 +2919,7 @@ index e6df1c0b..1d4f0d68 100644
  
      http_server.config.reuse_address = true;
      http_server.config.address = net::af_to_any_address_string(address_family);
-@@ -1814,7 +2891,9 @@ namespace nvhttp {
+@@ -1814,7 +2904,9 @@ namespace nvhttp {
      const crypto::PERM newPerm,
      const bool enable_legacy_ordering,
      const bool allow_client_commands,
@@ -2917,7 +2930,7 @@ index e6df1c0b..1d4f0d68 100644
    ) {
      find_and_udpate_session_info(uuid, name, newPerm);
  
-@@ -1831,6 +2910,10 @@ namespace nvhttp {
+@@ -1831,6 +2923,10 @@ namespace nvhttp {
          named_cert_p->enable_legacy_ordering = enable_legacy_ordering;
          named_cert_p->allow_client_commands = allow_client_commands;
          named_cert_p->always_use_virtual_display = always_use_virtual_display;
@@ -4385,7 +4398,7 @@ index c426bd93..b7d745b9 100644
     * @brief Terminates all running streaming sessions.
     */
 diff --git a/src/stream.cpp b/src/stream.cpp
-index bceeb93d..d2c5ddf4 100644
+index bceeb93d..f3dc55ae 100644
 --- a/src/stream.cpp
 +++ b/src/stream.cpp
 @@ -4,9 +4,12 @@
@@ -4409,7 +4422,7 @@ index bceeb93d..d2c5ddf4 100644
  #include "sync.h"
  #include "system_tray.h"
  #include "thread_safe.h"
-@@ -423,6 +427,19 @@ namespace stream {
+@@ -423,6 +427,20 @@ namespace stream {
      safe::signal_t controlEnd;
  
      std::atomic<session::state_e> state;
@@ -4425,11 +4438,12 @@ index bceeb93d..d2c5ddf4 100644
 +    // Moonshine: adaptive quality. The share of the viewer's bitrate in use (read when the bitrates are shared out),
 +    // and the controller that decides it (made on the first control packet; only the control thread touches it)
 +    std::atomic<double> adaptive_scale {1.0};
++    std::atomic<bool> adaptive_on {false};  // Moonshine: the viewer can turn adaptive quality on and off while streaming
 +    std::unique_ptr<moonshine::adaptive_controller_t> adaptive;
    };
  
    /**
-@@ -561,6 +578,10 @@ namespace stream {
+@@ -561,6 +579,10 @@ namespace stream {
        return;
      }
  
@@ -4440,7 +4454,7 @@ index bceeb93d..d2c5ddf4 100644
      auto cb = _map_type_cb.find(type);
      if (cb == std::end(_map_type_cb)) {
        BOOST_LOG(debug)
-@@ -593,6 +614,13 @@ namespace stream {
+@@ -593,6 +615,13 @@ namespace stream {
            {
              net::packet_t packet {event.packet};
  
@@ -4454,7 +4468,7 @@ index bceeb93d..d2c5ddf4 100644
              auto type = *(std::uint16_t *) packet->data;
              std::string_view payload {(char *) packet->data + sizeof(type), packet->dataLength - sizeof(type)};
  
-@@ -793,9 +821,61 @@ namespace stream {
+@@ -793,9 +822,61 @@ namespace stream {
     * @param msg The message to pass.
     * @return 0 on success.
     */
@@ -4517,7 +4531,7 @@ index bceeb93d..d2c5ddf4 100644
        // Still waiting for PING from Moonlight
        return -1;
      }
-@@ -900,7 +980,7 @@ namespace stream {
+@@ -900,7 +981,7 @@ namespace stream {
  
    int send_hdr_mode(session_t *session, video::hdr_info_t hdr_info) {
      if (!session->control.peer) {
@@ -4526,7 +4540,7 @@ index bceeb93d..d2c5ddf4 100644
        // Still waiting for PING from Moonlight
        return -1;
      }
-@@ -927,9 +1007,34 @@ namespace stream {
+@@ -927,9 +1008,35 @@ namespace stream {
      return 0;
    }
  
@@ -4535,7 +4549,8 @@ index bceeb93d..d2c5ddf4 100644
 +   * control packet also feeds it the round trip and lets it act on the quiet (raising the quality again).
 +   */
 +  static void adaptive_step(session_t *session, bool lost) {
-+    if (!session->config.moonshineAdaptive) {
++    if (!session->adaptive_on) {
++      session->adaptive.reset();  // (this is the control thread, the only one that touches it)
 +      return;
 +    }
 +    const auto now = moonshine::adaptive_controller_t::clock::now();
@@ -4561,7 +4576,7 @@ index bceeb93d..d2c5ddf4 100644
      });
  
      server->map(packetTypes[IDX_START_A], [&](session_t *session, const std::string_view &payload) {
-@@ -947,6 +1052,9 @@ namespace stream {
+@@ -947,6 +1054,9 @@ namespace stream {
  
        auto lastGoodFrame = stats[3];
  
@@ -4571,7 +4586,7 @@ index bceeb93d..d2c5ddf4 100644
        BOOST_LOG(verbose)
          << "type [IDX_LOSS_STATS]"sv << std::endl
          << "---begin stats---" << std::endl
-@@ -959,6 +1067,7 @@ namespace stream {
+@@ -959,6 +1069,7 @@ namespace stream {
      server->map(packetTypes[IDX_REQUEST_IDR_FRAME], [&](session_t *session, const std::string_view &payload) {
        BOOST_LOG(debug) << "type [IDX_REQUEST_IDR_FRAME]"sv;
  
@@ -4579,7 +4594,7 @@ index bceeb93d..d2c5ddf4 100644
        session->video.idr_events->raise(true);
      });
  
-@@ -972,6 +1081,7 @@ namespace stream {
+@@ -972,6 +1083,7 @@ namespace stream {
          << "firstFrame [" << firstFrame << ']' << std::endl
          << "lastFrame [" << lastFrame << ']';
  
@@ -4587,7 +4602,7 @@ index bceeb93d..d2c5ddf4 100644
        session->video.invalidate_ref_frames_events->raise(std::make_pair(firstFrame, lastFrame));
      });
  
-@@ -998,7 +1108,8 @@ namespace stream {
+@@ -998,7 +1110,8 @@ namespace stream {
          std::copy(payload.end() - 16, payload.end(), std::begin(iv));
        }
  
@@ -4597,7 +4612,7 @@ index bceeb93d..d2c5ddf4 100644
      });
  
      server->map(packetTypes[IDX_EXEC_SERVER_CMD], [server](session_t *session, const std::string_view &payload) {
-@@ -1112,6 +1223,7 @@ namespace stream {
+@@ -1112,6 +1225,7 @@ namespace stream {
        // IDX_INPUT_DATA callback will attempt to decrypt unencrypted data, therefore we need pass it directly
        if (type == packetTypes[IDX_INPUT_DATA]) {
          plaintext.erase(std::begin(plaintext), std::begin(plaintext) + 4);
@@ -4605,7 +4620,7 @@ index bceeb93d..d2c5ddf4 100644
          input::passthrough(session->input, std::move(plaintext), session->permission);
        } else {
          server->call(type, session, next_payload, true);
-@@ -1956,6 +2068,38 @@ namespace stream {
+@@ -1956,6 +2070,38 @@ namespace stream {
        return session.device_uuid;
      }
  
@@ -4644,7 +4659,7 @@ index bceeb93d..d2c5ddf4 100644
      bool uuid_match(const session_t &session, const std::string_view& uuid) {
        return session.device_uuid == uuid;
      }
-@@ -1978,6 +2122,74 @@ namespace stream {
+@@ -1978,6 +2124,94 @@ namespace stream {
        return false;
      }
  
@@ -4700,6 +4715,26 @@ index bceeb93d..d2c5ddf4 100644
 +      rebalance_bitrate_locked();
 +    }
 +
++    bool moonshine_set_adaptive(const std::string &uuid, bool on) {
++      std::lock_guard lg {bandwidth_mutex};
++      bool found = false;
++      for (auto *s : bandwidth_sessions) {
++        if (s->device_uuid != uuid) {
++          continue;
++        }
++        found = true;
++        s->adaptive_on = on;
++        if (!on) {
++          s->adaptive_scale = 1.0;  // back to the bitrate the viewer picked
++        }
++        BOOST_LOG(info) << "Moonshine: adaptive quality for ["sv << s->device_name << "] turned "sv << (on ? "on"sv : "off"sv) << " by the viewer"sv;
++      }
++      if (found) {
++        rebalance_bitrate_locked();
++      }
++      return found;
++    }
++
 +    static void bandwidth_join(session_t &session) {
 +      std::lock_guard lg {bandwidth_mutex};
 +      bandwidth_sessions.push_back(&session);
@@ -4719,7 +4754,7 @@ index bceeb93d..d2c5ddf4 100644
      void stop(session_t &session) {
        while_starting_do_nothing(session.state);
        auto expected = state_e::RUNNING;
-@@ -1985,6 +2197,7 @@ namespace stream {
+@@ -1985,6 +2219,7 @@ namespace stream {
        if (already_stopping) {
          return;
        }
@@ -4727,7 +4762,7 @@ index bceeb93d..d2c5ddf4 100644
  
        session.shutdown_event->raise(true);
      }
-@@ -1996,6 +2209,7 @@ namespace stream {
+@@ -1996,6 +2231,7 @@ namespace stream {
        if (already_stopping) {
          return;
        }
@@ -4735,7 +4770,7 @@ index bceeb93d..d2c5ddf4 100644
  
        // reason: graceful termination
        std::uint32_t reason = 0x80030023;
-@@ -2112,6 +2326,8 @@ namespace stream {
+@@ -2112,6 +2348,8 @@ namespace stream {
  
        session.pingTimeout = std::chrono::steady_clock::now() + config::stream.ping_timeout;
  
@@ -4744,12 +4779,13 @@ index bceeb93d..d2c5ddf4 100644
        session.audioThread = std::thread {audioThread, &session};
        session.videoThread = std::thread {videoThread, &session};
  
-@@ -2171,6 +2387,11 @@ namespace stream {
+@@ -2171,6 +2409,12 @@ namespace stream {
        };
  
        session->video.idr_events = mail->event<bool>(mail::idr);
 +      session->bitrate_events = mail->event<int>(mail::bitrate);
 +      session->bitrate_kbps = config.monitor.bitrate;
++      session->adaptive_on = config.moonshineAdaptive;
 +      if (config.moonshineAdaptive) {
 +        BOOST_LOG(info) << "Moonshine: adaptive quality is on for ["sv << launch_session.device_name << "], starting at "sv << config.monitor.bitrate << " kbps"sv;
 +      }
@@ -4757,7 +4793,7 @@ index bceeb93d..d2c5ddf4 100644
        session->video.lowseq = 0;
        session->video.ping_payload = launch_session.av_ping_payload;
 diff --git a/src/stream.h b/src/stream.h
-index 1aa08f42..8c423cdc 100644
+index 1aa08f42..5956e27d 100644
 --- a/src/stream.h
 +++ b/src/stream.h
 @@ -36,6 +36,13 @@ namespace stream {
@@ -4785,13 +4821,16 @@ index 1aa08f42..8c423cdc 100644
      bool update_device_info(session_t& session, const std::string& name, const crypto::PERM& newPerm);
      int start(session_t &session, const std::string &addr_string);
      void stop(session_t &session);
-@@ -56,5 +67,8 @@ namespace stream {
+@@ -56,5 +67,11 @@ namespace stream {
      void join(session_t &session);
      state_e state(session_t &session);
      inline bool send(session_t& session, const std::string_view &payload);
 +
 +    /** Moonshine: share the upload limit between the running streams again (after a settings change). */
 +    void rebalance_bitrate();
++
++    /** Moonshine: turn adaptive quality on or off for the stream of the device with this id (false: it isn't streaming). */
++    bool moonshine_set_adaptive(const std::string &uuid, bool on);
    }  // namespace session
  }  // namespace stream
 diff --git a/src/system_tray.cpp b/src/system_tray.cpp

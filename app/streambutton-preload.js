@@ -13,4 +13,9 @@ contextBridge.exposeInMainWorld('moonshineButton', {
   control: invoke('streambutton:control'),
   open: invoke('streambutton:open'),
   end: invoke('streambutton:end'),
+  interactive: invoke('streambutton:interactive'),
+  drag: invoke('streambutton:drag'),
+  dragEnd: invoke('streambutton:dragEnd'),
+  hide: invoke('streambutton:hide'),
+  resetSpot: invoke('streambutton:resetSpot'),
 });

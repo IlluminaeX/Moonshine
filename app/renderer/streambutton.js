@@ -8,6 +8,15 @@ let idle = null;
 let height = 0; // the panel's height the window was last asked for
 let picking = false; // the list of friends to call is open
 
+// The window covers a big empty area, so clicks pass through it except over the moon and the panel
+let over = false;
+let holding = false;
+document.addEventListener('mousemove', (e) => {
+  const t = document.elementFromPoint(e.clientX, e.clientY);
+  const now = holding || Boolean(t && t.closest('#sb-orb, #sb-panel'));
+  if (now !== over) { over = now; api.interactive(now); }
+});
+
 function awake() {
   document.body.classList.add('sb-awake');
   clearTimeout(idle);
@@ -79,32 +88,58 @@ function paintCall() {
 
 function paint() {
   document.body.classList.toggle('sb-open', state.expanded);
+  document.body.classList.toggle('sb-up', state.flip.up);
+  document.body.classList.toggle('sb-left', state.flip.left);
   $('#sb-panel').classList.toggle('hidden', !state.expanded);
   $('#sb-dot').classList.toggle('hidden', !state.call);
   $('#sb-dot').classList.toggle('talking', Boolean(state.call && state.call.speaking));
   if (!state.expanded) return;
   $('#sb-title').textContent = !state.streaming ? 'Voice call' : state.app ? `${state.app} on ${state.host}` : 'Streaming';
-  $('#sb-boost').parentElement.classList.toggle('hidden', !state.streaming);
-  $('#sb-end').classList.toggle('hidden', !state.streaming);
-  for (const id of ['immersive']) {
-    $(`#sb-${id}-row`).classList.toggle('hidden', !state.streaming);
-    if (document.activeElement !== $(`#sb-${id}`)) $(`#sb-${id}`).checked = Boolean(state.immersive);
+  for (const id of ['sb-boost-row', 'sb-end', 'sb-options', 'sb-hide']) $(`#${id}`).classList.toggle('hidden', !state.streaming);
+  for (const chip of document.querySelectorAll('.sb-chip')) {
+    const on = state[chip.dataset.control];
+    chip.classList.toggle('on', on === true);
+    chip.setAttribute('aria-pressed', String(on === true));
+    chip.disabled = on === null; // the player hasn't said how this stands yet
   }
   const slider = $('#sb-boost');
   if (document.activeElement !== slider) slider.value = state.boost || 1;
   paintCall();
   // The window grows to fit its panel
   requestAnimationFrame(() => {
-    const want = document.body.scrollHeight + 4;
+    const want = $('#sb-panel').offsetHeight + 56 + 4; // the moon's row above or below it
     if (Math.abs(want - height) > 2) { height = want; api.expand(true, want); }
   });
 }
 
 api.onState((s) => { state = s; paint(); });
-$('#sb-orb').addEventListener('click', () => { awake(); height = 0; picking = false; api.expand(!state.expanded, 200); });
+// The moon opens the panel on a click and moves when dragged (a few pixels of wobble still count as a click)
+let press = null;
+$('#sb-orb').addEventListener('pointerdown', (e) => {
+  press = { x: e.screenX, y: e.screenY, moved: false };
+  holding = true;
+  $('#sb-orb').setPointerCapture(e.pointerId);
+});
+$('#sb-orb').addEventListener('pointermove', (e) => {
+  if (!press) return;
+  const dx = e.screenX - press.x;
+  const dy = e.screenY - press.y;
+  if (!press.moved && Math.hypot(dx, dy) < 5) return;
+  press.moved = true;
+  api.drag(dx, dy);
+});
+$('#sb-orb').addEventListener('pointerup', () => {
+  const dragged = press && press.moved;
+  press = null;
+  holding = false;
+  if (dragged) { api.dragEnd(); return; }
+  awake(); height = 0; picking = false; api.expand(!state.expanded, 200);
+});
+$('#sb-orb').addEventListener('dblclick', () => api.resetSpot());
+for (const chip of document.querySelectorAll('.sb-chip')) chip.addEventListener('click', () => api.control(chip.dataset.control, !state[chip.dataset.control]));
+$('#sb-hide').addEventListener('click', () => api.hide());
 $('#sb-close').addEventListener('click', () => { picking = false; api.expand(false); });
 $('#sb-boost').addEventListener('input', (e) => api.boost(Number(e.target.value)));
-$('#sb-immersive').addEventListener('change', (e) => api.control('immersive', e.target.checked));
 $('#sb-open').addEventListener('click', () => api.open());
 $('#sb-end').addEventListener('click', () => api.end());
 awake();

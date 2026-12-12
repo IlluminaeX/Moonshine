@@ -24,10 +24,6 @@
 
   <nav class="sidebar">
     <div class="brand"><img src="../assets/moonshine.png" alt=""><span>Moonshine</span></div>
-    <button class="tab" data-tab="host">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/><path d="M2 9a14.5 14.5 0 0 1 20 0"/></svg>
-      <span>Host</span>
-    </button>
     <button class="tab active" data-tab="friends">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="m10 8.5 4 2-4 2z" fill="currentColor"/></svg>
       <span>Friends</span>
@@ -73,9 +69,20 @@
           <label class="check small" title="Friends see the game you're playing or hosting"><input type="checkbox" id="share-game"> Share what I’m playing</label>
           <label class="check small" title="Show what you're streaming on your Discord profile, with Join and Get Moonshine buttons for your friends. Nothing shows while you are only on the desktop. Needs the Discord app open."><input type="checkbox" id="discord-status"> Show on Discord</label>
           <label class="check small" title="A notification when a friend comes online or starts streaming a game"><input type="checkbox" id="friend-alerts"> Notify me</label>
-          <label class="check small" title="No notifications, and invites to play are answered “not now”. Requests to stream from this PC still ask."><input type="checkbox" id="dnd"> Do not disturb</label>
+          <label class="check small" title="No notifications, invites to play are answered “not now”, and nobody can stream from this PC until you turn it off."><input type="checkbox" id="dnd"> Do not disturb</label>
         </div>
         <p class="hint">Your PCs and your friends’ PCs. Add friends by username. Press Connect on a PC for its games.</p>
+        <div id="guests-panel" class="panel guests-panel hidden">
+          <div class="label">Guests</div>
+          <div id="guests" class="guests"></div>
+          <div id="guest-presets" class="guest-presets hidden">
+            <span class="preset-label">Everyone:</span>
+            <button type="button" class="secondary" data-preset="full" title="Keyboard, mouse, controller, touch and pen">Full control</button>
+            <button type="button" class="secondary" data-preset="controllers" title="Controllers only: no keyboard or mouse">Controllers only</button>
+            <button type="button" class="secondary" data-preset="watch" title="No input at all">Watch only</button>
+          </div>
+        </div>
+
         <div id="friend-account" class="panel friend-account hidden"></div>
         <div id="invite-links" class="panel invite-links hidden"></div>
         <div id="friend-requests" class="friend-requests hidden"></div>
@@ -224,7 +231,6 @@
         <label class="check"><input type="checkbox" id="start-at-login"> Start with Windows</label>
         <label class="check">Open on
           <select id="start-tab">
-            <option value="host">Host</option>
             <option value="friends">Friends</option>
             <option value="arcade">Arcade</option>
             <option value="settings">Settings</option>
@@ -273,6 +279,66 @@
         <div class="toggles">
           <label class="check"><input type="checkbox" id="voice-noise"> Reduce background noise from my microphone</label>
           <label class="check"><input type="checkbox" id="voice-mutekey"> Ctrl+Shift+M mutes and unmutes me, even in a game</label>
+        </div>
+      </div>
+          </div>
+          <div id="pane-hosting" class="pane hidden" data-pane="hosting">
+      <h2 class="settings-heading">Hosting</h2>
+      <p class="hint">Moonshine hosts this PC whenever it is open. Turn on Do not disturb on the Friends tab to close it to everyone.</p>
+      <div id="bandwidth-panel" class="panel bandwidth-panel">
+        <div>
+          <div class="label">Upload limit</div>
+          <div id="bandwidth-note" class="bandwidth-note">Shared by everyone watching. Empty means no limit.</div>
+        </div>
+        <form id="bandwidth-form" class="bandwidth-form">
+          <input id="bandwidth-limit" type="number" min="0" max="10000" step="any" placeholder="No limit" aria-label="Upload limit in Mbps">
+          <span class="bandwidth-unit">Mbps</span>
+          <button type="submit" class="secondary">Save</button>
+        </form>
+        <div class="speed-test" data-kind="upload">
+          <button type="button" class="secondary small-button speed-run">Test my upload</button>
+          <div class="speed-result hidden" role="status"></div>
+        </div>
+      </div>
+
+      <div id="login-panel" class="panel hidden">
+        <h2>Host login</h2>
+        <p class="hint">This PC’s host was set up before this version. Sign in once with the username and password you used for its web page.</p>
+        <form id="login-form" class="inline">
+          <input id="login-user" placeholder="Username" required>
+          <input id="login-pass" type="password" placeholder="Password" required>
+          <button type="submit">Sign in</button>
+        </form>
+      </div>
+
+      <div id="audio-panel" class="panel">
+        <h2>Stream audio</h2>
+        <p class="hint">What the people streaming from this PC hear.</p>
+        <nav id="audio-mode" class="segmented audio-modes">
+          <button type="button" data-mode="system">All system audio</button>
+          <button type="button" data-mode="exclude">Exclude these apps</button>
+          <button type="button" data-mode="include">Only these apps</button>
+        </nav>
+        <div id="audio-apps" class="app-picker">
+          <div id="audio-chips" class="chips"></div>
+          <input id="audio-search" placeholder="Search running apps, or type a name like Discord.exe and press Enter">
+          <div id="audio-suggest" class="suggest"></div>
+        </div>
+        <div class="audio-foot">
+          <p id="audio-note" class="hint"></p>
+          <button id="save-audio">Apply</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>New devices</h2>
+        <p class="hint">What a device can do the first time it pairs with this PC. Manage each person from the gear on their card in the Friends tab.</p>
+        <div class="detail-row new-device-perm">
+          <label for="new-device-perm" class="detail-label">New devices can</label>
+          <select id="new-device-perm">
+            <option value="controller">Start apps, use a controller, send files (asks first)</option>
+            <option value="full">Start apps, full control, clipboard and files</option>
+            <option value="watch">Only watch</option>
+          </select>
         </div>
       </div>
           </div>
@@ -546,94 +612,6 @@
     </section>
 
     <!-- Host -->
-    <section id="tab-host" class="page">
-      <header>
-        <h1>Host</h1>
-        <div class="actions">
-          <button id="open-webui" class="secondary">Host settings</button>
-        </div>
-      </header>
-
-      <div class="panel">
-        <div class="row">
-          <div>
-            <div class="label">Hosting</div>
-            <div id="service-state" class="value">Checking…</div>
-          </div>
-          <div class="actions">
-            <button id="toggle-service">…</button>
-          </div>
-        </div>
-      </div>
-
-      <div id="guests-panel" class="panel guests-panel">
-        <div class="label">Guests</div>
-        <div id="guests" class="guests"></div>
-        <div id="guest-presets" class="guest-presets hidden">
-          <span class="preset-label">Everyone:</span>
-          <button type="button" class="secondary" data-preset="full" title="Keyboard, mouse, controller, touch and pen">Full control</button>
-          <button type="button" class="secondary" data-preset="controllers" title="Controllers only: no keyboard or mouse">Controllers only</button>
-          <button type="button" class="secondary" data-preset="watch" title="No input at all">Watch only</button>
-        </div>
-      </div>
-
-      <div id="bandwidth-panel" class="panel bandwidth-panel">
-        <div>
-          <div class="label">Upload limit</div>
-          <div id="bandwidth-note" class="bandwidth-note">Shared by everyone watching. Empty means no limit.</div>
-        </div>
-        <form id="bandwidth-form" class="bandwidth-form">
-          <input id="bandwidth-limit" type="number" min="0" max="10000" step="any" placeholder="No limit" aria-label="Upload limit in Mbps">
-          <span class="bandwidth-unit">Mbps</span>
-          <button type="submit" class="secondary">Save</button>
-        </form>
-        <div class="speed-test" data-kind="upload">
-          <button type="button" class="secondary small-button speed-run">Test my upload</button>
-          <div class="speed-result hidden" role="status"></div>
-        </div>
-      </div>
-
-      <div id="login-panel" class="panel hidden">
-        <h2>Host login</h2>
-        <p class="hint">This PC’s host was set up before this version. Sign in once with the username and password you used for its web page.</p>
-        <form id="login-form" class="inline">
-          <input id="login-user" placeholder="Username" required>
-          <input id="login-pass" type="password" placeholder="Password" required>
-          <button type="submit">Sign in</button>
-        </form>
-      </div>
-
-      <div id="audio-panel" class="panel">
-        <h2>Stream audio</h2>
-        <p class="hint">What the people streaming from this PC hear.</p>
-        <nav id="audio-mode" class="segmented audio-modes">
-          <button type="button" data-mode="system">All system audio</button>
-          <button type="button" data-mode="exclude">Exclude these apps</button>
-          <button type="button" data-mode="include">Only these apps</button>
-        </nav>
-        <div id="audio-apps" class="app-picker">
-          <div id="audio-chips" class="chips"></div>
-          <input id="audio-search" placeholder="Search running apps, or type a name like Discord.exe and press Enter">
-          <div id="audio-suggest" class="suggest"></div>
-        </div>
-        <div class="audio-foot">
-          <p id="audio-note" class="hint"></p>
-          <button id="save-audio">Apply</button>
-        </div>
-      </div>
-      <div class="panel">
-        <h2>New devices</h2>
-        <p class="hint">What a device can do the first time it pairs with this PC. Manage each person from the gear on their card in the Friends tab.</p>
-        <div class="detail-row new-device-perm">
-          <label for="new-device-perm" class="detail-label">New devices can</label>
-          <select id="new-device-perm">
-            <option value="controller">Start apps, use a controller, send files (asks first)</option>
-            <option value="full">Start apps, full control, clipboard and files</option>
-            <option value="watch">Only watch</option>
-          </select>
-        </div>
-      </div>
-    </section>
   </main>
   </div>
 
@@ -708,10 +686,9 @@
 
   <!-- A friend's profile -->
   <div id="profile-dialog" class="overlay hidden">
-    <div class="dialog">
-      <h2 id="profile-title">Profile</h2>
+    <div class="dialog profile-dialog">
+      <button type="button" id="profile-close" class="dialog-x" aria-label="Close">✕</button>
       <div id="profile-body"></div>
-      <div class="actions end"><button type="button" id="profile-close" class="secondary">Close</button></div>
     </div>
   </div>
 
@@ -747,11 +724,11 @@
   <div id="toast" class="toast" role="status"></div>
 <div id="clients-dialog" class="overlay hidden">
   <div class="dialog wide">
+    <button type="button" id="clients-close" class="dialog-x" aria-label="Close">✕</button>
     <h2 id="clients-title">Devices</h2>
     <p class="hint" id="clients-hint">With “Ask before streaming” on, you get a popup to allow each stream. Remove someone to revoke them completely.</p>
     <div id="clients-pcs"></div>
     <div id="clients" class="list"></div>
-    <div class="actions"><button id="clients-close" class="secondary">Close</button></div>
   </div>
 </div>
 <div id="invite-dialog" class="overlay hidden">
@@ -762,9 +739,21 @@
     <div class="actions"><button id="invite-send">Invite</button><button id="invite-cancel" class="secondary">Cancel</button></div>
   </div>
 </div>
+  <!-- Asks before something is removed (askConfirm in app.js) -->
+  <div id="confirm-dialog" class="overlay hidden">
+    <div class="dialog confirm-dialog" role="alertdialog" aria-labelledby="confirm-text">
+      <p id="confirm-text"></p>
+      <div class="actions end">
+        <button type="button" id="confirm-cancel" class="secondary">Cancel</button>
+        <button type="button" id="confirm-ok" class="danger">OK</button>
+      </div>
+    </div>
+  </div>
+
   <script src="apollo-schema.js"></script>
   <script src="sounds.js"></script>
   <script src="select.js"></script>
+  <script src="tooltip.js"></script>
   <script src="app.js"></script>
   <script src="callbar.js"></script>
 </body>

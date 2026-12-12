@@ -72,11 +72,11 @@ function friendlyError(code, name) {
 
 function noPathError(name, nat, relay) {
   if (relay === 'failed') {
-    return `Couldn’t connect to ${name}: no direct path, and the relay that takes over then didn’t work either. Tailscale still works for this friend.`;
+    return `Couldn’t connect to ${name}: no direct path, and the relay that takes over then didn’t work either.`;
   }
   return nat === 'symmetric'
-    ? `Couldn’t connect directly to ${name}: your network doesn’t allow direct connections (common on mobile and some internet providers). Tailscale still works for this friend.`
-    : `Couldn’t connect directly to ${name}. Their network may not allow direct connections (common on mobile and some internet providers). Tailscale still works for this friend.`;
+    ? `Couldn’t connect directly to ${name}: your network doesn’t allow direct connections (common on mobile and some internet providers).`
+    : `Couldn’t connect directly to ${name}. Their network may not allow direct connections (common on mobile and some internet providers).`;
 }
 
 // ---- Client side ---------------------------------------------------------------------------------

@@ -1,6 +1,31 @@
 const { host, connect } = window.moonshine;
 const $ = (sel) => document.querySelector(sel);
 
+/** Moonshine’s own “are you sure?” box (the Windows one looks out of place). Resolves true on the red button. */
+function askConfirm(text, okLabel = 'OK') {
+  return new Promise((resolve) => {
+    const box = $('#confirm-dialog');
+    $('#confirm-text').textContent = text;
+    $('#confirm-ok').textContent = okLabel;
+    const finish = (answer) => {
+      box.classList.add('hidden');
+      document.removeEventListener('keydown', onKey, true);
+      resolve(answer);
+    };
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      finish(false);
+    };
+    $('#confirm-ok').onclick = () => finish(true);
+    $('#confirm-cancel').onclick = () => finish(false);
+    document.addEventListener('keydown', onKey, true);
+    box.classList.remove('hidden');
+    $('#confirm-cancel').focus(); // Enter alone never removes anything
+  });
+}
+
 // The native confirm box leaves the page without the keyboard on Windows (text boxes ignore typing until the
 // window loses and regains focus), so the window is handed the keyboard again as soon as it closes.
 const nativeConfirm = window.confirm.bind(window);
@@ -92,7 +117,6 @@ document.addEventListener('click', (e) => {
 const tabLoaders = {
   friends: () => { showHostList(); loadFriends(true); loadHost(true); },
   arcade: () => loadArcade(),
-  host: () => loadHost(),
   beta: () => loadBeta(),
   settings: () => showSettingsPane(settingsPane),
 };
@@ -247,7 +271,7 @@ function memberRow(m, party, kind = '') {
   } else if (host) {
     row.append(btn(m.muted ? 'Unmute' : 'Mute', () => arcade.mute(m.user, !m.muted)),
       btn('Kick', () => arcade.kick(m.user, false)),
-      btn('Block', () => { if (confirm(`Block ${m.username}? They are removed and can’t join your parties again.`)) return arcade.kick(m.user, true); }),
+      btn('Block', async () => { if (await askConfirm(`Block ${m.username}? They are removed and can’t join your parties again.`, 'Block')) return arcade.kick(m.user, true); }),
       btn('Report', () => reportPerson(m)));
   } else {
     row.append(btn('Report', () => reportPerson(m)));
@@ -256,7 +280,7 @@ function memberRow(m, party, kind = '') {
 }
 
 async function reportPerson(m) {
-  if (!confirm(`Report ${m.username} to Moonshine? The party’s recent chat is sent with the report.`)) return;
+  if (!(await askConfirm(`Report ${m.username} to Moonshine? The party’s recent chat is sent with the report.`, 'Report'))) return;
   await arcade.report(m.user, '');
   toast('Reported. Thank you.');
 }
@@ -361,7 +385,7 @@ let settingsPane = 'moonshine';
 
 const SETTINGS_NAV = [
   { group: 'Moonshine', items: [['moonshine', 'General'], ['streaming', 'Streaming']] },
-  { group: 'This PC as a host', items: [['host', 'Host'], ['apps', 'Applications'], ['commands', 'Commands']] },
+  { group: 'This PC as a host', items: [['hosting', 'Hosting'], ['host', 'Host'], ['apps', 'Applications'], ['commands', 'Commands']] },
   { group: 'Support', items: [['logs', 'Logs'], ['tools', 'Troubleshooting']] },
   { group: '', items: [['advanced', 'Advanced']] },
 ];
@@ -370,6 +394,7 @@ const HOST_PANES = ['host', 'advanced', 'apps', 'commands', 'logs', 'tools'];
 const apolloLoaders = {
   moonshine: async () => { await loadSettings(); fillPcPicker().then(loadSettings); },
   streaming: async () => { await loadSettings(); fillPcPicker().then(loadSettings); },
+  hosting: () => loadHost(),
   host: () => { apolloSection = 'host'; return loadApolloSettings(); },
   advanced: () => { apolloSection = 'advanced'; return loadApolloSettings(); },
   apps: () => loadApolloApps(),
@@ -412,7 +437,7 @@ const paneLabel = (id) => SETTINGS_NAV.flatMap((g) => g.items).find(([p]) => p =
 /** Every setting that can be searched: Moonshine's own (read from the page), then the host's (from its list). */
 function searchableSettings() {
   const found = [];
-  for (const pane of ['moonshine', 'streaming']) {
+  for (const pane of ['moonshine', 'hosting', 'streaming']) {
     document.querySelectorAll(`#pane-${pane} label`).forEach((node) => {
       const copy = node.cloneNode(true);
       copy.querySelectorAll('select, input, button, .hint').forEach((n) => n.remove());
@@ -515,9 +540,9 @@ function showApolloMessage(text, actionLabel, action) {
 /** Show why the host can't be reached. Returns true if the call worked. */
 function apolloReachable(res) {
   if (res.ok) return true;
-  const goHost = () => selectTab('host');
-  if (res.reason === 'login') showApolloMessage('Sign in to the host on the Host tab first.', 'Go to Host', goHost);
-  else if (res.reason === 'stopped') showApolloMessage('Hosting is off, so its settings aren’t available.', 'Go to Host', goHost);
+  const goHost = () => { selectTab('settings'); showSettingsPane('hosting'); };
+  if (res.reason === 'login') showApolloMessage('Sign in to the host in Settings > Hosting first.', 'Go to Hosting', goHost);
+  else if (res.reason === 'stopped') showApolloMessage('Hosting is off, so its settings aren’t available.', 'Go to Hosting', goHost);
   else showApolloMessage('The host isn’t installed on this PC, so its settings aren’t available.', 'Repair Moonshine', repairMoonshine);
   return false;
 }
@@ -559,8 +584,8 @@ $('#tool-reset-display').addEventListener('click', (e) => apolloAction(e.target,
   return res;
 }));
 
-$('#tool-unpair-all').addEventListener('click', (e) => {
-  if (!confirm('Remove every paired device? They will all have to pair again.')) return;
+$('#tool-unpair-all').addEventListener('click', async (e) => {
+  if (!(await askConfirm('Remove every paired device? They will all have to pair again.', 'Remove all'))) return;
   apolloAction(e.target, 'Removing…', async () => {
     const res = await apollo.unpairAll();
     if (res.ok) toast('All devices removed.');
@@ -906,8 +931,8 @@ function renderApolloApps() {
       return res;
     }));
     const edit = iconButton('gear', `Settings for ${a.name}`, () => openAppEditor(a));
-    const remove = iconButton('trash', `Delete ${a.name}`, () => {
-      if (!confirm(`Delete “${a.name}” from this PC’s applications?`)) return;
+    const remove = iconButton('trash', `Delete ${a.name}`, async () => {
+      if (!(await askConfirm(`Delete “${a.name}” from this PC’s applications?`, 'Delete'))) return;
       apolloAction(remove, 'Deleting…', async () => {
         const res = await apollo.deleteApp(a.uuid);
         if (res.ok) loadApolloApps();
@@ -1275,11 +1300,11 @@ $('#rename-host').addEventListener('click', () => {
   input.select();
 });
 
-$('#remove-host').addEventListener('click', (e) => {
+$('#remove-host').addEventListener('click', async (e) => {
   const h = currentHost;
   if (!h) return;
   const still = h.online ? ' It’s still reachable, so it stays in the list as not paired.' : '';
-  if (!confirm(`Remove ${h.name || h.address}? You’ll have to pair again to connect.${still}`)) return;
+  if (!(await askConfirm(`Remove ${h.name || h.address}? You’ll have to pair again to connect.${still}`, 'Remove'))) return;
   busy(e.currentTarget, 'Removing…', async () => {
     await connect.remove({ uuid: h.uuid, name: h.name, address: h.address });
     toast(`Removed ${h.name || h.address}.`);
@@ -1486,7 +1511,7 @@ function friendPcStatus(pc) {
   if (!pc.online) return pc.account && !pc.everPaired
     ? { dot: '', text: 'Offline · pairs by itself once it’s on', title: 'Moonshine pairs with a friend’s PC automatically the first time it sees it online. Nobody has to type a PIN.' }
     : { dot: '', text: 'Offline' };
-  if (pc.account && !pc.reachable && !pc.canConnectDirectly) return { dot: 'busy', text: 'Online · can’t reach it from here yet', title: 'Their PC is on, but this PC has no way to reach it: no shared Tailscale or network, and their Moonshine can’t take direct connections right now (both PCs need the latest Moonshine, open and signed in).' };
+  if (pc.account && !pc.reachable && !pc.canConnectDirectly) return { dot: 'busy', text: 'Online · can’t reach it from here yet', title: 'Their PC is on, but this PC has no way to reach it: no shared network, and their Moonshine can’t take direct connections right now (both PCs need the latest Moonshine, open and signed in).' };
   const game = pc.game ? ` · ${gameLabel(pc.game)}` : '';
   if (pc.guests > 0) return { dot: 'hosting', text: `Hosting · ${pc.guests} connected${game}` };
   if (pc.busy) return { dot: 'busy', text: `In a game${game}` };
@@ -1570,7 +1595,7 @@ function friendPcRow(pc) {
     // No shared network: connect straight through both routers (opens the connection if needed)
     const paired = pc.paired || (!pc.reachable && pc.everPaired);
     button = el('button', { className: paired ? '' : 'secondary', textContent: paired ? 'View apps' : 'Pair' });
-    button.title = 'Connects directly over the internet, no Tailscale or port forwarding needed';
+    button.title = 'Connects directly over the internet, no port forwarding needed';
     if (paired) {
       play = playButton(async () => {
         const h = await window.moonshine.friends.connect(pc.uuid);
@@ -1623,8 +1648,8 @@ function friendPcRow(pc) {
   if (pc.guest) {
     const leave = el('button', { className: 'secondary', textContent: 'Leave' });
     leave.title = 'Give up this invite. The link can’t be used again.';
-    leave.addEventListener('click', () => {
-      if (!confirm(`Leave ${pc.name}? The invite link won’t work again.`)) return;
+    leave.addEventListener('click', async () => {
+      if (!(await askConfirm(`Leave ${pc.name}? The invite link won’t work again.`, 'Leave'))) return;
       busy(leave, 'Leaving…', async () => {
         await window.moonshine.invites.leave();
         friendsFullAt = 0;
@@ -1838,9 +1863,7 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
   if (!pcs.length && !(service && service.friends.length)) {
     box.replaceChildren(el('div', { className: 'empty', textContent: service && service.signedIn && service.username
       ? 'No friends yet. Add someone by their username above.'
-      : tailscale
-      ? 'No friends yet. Add one by username above, or a friend who shares their PC with you on Tailscale shows up here.'
-      : 'Sign in to Tailscale to see your friends here.' }));
+      : 'Sign in to Moonshine to see your friends here.' }));
     return;
   }
   // One card per person: friends first (online ones on top), then your own PCs, then other PCs
@@ -1894,12 +1917,12 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
       nick.addEventListener('click', () => openNickname(key, account.nickname || ''));
       const profile = el('button', { className: 'link-button neutral', textContent: 'Profile' });
       profile.title = `What ${title} plays`;
-      profile.addEventListener('click', () => openProfile(key, title));
+      profile.addEventListener('click', () => openProfile(key, title, photo));
       actions.append(nick, profile);
-      const remove = el('button', { className: 'link-button', textContent: 'Remove' });
+      const remove = el('button', { className: 'link-button remove', textContent: 'Remove' });
       remove.title = `Stop being friends with ${key}`;
-      remove.addEventListener('click', () => {
-        if (!confirm(`Remove ${key} from your friends?`)) return;
+      remove.addEventListener('click', async () => {
+        if (!(await askConfirm(`Are you sure you want to remove ${key} from your friends list?`, 'Remove'))) return;
         busy(remove, 'Removing…', async () => {
           await window.moonshine.account.remove(key);
           await loadFriends();
@@ -1957,7 +1980,7 @@ $('#share-game').addEventListener('change', (e) => window.moonshine.friends.setS
 $('#discord-status').addEventListener('change', (e) => window.moonshine.friends.setDiscordStatus(e.target.checked));
 $('#dnd').addEventListener('change', async (e) => {
   await window.moonshine.dnd.set(e.target.checked);
-  toast(e.target.checked ? 'Do not disturb is on: no notifications, and invites get “not now”.' : 'Do not disturb is off.');
+  toast(e.target.checked ? 'Do not disturb is on: no notifications, invites get “not now”, and nobody can stream from this PC.' : 'Do not disturb is off.');
 });
 const showDnd = (d) => { $('#dnd').checked = Boolean(d && d.on); };
 window.moonshine.dnd.onChange(showDnd);
@@ -2077,22 +2100,34 @@ $('#nick-form').addEventListener('submit', (e) => {
 });
 // ---- A friend's profile: what they play most and lately ---------------------------------------
 
-async function openProfile(username, title) {
-  $('#profile-title').textContent = title;
-  $('#profile-body').replaceChildren(el('p', { className: 'hint', textContent: 'Loading…' }));
+async function openProfile(username, title, photo = null) {
+  const head = el('div', { className: 'profile-head' }, avatarFor(username, title, photo),
+    el('div', {}, el('div', { className: 'profile-name', textContent: title }),
+      ...(title !== username ? [el('div', { className: 'profile-handle', textContent: username })] : [])));
+  $('#profile-body').replaceChildren(head, el('p', { className: 'hint', textContent: 'Loading…' }));
   $('#profile-dialog').classList.remove('hidden');
   try {
     const { favourites, recent } = await window.moonshine.friends.profile(username);
-    const list = (heading, rows, note) => [el('h3', { textContent: heading }), rows.length
-      ? el('ul', {}, ...rows.map((r) => el('li', { textContent: note(r) })))
-      : el('p', { className: 'hint', textContent: 'Nothing yet.' })];
-    const ago = (t) => { const d = Math.floor((Date.now() - t) / 86400000); return d < 1 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
-    $('#profile-body').replaceChildren(
-      ...list('Plays most', favourites, (r) => `${gameLabel(r.game)} (${r.plays} ${r.plays === 1 ? 'time' : 'times'})`),
-      ...list('Played lately', recent, (r) => `${gameLabel(r.game)}, ${ago(r.last)}`),
-      el('p', { className: 'hint', textContent: 'Shown only for games they share with friends.' }));
+    // Window titles sometimes carry frame-rate numbers: drop them and add up the same game
+    const clean = (g) => gameLabel(g).replace(/\s+\d+(\.\d+)?\s*fps\b.*$/i, '').trim();
+    const merge = (rows, pick) => { const m = new Map(); for (const r of rows) { const k = clean(r.game); m.set(k, pick(m.get(k), r)); } return [...m];};
+    const most = merge(favourites, (o, r) => ({ plays: (o ? o.plays : 0) + r.plays, last: Math.max(o ? o.last : 0, r.last || 0) })).sort((x, y) => y[1].plays - x[1].plays);
+    const lately = merge(recent, (o, r) => ({ last: Math.max(o ? o.last : 0, r.last) })).sort((x, y) => y[1].last - x[1].last);
+    const ago = (t) => { const d = Math.floor((Date.now() - t) / 86400000); return d < 1 ? 'Today' : d === 1 ? 'Yesterday' : `${d} days ago`; };
+    const section = (heading, rows, meta, ranked) => el('div', { className: 'profile-section' }, el('h3', { textContent: heading }),
+      rows.length ? el('ul', { className: 'profile-games' }, ...rows.map(([game, r], i) => el('li', {},
+        ...(ranked ? [el('span', { className: 'rank', textContent: String(i + 1) })] : []),
+        el('span', { className: 'game', textContent: game }), el('span', { className: 'meta', textContent: meta(r) }))))
+        : el('p', { className: 'profile-note', textContent: 'Nothing yet.' }));
+    const total = most.reduce((n, [, r]) => n + r.plays, 0);
+    const stat = (value, label) => el('div', { className: 'profile-stat' }, el('b', { textContent: String(value) }), el('span', { textContent: label }));
+    $('#profile-body').replaceChildren(head,
+      el('div', { className: 'profile-stats' }, stat(total, 'Times played'), stat(most.length ? most[0][0] : '–', 'Favourite game')),
+      section('Plays most', most.slice(0, 5), (r) => `${r.plays} ${r.plays === 1 ? 'time' : 'times'}`, true),
+      section('Played lately', lately.slice(0, 5), (r) => ago(r.last), false),
+      el('p', { className: 'profile-note', textContent: 'Shown only for games they share with friends.' }));
   } catch (err) {
-    $('#profile-body').replaceChildren(el('p', { className: 'hint', textContent: errorText(err) }));
+    $('#profile-body').replaceChildren(head, el('p', { className: 'hint', textContent: errorText(err) }));
   }
 }
 $('#profile-close').addEventListener('click', () => $('#profile-dialog').classList.add('hidden'));
@@ -2220,7 +2255,6 @@ $('#settings-pc-reset').addEventListener('click', async () => {
 
 let hostWokeAt = 0;
 let serviceRunning = false; // the host program is up (it stays up while hosting is off)
-let hostingOn = false; // up and open to streams
 let hostSnapshot = '';
 
 /** Three dots that pulse one after the other, for a button that is busy. */
@@ -2228,7 +2262,7 @@ function dotsContent() {
   return [0, 1, 2].map((i) => { const d = el('span', { className: 'dot-anim', textContent: '.' }); d.style.animationDelay = `${i * 0.2}s`; return d; });
 }
 
-/** Show the Host tab. With `statusOnly`, the rest of the tab is only redrawn when something changed. */
+/** Refresh hosting status (guests, devices, audio, upload limit). With `statusOnly`, it is only redrawn when something changed. */
 async function loadHost(statusOnly = false) {
   const s = await host.status();
   const snapshot = JSON.stringify([s.service, s.tailscale, s.tailscaleInstalled, s.loginNeeded, s.audio && [s.audio.mode, s.audio.app], s.paused, s.off, s.newDevicePerm]);
@@ -2236,34 +2270,12 @@ async function loadHost(statusOnly = false) {
   hostSnapshot = snapshot;
   if (s.service === 'running') loadBandwidth();
 
-  const stateText = {
-    running: 'On',
-    stopped: 'Off',
-    start_pending: 'Starting…',
-    stop_pending: 'Stopping…',
-    continue_pending: 'Starting…',
-    pause_pending: 'Stopping…',
-    'not-installed': 'Host not installed (run the Moonshine installer again)',
-  }[s.service] || 'Checking…';
-  const state = $('#service-state');
-  const changing = /_pending$/.test(s.service);
-  const off = s.service === 'running' && s.off;
-  state.textContent = off ? 'Off: nobody can stream from this PC' : stateText;
-  state.className = `value ${s.service === 'running' && !off ? 'ok' : 'warn'}`;
   serviceRunning = s.service === 'running';
   if (s.service === 'stopped' && Date.now() - hostWokeAt > 15000) { hostWokeAt = Date.now(); host.wake(); } // devices and apps need the host program, hosting or not
-  hostingOn = serviceRunning && !s.off;
-  const toggle = $('#toggle-service');
-  // While the host starts or stops, a dim button with moving dots
-  toggle.classList.toggle('working', changing);
-  if (changing) toggle.replaceChildren(...dotsContent());
-  else toggle.textContent = hostingOn ? 'Stop hosting' : 'Start hosting';
-  toggle.disabled = changing || s.service === 'not-installed';
   $('#new-device-perm').value = s.newDevicePerm || 'controller';
 
   $('#login-panel').classList.toggle('hidden', !s.loginNeeded);
   $('#audio-panel').classList.toggle('hidden', !s.audio);
-  $('#open-webui').disabled = !serviceRunning || s.loginNeeded;
   $('#start-at-login').checked = s.startAtLogin;
 
   // Only when the saved setting changed, so the 3-second status refresh doesn't undo unsaved picks.
@@ -2278,7 +2290,7 @@ async function loadHost(statusOnly = false) {
 
   if (serviceRunning && !s.loginNeeded) loadClients();
   else {
-    const why = serviceRunning ? 'Sign in on the Host tab to see who is paired.' : changing ? 'Starting the host…' : 'Starting the host…';
+    const why = serviceRunning ? 'Sign in in Settings > Hosting to see who is paired.' : 'Starting the host…';
     $('#clients').replaceChildren(el('div', { className: 'empty', textContent: why }));
     clientsSnapshot = null; // whatever shows up next repaints the list
   }
@@ -2542,8 +2554,8 @@ async function loadClients(known) {
       buttons.push(disconnect);
     }
     const remove = el('button', { className: 'danger', textContent: 'Remove' });
-    remove.addEventListener('click', () => {
-      if (!confirm(`Remove ${who}${g.devices.length > 1 ? ` and their ${g.devices.length} devices` : ''}? They will have to pair again to connect.`)) return;
+    remove.addEventListener('click', async () => {
+      if (!(await askConfirm(`Remove ${who}${g.devices.length > 1 ? ` and their ${g.devices.length} devices` : ''}? They will have to pair again to connect.`, 'Remove'))) return;
       busy(remove, 'Removing…', async () => {
         for (const c of g.devices) await host.unpair(c.uuid);
         openDevices.delete(g.key);
@@ -2657,20 +2669,6 @@ $('#save-audio').addEventListener('click', (e) => busy(e.target, 'Applying…', 
   for (const wait of [4000, 8000, 14000]) setTimeout(() => loadHost().catch(() => {}), wait);
 }));
 
-$('#toggle-service').addEventListener('click', async (e) => {
-  const button = e.currentTarget;
-  button.disabled = true;
-  button.classList.add('working');
-  button.replaceChildren(...dotsContent());
-  try {
-    await host.setService(!hostingOn);
-  } catch (err) {
-    toast(errorText(err));
-  } finally {
-    button.classList.remove('working');
-    await loadHost().catch(() => {});
-  }
-});
 
 $('#login-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -2680,7 +2678,6 @@ $('#login-form').addEventListener('submit', (e) => {
   });
 });
 
-$('#open-webui').addEventListener('click', () => openSettings('host'));
 $('#start-tab').addEventListener('change', (e) => window.moonshine.setStartTab(e.target.value));
 $('#start-at-login').addEventListener('change', (e) => window.moonshine.setStartAtLogin(e.target.checked));
 $('#send-problem').addEventListener('click', () => {
@@ -2866,6 +2863,7 @@ function renderGuests(list) {
   playerOrder = list.flatMap((g) => (g.controllers || []).map((c) => ({ ...c, uuid: g.uuid })))
     .sort((a, b) => a.id - b.id);
   $('#guest-presets').classList.toggle('hidden', !list.length);
+  $('#guests-panel').classList.toggle('hidden', !list.length); // the card only exists while someone is streaming
   for (const g of list) {
     seen.add(g.uuid);
     let node = guestNodes.get(g.uuid);
@@ -3048,7 +3046,7 @@ $('#bandwidth-form').addEventListener('submit', (e) => {
 let guestTimer = null;
 async function pollGuests() {
   clearTimeout(guestTimer);
-  const onScreen = $('#tab-host').classList.contains('active') && document.visibilityState === 'visible';
+  const onScreen = $('#tab-friends').classList.contains('active') && document.visibilityState === 'visible';
   let list = [];
   if (onScreen && serviceRunning) {
     list = await host.guests().catch(() => []);
@@ -3059,13 +3057,14 @@ async function pollGuests() {
 }
 pollGuests();
 
-// Keep the Host tab current while it's on screen: hosting and Tailscale can change outside Moonshine.
+// Keep the hosting status current while it's on screen: hosting can change outside Moonshine.
+const hostingOnScreen = () => $('#tab-friends').classList.contains('active') || ($('#tab-settings').classList.contains('active') && settingsPane === 'hosting');
 setInterval(() => {
-  if (($('#tab-host').classList.contains('active') || clientsOpen()) && document.visibilityState === 'visible') {
+  if ((hostingOnScreen() || clientsOpen()) && document.visibilityState === 'visible') {
     loadHost(true).then(() => { if (serviceRunning && clientsOpen()) refreshClientsIfChanged(); }).catch(() => {});
   }
 }, 3000);
-host.onChanged(() => { if ($('#tab-host').classList.contains('active') || clientsOpen()) loadHost(); });
+host.onChanged(() => { if (hostingOnScreen() || clientsOpen()) loadHost(); });
 window.moonshine.onToast(toast);
 
 // ---- Updates ----------------------------------------------------------------------------

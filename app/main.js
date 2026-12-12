@@ -125,7 +125,7 @@ async function refreshTray() {
   const recent = store.get('recentHosts');
   const update = updater.getState();
   const dnd = isDnd();
-  tray.setToolTip(['Moonshine', isHostingOff() ? 'hosting off' : '', dnd ? 'do not disturb' : ''].filter(Boolean).join(' · '));
+  tray.setToolTip(['Moonshine', dnd ? 'do not disturb (closed to streams)' : ''].filter(Boolean).join(' · '));
   const dndItem = dnd ? {
     label: `Turn off Do not disturb${untilText(store.get('dndUntil')) ? ` (on${untilText(store.get('dndUntil'))})` : ''}`,
     click: () => setDnd(0),
@@ -145,16 +145,6 @@ async function refreshTray() {
       click: () => { showWindow(); installUpdate().catch(() => {}); },
     }] : []),
     { type: 'separator' },
-    {
-      label: state === 'running' && !isHostingOff() ? 'Stop hosting' : 'Start hosting',
-      enabled: state !== 'not-installed',
-      click: async () => {
-        if (state === 'running' && !isHostingOff()) await stopHosting().catch(() => {});
-        else await ensureHosting().catch(() => {});
-        refreshTray();
-        notifyRenderer('host:changed');
-      },
-    },
     dndItem,
     ...(recent.length ? [{
       label: 'Connect to',
@@ -211,7 +201,7 @@ async function tailnetDevice(address) {
 }
 
 function fromLine(address, device) {
-  if (device && device.user) return `${device.user} on Tailscale`;
+  if (device && device.user) return device.user;
   const friend = tunnels.friendForSource(address);
   if (friend) return `${friend.username || 'A Moonshine friend'}, connected directly`;
   return address ? `From ${address}` : '';
@@ -495,7 +485,7 @@ async function promptForFile(f) {
 }
 
 /**
- * The PC we are streaming from offers a file (its user dropped it on us in their Host tab). Only the
+ * The PC we are streaming from offers a file (its user dropped it on us on their Friends tab). Only the
  * device watching that PC asks; the file comes straight from that PC's host, through the stream's own
  * address (so it works over a direct connection or the relay too), and is saved in Downloads\Moonshine.
  */
@@ -626,12 +616,12 @@ const phoneOffers = new Map(); // offer id -> { transfer id, name, pc, device, s
 
 async function sendToPhone(user, device, phoneName, paths) {
   const ownPhone = user === 'me' || (Boolean(user) && Boolean(service.username()) && user.toLowerCase() === service.username().toLowerCase()); // 'me' is your own card
-  if (isHostingOff() && !ownPhone) throw new Error('Hosting is off, so files can’t be sent from this PC. Turn hosting on in the Host tab.');
+  if (isHostingOff() && !ownPhone) throw new Error('Hosting is off, so files can’t be sent from this PC. Turn off Do not disturb on the Friends tab.');
   await offerFiles(phoneName || user, paths, (self) => ({ device, hostUuid: self.uuid }));
 }
 
 /**
- * Send files to someone watching this PC right now (a drop on them in the Host tab, or their Send file
+ * Send files to someone watching this PC right now (a drop on them on the Friends tab, or their Send file
  * button). The offer goes to their account; only the device that is streaming this PC asks them, and it
  * fetches the file from this PC's host over the stream's own connection.
  */
@@ -644,11 +634,11 @@ async function sendToGuest(user, label, paths) {
 async function offerFiles(who, paths, target) {
   if (await guestDriving()) throw new Error('A guest is using this PC’s mouse right now, so files can’t be sent from it.');
   if (!hub.isConnected()) throw new Error('Moonshine isn’t connected to its service right now.');
-  if ((await apollo.serviceState()) !== 'running') throw new Error('Turn on hosting in the Host tab first. Files are fetched from this PC’s host.');
+  if ((await apollo.serviceState()) !== 'running') throw new Error('Hosting isn’t on right now. Turn off Do not disturb, or wait a moment. Files are fetched from this PC’s host.');
   const cfg = await apollo.getConfig().catch(() => ({}));
   const port = Number(cfg.port) || library.DEFAULT_PORT;
   const self = await library.serverInfo('127.0.0.1', port);
-  if (!self) throw new Error('Turn on hosting in the Host tab first.');
+  if (!self) throw new Error('Hosting isn’t on right now. Turn off Do not disturb, or wait a moment.');
   for (const file of paths) {
     const offerId = crypto.randomBytes(12).toString('hex');
     const key = crypto.randomBytes(24).toString('base64url');
@@ -895,6 +885,7 @@ async function resumeHosting() {
 
 function setDnd(until) {
   store.set('dndUntil', until);
+  syncHostingToDnd();
   refreshTray();
   presenceOnce(); // friends see the ring change
   notifyRenderer('app:dnd', dndState());
@@ -902,6 +893,13 @@ function setDnd(until) {
 
 function dndState() {
   return { on: isDnd(), until: store.get('dndUntil') };
+}
+
+/** Do not disturb is the only way to close this PC to streams: the host closes with it and opens again when it ends. */
+function syncHostingToDnd() {
+  const on = isDnd();
+  if (on === isHostingOff()) return;
+  (on ? stopHosting() : resumeHosting()).catch(() => {});
 }
 
 /** Every 15 seconds: end a do not disturb whose time is up. */
@@ -968,6 +966,13 @@ const REJOIN_QUIET_MS = 60 * 1000; // a device reconnecting within this long isn
 const letIn = new Map(); // device uuid -> when this PC's user allowed or invited its stream
 let watching = null; // device uuids streaming from this PC (null until the first look)
 const leftAt = new Map(); // device uuid -> when it stopped streaming
+const kickedAt = new Map(); // device uuid -> when this PC's user removed it (no "left" notice for what you did yourself)
+/** This PC's user removed a device: no "left" notice here, and a friend's device is told, as a quick message from you. */
+function markKicked(uuid) {
+  kickedAt.set(uuid, Date.now());
+  const user = deviceUser(uuid);
+  if (user && !isOwnDevice(uuid)) service.sendMessage(user, 'You were removed from my stream.').catch(() => {});
+}
 const guestNames = new Map(); // device uuid -> its name, for the notice when it leaves
 
 /** The chosen "someone joined" sound ('none' when sounds are off or do not disturb is on). */
@@ -1010,6 +1015,7 @@ async function noticeJoin(guest) {
     notifyRenderer('app:toast', `Kicked ${guest.name || 'your guest'}. The invite link is finished.`);
     return;
   }
+  markKicked(guest.uuid);
   await apollo.disconnectClient(guest.uuid).catch(() => {});
   // Ask before it streams again, so a kick doesn't just let it straight back in
   const client = (await apollo.listClients().catch(() => [])).find((c) => c.uuid === guest.uuid);
@@ -1125,7 +1131,7 @@ async function watchGuests() {
         for (const uuid of watching) {
           if (now.has(uuid)) continue;
           leftAt.set(uuid, Date.now());
-          if (!isHostingOff() && !isOwnDevice(uuid)) noticeLeave(uuid).catch(() => {});
+          if (!isHostingOff() && !isOwnDevice(uuid) && !(kickedAt.get(uuid) > Date.now() - 30000)) noticeLeave(uuid).catch(() => {});
         }
         const changed = now.size !== watching.size || [...now].some((u) => !watching.has(u));
         if (changed) presenceOnce(); // friends see "Hosting · 2 connected" go back to "Free" in seconds
@@ -1351,9 +1357,7 @@ ipcMain.handle('host:wake', () => wakeHost(3));
 
 /** Stop hosting = closed (the host keeps running); start hosting = open, starting the host first if it's stopped. */
 ipcMain.handle('host:setService', async (_e, running) => {
-  if (!running) {
-    await stopHosting();
-  } else {
+  if (running) {
     const why = await ensureHosting();
     if (why) throw new Error(why);
     hostingChanged();
@@ -1420,7 +1424,7 @@ async function endSessionPerms(clients, connected) {
   if (Object.keys(left).length !== Object.keys(kept).length) store.set('sessionPerm', left);
 }
 
-// `session`: the change is for this stream only (the guest cards on the Host tab); the person's saved permissions
+// `session`: the change is for this stream only (the guest cards on the Friends tab); the person's saved permissions
 // (the Devices list) come back when they disconnect. A change from the Devices list also becomes what they go back to.
 ipcMain.handle('host:updateClient', async (_e, uuid, changes, session = false) => {
   const client = (await apollo.listClients()).find((c) => c.uuid === uuid);
@@ -1480,9 +1484,10 @@ ipcMain.handle('host:setBandwidth', async (_e, mbps) => {
 });
 ipcMain.handle('host:setPlayerOrder', (_e, uuids) => apollo.setPlayerOrder(uuids));
 ipcMain.handle('host:setPadOrder', (_e, pads) => apollo.setPadOrder(pads));
-ipcMain.handle('host:disconnectClient', (_e, uuid) => apollo.disconnectClient(uuid));
+ipcMain.handle('host:disconnectClient', (_e, uuid) => { markKicked(uuid); return apollo.disconnectClient(uuid); });
 
 ipcMain.handle('host:unpair', async (_e, uuid) => {
+  markKicked(uuid);
   await apollo.unpair(uuid);
   const users = { ...store.get('pairedDevices') };
   delete users[uuid];
@@ -1617,7 +1622,7 @@ ipcMain.handle('app:sendProblem', async (_e, note) => {
   if (!hostLog && (await apollo.serviceState().catch(() => '')) === 'running') {
     try { hostLog = (await apollo.getLogs()).split(/\r?\n/).map(redact).join('\n'); } catch { /* none */ }
   }
-  const log = `${await buildDiagnostics()}\n\n${playerLogText() || '(no stream yet, so no player log)'}\n\n---- Host log ----\n${hostLog || '(none)'}`;
+  const log = `${await buildDiagnostics()}\n\n${playerLogText() || lastSavedPlayerLog() || '(no stream yet, so no player log)'}\n\n---- Host log ----\n${hostLog || '(none)'}`;
   await service.reportProblem({ platform: 'pc', version: app.getVersion(), note: String(note || '').slice(0, 1000), log: log.slice(-REPORT_LOG_MAX) });
   return true;
 });
@@ -1691,8 +1696,8 @@ async function runInstall() {
   return true;
 }
 
-const START_TABS = ['host', 'friends', 'arcade', 'settings'];
-ipcMain.handle('app:startTab', () => store.get('startTab'));
+const START_TABS = ['friends', 'arcade', 'settings'];
+ipcMain.handle('app:startTab', () => (START_TABS.includes(store.get('startTab')) ? store.get('startTab') : 'friends'));
 ipcMain.handle('app:setStartTab', (_e, tab) => { if (START_TABS.includes(tab)) store.set('startTab', tab); });
 ipcMain.handle('app:setStartAtLogin', (_e, enabled) => {
   app.setLoginItemSettings({ openAtLogin: enabled, args: ['--hidden'] });
@@ -1846,9 +1851,13 @@ const volumeFile = () => path.join(app.getPath('userData'), 'stream-volume.txt')
 // The stream's immersive mode and mouse style: a small file the player reads and writes back (see
 // moonlight-qt input.cpp), so the stream button and the player's own shortcuts always agree.
 const controlFile = () => path.join(app.getPath('userData'), 'stream-control.txt');
-let streamControl = { immersive: false, directMouse: true };
+// fullscreen / stats / adaptive stay null until the player has said how they stand (it must not be told a guess)
+let streamControl = { immersive: false, directMouse: true, fullscreen: null, stats: null, adaptive: null };
 function writeStreamControl() {
-  try { fs.writeFileSync(controlFile(), `immersive=${streamControl.immersive ? 1 : 0}\nmouse=${streamControl.directMouse ? 'absolute' : 'relative'}\n`); } catch { /* the player just keeps its defaults */ }
+  const { immersive, directMouse, ...extra } = streamControl;
+  const lines = [`immersive=${immersive ? 1 : 0}`, `mouse=${directMouse ? 'absolute' : 'relative'}`,
+    ...Object.entries(extra).filter(([, on]) => on !== null).map(([name, on]) => `${name}=${on ? 1 : 0}`)];
+  try { fs.writeFileSync(controlFile(), `${lines.join('\n')}\n`); } catch { /* the player just keeps its defaults */ }
 }
 function watchStreamControl(on) {
   fs.unwatchFile(controlFile());
@@ -1856,7 +1865,10 @@ function watchStreamControl(on) {
   fs.watchFile(controlFile(), { interval: 500 }, () => {
     try {
       const text = fs.readFileSync(controlFile(), 'utf8');
-      streamControl = { immersive: /immersive=1/.test(text), directMouse: /mouse=absolute/.test(text) };
+      const immersive = /immersive=1/.test(text);
+      if (immersive !== streamControl.immersive) streamSettings.set({ immersive }); // turned on or off in the stream: stays that way next time
+      const flag = (name) => { const m = text.match(new RegExp(`${name}=([01])`)); return m ? m[1] === '1' : null; };
+      streamControl = { immersive, directMouse: /mouse=absolute/.test(text), fullscreen: flag('fullscreen'), stats: flag('stats'), adaptive: flag('adaptive') };
     } catch { /* read again next time */ }
   });
 }
@@ -1973,6 +1985,26 @@ function summarizePlayerStats(csv) {
   ].join('\n');
 }
 
+/** After a stream: keep the player's log in a file, so it survives a restart (the last 5 are kept). */
+function savePlayerLog() {
+  try {
+    const dir = path.join(app.getPath('userData'), 'player-logs');
+    fs.mkdirSync(dir, { recursive: true });
+    const text = playerLogText();
+    if (text) fs.writeFileSync(path.join(dir, `player-${new Date(playerLog.started || Date.now()).toISOString().replace(/[:.]/g, '-')}.log`), text);
+    for (const old of fs.readdirSync(dir).filter((f) => f.endsWith('.log')).sort().slice(0, -5)) fs.unlinkSync(path.join(dir, old));
+  } catch { /* a log that can't be saved isn't worth stopping for */ }
+}
+
+/** The newest saved player log ('' if none): for a report sent after a restart. */
+function lastSavedPlayerLog() {
+  try {
+    const dir = path.join(app.getPath('userData'), 'player-logs');
+    const newest = fs.readdirSync(dir).filter((f) => f.endsWith('.log')).sort().pop();
+    return newest ? fs.readFileSync(path.join(dir, newest), 'utf8') : '';
+  } catch { return ''; }
+}
+
 /** The last stream as text for a report: summary and every second. '' if nothing was streamed yet. */
 function playerLogText() {
   let csv = '';
@@ -1983,7 +2015,7 @@ function playerLogText() {
     'Watching: ' + (playerLog.app || '?') + (playerLog.started ? ' (started ' + new Date(playerLog.started).toISOString() + ')' : ''),
     'Columns of the per-second lines: time(ms), fps shown, fps received, frames lost, frames late, loss %, rtt ms, rtt variance ms, host ms per frame (-1: unknown), decode ms (-1: unknown)',
   ].join('\n');
-  return head + '\n\n' + summarizePlayerStats(csv) + '\n\n---- Every second ----\n' + (csv.trim() || '(none)') + '\n';
+  return head + '\n\n' + summarizePlayerStats(csv) + '\n\n---- What the player said ----\n' + (playerLog.lines.join('\n') || '(nothing)') + '\n\n---- Every second ----\n' + (csv.trim() || '(none)') + '\n';
 }
 const REPORT_LOG_MAX = 8 * 1024 * 1024; // what a report may hold (Discord takes files up to 25 MB)
 let dropTarget = null;
@@ -2155,9 +2187,9 @@ async function startStream(host, appName, { resumed = false } = {}) {
   playerLogStart(host.address, appName);
   streamProcess = moonlight.stream(host.address, appName, streamSettings.toArgs(forThisPc), {
     ...streamSettings.toEnv(forThisPc), MOONSHINE_STATS_FILE: statsFile(), MOONSHINE_VOLUME_FILE: volumeFile(), MOONSHINE_CONTROL_FILE: controlFile(), MOONSHINE_DROP_FILE: dropFile(), ...(reconnects ? { MOONSHINE_RECONNECT: '1' } : {}),
-    ...(tunnels.isTunnelAddress(requested.address) ? { MOONSHINE_ESC_MENU: '1' } : {}), // on a friend’s PC, Esc opens the Moonshine button
+    MOONSHINE_ESC_MENU: '1', // Shift+Esc opens the Moonshine button on every stream
   });
-  streamControl = { immersive: Boolean(forThisPc.immersive), directMouse: true }; // your own pointer on the stream is the normal way to use the mouse
+  streamControl = { immersive: Boolean(forThisPc.immersive), directMouse: true, fullscreen: null, stats: null, adaptive: null }; // your own pointer on the stream is the normal way to use the mouse
   writeStreamControl();
   watchStreamControl(true);
   watchVolumeFile(true);
@@ -2175,7 +2207,8 @@ async function startStream(host, appName, { resumed = false } = {}) {
       const [, x, y, width, height, front] = rects[rects.length - 1].map(Number);
       streamButton.setPlayerRect({ x, y, width, height, front });
     }
-    if (chunk.includes('MOONSHINE_ESC')) streamButton.setOpen(true);
+    if (chunk.includes('MOONSHINE_BUTTON')) streamButton.toggleHidden();
+    else if (chunk.includes('MOONSHINE_ESC')) streamButton.setOpen(true);
     else if (chunk.includes('MOONSHINE_CAPTURE')) streamButton.setOpen(false);
     errorOutput = (errorOutput + chunk).slice(-4000); // only the end is needed, for the error message
     playerLogAdd(chunk);
@@ -2183,8 +2216,10 @@ async function startStream(host, appName, { resumed = false } = {}) {
   if (streamProcess.stdout) streamProcess.stdout.on('data', playerLogAdd);
   streamProcess.on('exit', (code) => {
     streamProcess = null;
+    streamButton.refresh();
     playerLog.ended = Date.now();
     playerLogAdd('Player closed (code ' + code + ')');
+    savePlayerLog();
     rememberQuality(qualityKey, forThisPc.bitrateMbps, configuredMbps, startedAt);
     watchVolumeFile(false);
     watchStreamControl(false);
@@ -2946,7 +2981,7 @@ async function startInviteShare(hwnd, user) {
 /** Invite a friend to join a stream on this PC. */
 /** `game`: a title to show on the friend's invite instead of the app name (a helper that knows what's being played). */
 async function inviteFriend(pc, game = '', hwnd = 0) {
-  if ((await apollo.serviceState()) !== 'running') throw new Error('Turn on hosting in the Host tab first.');
+  if ((await apollo.serviceState()) !== 'running') throw new Error('Hosting isn’t on right now. Turn off Do not disturb, or wait a moment.');
   if (hwnd) {
     if (!pc.user) throw new Error('Sharing one window works with friends who have a Moonshine account.');
     game = await startInviteShare(hwnd, pc.user);
@@ -2968,7 +3003,7 @@ async function inviteFriend(pc, game = '', hwnd = 0) {
   if (pc.user && hub.isConnected()) {
     try {
       const self = await library.serverInfo('127.0.0.1', port);
-      if (!self) throw new Error('Turn on hosting in the Host tab first.');
+      if (!self) throw new Error('Hosting isn’t on right now. Turn off Do not disturb, or wait a moment.');
       const id = crypto.randomBytes(12).toString('hex');
       await service.sendPlayInvite({ username: pc.user, id, hostUuid: self.uuid, app, game, host: name });
       invitedUsers.set(pc.user, Date.now() + INVITE_VALID_MS);
@@ -3011,7 +3046,7 @@ ipcMain.handle('friends:invite', async (_e, pc, hwnd) => {
   }
 });
 ipcMain.handle('windows:list', async () => {
-  if ((await apollo.serviceState().catch(() => '')) !== 'running') throw new Error('Turn on hosting in the Host tab first.');
+  if ((await apollo.serviceState().catch(() => '')) !== 'running') throw new Error('Hosting isn’t on right now. Turn off Do not disturb, or wait a moment.');
   return (await apollo.windows()).windows || [];
 });
 
@@ -3043,7 +3078,7 @@ const HOST_START_WAIT_MS = 45 * 1000;
  * for permission, since starting a service needs admin). Returns '' or what went wrong.
  */
 async function ensureHosting() {
-  if (isHostingOff()) await resumeHosting();
+  syncHostingToDnd();
   const state = await apollo.serviceState();
   if (state === 'not-installed') return 'Moonshine’s host isn’t installed on this PC.';
   if (state !== 'running') {
@@ -3057,7 +3092,7 @@ async function ensureHosting() {
   for (const end = Date.now() + HOST_START_WAIT_MS; Date.now() < end; await new Promise((r) => setTimeout(r, 1000))) {
     if ((await apollo.serviceState()) === 'running' && (await apollo.getConfig().catch(() => null))) return '';
   }
-  return 'Hosting didn’t start in time. Open Moonshine’s Host tab to check.';
+  return 'Hosting didn’t start in time. Open Moonshine and try again.';
 }
 
 /**
@@ -3363,7 +3398,7 @@ function inviteList() {
 
 async function createInviteLink() {
   if (!service.signedIn()) throw new Error('Sign in to Moonshine first (the Friends tab): invite links need it.');
-  if ((await apollo.serviceState()) !== 'running') throw new Error('Turn on hosting in the Host tab first.');
+  if ((await apollo.serviceState()) !== 'running') throw new Error('Hosting isn’t on right now. Turn off Do not disturb, or wait a moment.');
   const made = await service.createInvite();
   const all = hostInvites();
   all[made.id] = { id: made.id, url: made.url, expires: made.expires, status: 'open', at: Date.now() };
@@ -3389,6 +3424,7 @@ async function endInvite(id, reason, { tell = true } = {}) {
   saveInvites(all);
   if (tell) await service.revokeInvite(id).catch(() => {});
   if (rec.guestUuid) {
+    markKicked(rec.guestUuid);
     await apollo.disconnectClient(rec.guestUuid).catch(() => {});
     await apollo.unpair(rec.guestUuid).catch(() => {});
     const users = { ...store.get('pairedDevices') };
@@ -3530,7 +3566,7 @@ async function leaveInvite(reason = 'left') {
   friendsCache = { ...friendsCache, at: 0 };
   notifyRenderer('friends:changed');
   if (reason !== 'left') {
-    notifyRenderer('app:toast', reason === 'expired' ? 'That invite link ran out.' : `Your invite to ${g.host.name} has ended.`);
+    notifyRenderer('app:toast', reason === 'expired' ? 'That invite link ran out.' : reason === 'revoked' ? `${g.host.name} removed you from their stream.` : `Your invite to ${g.host.name} has ended.`);
   }
 }
 
@@ -3675,7 +3711,7 @@ app.whenReady().then(() => {
     isStreaming: () => Boolean(streamProcess),
     mainHidden: () => !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized(),
     info: () => ({ host: streamHost, app: streamApp, volume: volumeFor(streamVolumeKey), ...streamControl }),
-    setControl: (name, on) => { if (name in streamControl) { streamControl[name] = Boolean(on); writeStreamControl(); } },
+    setControl: (name, on) => { if (name in streamControl) { streamControl[name] = Boolean(on); if (name === 'immersive') streamSettings.set({ immersive: Boolean(on) }); writeStreamControl(); } },
     setBoost: (v) => { const value = setVolume(streamVolumeKey, v); notifyRenderer('stream:volume', { key: streamVolumeKey, value }); return value; },
     callable: () => ((friendsCache.data && friendsCache.data.friends) || []).filter((f) => f.status === 'accepted' && f.online && f.canCall)
       .map((f) => ({ username: f.username, nickname: f.nickname || '' })),

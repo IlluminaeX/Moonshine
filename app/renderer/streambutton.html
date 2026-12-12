@@ -9,7 +9,7 @@
 <body class="sbtn">
   <button type="button" id="sb-orb" class="sb-orb" aria-label="Moonshine">
     <!-- The same moon as the app icon (assets/moonshine.svg), without its square -->
-    <svg viewBox="24 24 208 208" width="64" height="64" aria-hidden="true">
+    <svg viewBox="24 24 208 208" width="40" height="40" aria-hidden="true">
       <defs>
         <radialGradient id="sb-corona" cx="50%" cy="50%" r="50%"><stop offset="0.55" stop-color="#cf3a5a"/><stop offset="0.68" stop-color="#972847" stop-opacity="0.75"/><stop offset="0.82" stop-color="#611a33" stop-opacity="0.3"/><stop offset="1" stop-color="#4f1228" stop-opacity="0"/></radialGradient>
         <radialGradient id="sb-moon" cx="40%" cy="38%" r="70%"><stop offset="0" stop-color="#1d1019"/><stop offset="0.7" stop-color="#0c0810"/><stop offset="1" stop-color="#08050c"/></radialGradient>
@@ -31,12 +31,18 @@
       <button type="button" id="sb-close" class="secondary sb-small" title="Close">✕</button>
     </div>
     <div id="sb-call" class="sb-section"></div>
-    <label class="sb-boost" title="Makes this stream louder">Volume boost
+    <div id="sb-options" class="sb-options">
+      <button type="button" class="sb-chip" data-control="fullscreen" title="Fill the screen with the stream (F11)">Full screen</button>
+      <button type="button" class="sb-chip" data-control="adaptive" title="Lowers the picture quality by itself when the connection struggles, and raises it again after">Auto quality</button>
+      <button type="button" class="sb-chip" data-control="stats" title="Shows the speed and quality of the stream (Ctrl+Alt+Shift+S)">Stats</button>
+      <button type="button" class="sb-chip" data-control="immersive" title="Windows key, Alt+Tab and Alt+F4 go to the PC you’re streaming">Immersive</button>
+    </div>
+    <label class="sb-boost" id="sb-boost-row" title="Makes this stream louder">Volume
       <input type="range" id="sb-boost" min="1" max="10" step="0.25" value="1">
     </label>
-    <label class="sb-toggle" id="sb-immersive-row" title="Windows key, Alt+Tab and Alt+F4 go to the PC you’re streaming"><input type="checkbox" id="sb-immersive"> Immersive mode</label>
     <div class="sb-foot">
       <button type="button" id="sb-open" class="secondary sb-small">Open Moonshine</button>
+      <button type="button" id="sb-hide" class="secondary sb-small" title="Shift+F12 brings the button back">Hide button</button>
       <button type="button" id="sb-end" class="danger sb-small">End stream</button>
     </div>
   </div>
