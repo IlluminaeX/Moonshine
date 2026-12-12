@@ -137,7 +137,7 @@ body {
 .update-banner {
   flex-shrink: 0;
   display: flex; align-items: center; gap: 14px;
-  width: calc(100% - 72px); max-width: 900px; box-sizing: border-box; margin: 16px 36px 0; padding: 12px 12px 12px 16px;
+  width: calc(100% - 72px); box-sizing: border-box; margin: 16px 36px 0; padding: 12px 12px 12px 16px;
   border-radius: 12px;
   background: linear-gradient(90deg, rgb(214 64 95 / 0.28), rgb(214 64 95 / 0.1)), var(--surface-solid);
   border: 1px solid rgb(214 64 95 / 0.45);
@@ -156,7 +156,7 @@ body {
 
 /* ---- Pages ---- */
 main { flex: 1; overflow-y: auto; padding: 28px 36px 40px; }
-.page { display: none; max-width: 900px; }
+.page { display: none; }
 .page.active { display: block; animation: page-in 0.32s var(--ease); }
 #host-view:not(.hidden), #host-list-view:not(.hidden) { animation: page-in 0.28s var(--ease); }
 @keyframes page-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
@@ -602,7 +602,7 @@ button.icon { padding: 7px 13px; font-size: 16px; }
   color: var(--text);
   box-shadow: inset 2px 0 0 var(--accent);
 }
-.settings-fields { flex: 1; min-width: 0; overflow-y: auto; padding-right: 8px; max-width: 700px; }
+.settings-fields { flex: 1; min-width: 0; overflow-y: auto; padding-right: 8px; }
 .settings-fields h2 { margin: 4px 0 4px; font-size: 20px; letter-spacing: -0.01em; }
 .field {
   display: grid;
@@ -635,7 +635,8 @@ button.icon { padding: 7px 13px; font-size: 16px; }
 
 .row-actions { display: flex; align-items: center; gap: 8px; }
 .row-actions .hint, .row-actions input { flex: 1; margin: 0; }
-#apollo-apps { overflow-y: auto; }
+/* Rows keep their cards' full height when the window is short (a card clips its own overflow, so a squeezed row would cut it) */
+#apollo-apps { overflow-y: auto; flex: 1 1 auto; min-height: 0; grid-auto-rows: max-content; align-content: start; padding-top: 6px; }
 #apollo-apps .running { color: var(--ok); font-size: 12px; }
 .meta { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 2px 0 0; }
 
@@ -1307,6 +1308,7 @@ body.sbtn.sb-left .sb-panel { right: auto; left: calc(50% - 20px); }
 .sb-controls, .sb-foot { display: flex; flex-wrap: wrap; gap: 6px; }
 .sb-boost { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .sb-boost input { flex: 1; }
+.sb-boost-value { min-width: 34px; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
 
 /* ---- The stream notice (the app stays usable while streaming) ---- */
 .stream-banner { position: fixed; top: 38px; left: 0; right: 0; z-index: 8; display: flex; align-items: center; gap: 16px; padding: 8px 20px; background: var(--surface-solid); border-bottom: 1px solid var(--border-strong); box-shadow: var(--shadow); animation: fade-in 0.2s var(--ease); }
@@ -1348,9 +1350,9 @@ body:has(.stream-banner:not(.hidden)) main { padding-top: 76px; }
 .icon-svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .icon-button .unread-count { position: absolute; top: -6px; right: -6px; margin: 0; min-width: 17px; line-height: 17px; font-size: 10.5px; }
 .friend-actions { justify-content: center; margin-left: 0; margin-right: 0; }
-.friend-pc { flex-wrap: wrap; row-gap: 6px; }
-.friend-pc-text { flex: 1 1 80px; } /* small, so the buttons stay beside the name and only drop below on a very narrow card */
-.friend-pc .dot { align-self: flex-start; margin-top: 6px; }
+.friend-pc { flex-wrap: wrap; row-gap: 8px; justify-content: center; }
+/* The name takes the whole first line, centred (long names never push a button around); the buttons sit together on the line below */
+.friend-pc-text { flex: 1 1 calc(100% - 26px); text-align: center; padding-right: 18px; }
 /* The play button on a PC row matches the buttons beside it */
 .friend-pc .icon-button { width: 32px; height: 32px; border-radius: 9px; }
 .friend-pc .icon-button .icon-svg { width: 28px; height: 28px; fill: none; stroke-width: 3; }
@@ -1398,19 +1400,62 @@ body:has(.stream-banner:not(.hidden)) main { padding-top: 76px; }
 .dialog-x:hover, .dialog-x:focus-visible { background: rgb(255 255 255 / 0.08); color: var(--text); }
 
 /* A friend's profile */
-.profile-dialog { width: min(440px, calc(100vw - 32px)); text-align: left; gap: 14px; }
-.profile-head { display: flex; align-items: center; gap: 16px; padding-right: 30px; }
-.profile-head .avatar { width: 68px; height: 68px; border-radius: 50%; display: grid; place-items: center; font-size: 28px; font-weight: 750; color: #fff; flex: none; box-shadow: 0 0 0 2px rgb(255 255 255 / 0.12), 0 0 26px -6px rgb(214 64 95 / 0.7); }
-.profile-name { font-size: 20px; font-weight: 750; overflow-wrap: anywhere; }
+.profile-dialog { width: min(440px, calc(100vw - 32px)); text-align: left; gap: 16px; padding-top: 0; overflow: hidden; }
+.profile-head { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 0 -30px; padding: 30px 30px 18px; text-align: center;
+  background: radial-gradient(320px 150px at 50% 0%, rgb(214 64 95 / 0.28), transparent 75%); border-bottom: 1px solid var(--border); }
+.profile-head .avatar { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; font-size: 34px; font-weight: 750; color: #fff; flex: none; margin-bottom: 8px; box-shadow: 0 0 0 3px rgb(214 64 95 / 0.55), 0 0 30px -4px rgb(214 64 95 / 0.6); }
+.profile-name { font-size: 22px; font-weight: 750; overflow-wrap: anywhere; }
 .profile-handle { color: var(--muted); font-size: 13px; }
-.profile-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.profile-stat { background: rgb(255 255 255 / 0.04); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; }
-.profile-stat b { display: block; font-size: 17px; }
+.profile-stats { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
+.profile-stat { background: rgb(255 255 255 / 0.04); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+.profile-stat b { display: block; font-size: 20px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-stat span { color: var(--muted); font-size: 12px; }
 .profile-section h3 { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin: 0 0 8px; }
 .profile-games { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.profile-games li { display: flex; align-items: center; gap: 10px; background: rgb(255 255 255 / 0.04); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; }
+.profile-games li { position: relative; display: flex; align-items: center; gap: 10px; border-radius: 10px; padding: 9px 12px; overflow: hidden; background: rgb(255 255 255 / 0.03); }
+.profile-games li::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--share, 0); background: linear-gradient(90deg, rgb(214 64 95 / 0.28), rgb(214 64 95 / 0.08)); }
+.profile-games li > * { position: relative; }
 .profile-games .rank { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; font-size: 12px; font-weight: 750; background: var(--accent-fill); color: var(--accent-text); flex: none; }
-.profile-games .game { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.profile-games .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-text); opacity: 0.7; flex: none; margin: 0 8px; }
+.profile-games .pg-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .profile-games .meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
-.profile-note { color: var(--muted); font-size: 12px; margin: 0; }
+.profile-note { color: var(--muted); font-size: 12px; margin: 0; text-align: center; }
+.friend-pc-name .dot { display: inline-block; margin: 0 8px 1px 0; vertical-align: middle; }
+
+/* Calling a friend from the stream button */
+.sb-main { display: flex; flex-direction: column; gap: 10px; }
+.sb-callbtn { width: 100%; padding: 9px 12px; font-size: 13px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #e5516f, #b3304f); border: none; border-radius: 10px; box-shadow: 0 4px 14px rgb(214 64 95 / 0.35); }
+.sb-callbtn:hover { filter: brightness(1.1); }
+.sb-error { font-size: 12px; color: var(--danger, #ff7b8f); }
+.sb-picker { display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow-y: auto; }
+.sb-picker-head { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; margin-bottom: 2px; }
+.sb-friend { display: flex; align-items: center; gap: 10px; padding: 7px 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; text-align: left; }
+.sb-friend:hover { border-color: var(--accent); background: rgb(232 70 110 / 0.14); }
+.sb-face { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center; font-weight: 700; color: #fff; box-shadow: 0 0 0 2px rgb(232 70 110 / 0.5); }
+.sb-friend-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.sb-ring { font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--accent); color: #fff; }
+
+/* Every pop-up fits inside the window, whatever its size: taller ones scroll */
+.dialog { max-height: 100%; min-height: 0; overflow-y: auto; box-sizing: border-box; }
+.profile-dialog { overflow-y: auto; }
+
+/* "Sharing one app" card on the Friends tab */
+.share-panel { display: flex; align-items: center; gap: 14px; border-color: rgb(232 70 110 / 0.45); background: linear-gradient(135deg, rgb(232 70 110 / 0.12), transparent 70%), var(--surface-solid); }
+.share-panel .share-text { flex: 1; min-width: 0; }
+.share-panel .hint { margin: 2px 0 0; }
+
+/* Cards use the whole width: they stretch to fill each row (and wrap to one per row when the window is narrow) */
+.friends { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+/* Your account card: the add-friend row wraps instead of running off the edge in a narrow window */
+.account-row { flex-wrap: wrap; flex: 1 1 360px; justify-content: flex-end; }
+.account-input { flex: 1 1 160px; width: auto; min-width: 0; max-width: 320px; }
+
+/* A narrow window: the side bar shrinks to its icons and the page keeps the room */
+@media (max-width: 960px) {
+  .sidebar { width: 64px; padding: 18px 8px 16px; }
+  .brand { justify-content: center; padding: 2px 0 22px; }
+  .brand span, .tab span { display: none; }
+  .tab { justify-content: center; padding: 11px 0; }
+  main { padding: 22px 18px 32px; }
+  .update-banner { width: calc(100% - 36px); margin: 12px 18px 0; }
+}

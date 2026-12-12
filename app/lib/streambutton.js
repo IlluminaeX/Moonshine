@@ -61,6 +61,8 @@ function bounds() {
   return { x: x + SIZE / 2 - WIN_W / 2, y: y + SIZE / 2 - WIN_H / 2, width: WIN_W, height: WIN_H };
 }
 
+let wantShown = false;
+
 function create() {
   area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
   expanded = false;
@@ -83,7 +85,7 @@ function create() {
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   win.on('closed', () => { win = null; lastSent = ''; });
-  win.webContents.once('did-finish-load', () => win && !win.isDestroyed() && win.showInactive());
+  win.webContents.once('did-finish-load', () => win && !win.isDestroyed() && wantShown && win.showInactive());
   win.loadFile(path.join(__dirname, '..', 'renderer', 'streambutton.html'));
 }
 
@@ -115,16 +117,25 @@ function tick() {
   const streaming = deps.isStreaming();
   if (!streaming) { playerRect = null; playerFront = false; pinned = false; hidden = false; peek = false; }
   const on = streaming ? (shown() || peek) && playerFront : Boolean(deps.calls.view() && deps.mainHidden());
-  if (!on) {
+  // While streaming the window stays loaded but hidden, so the panel is already filled in when it is shown again
+  if (!on && !(streaming && playerRect)) {
     if (win && !win.isDestroyed()) win.destroy();
     win = null;
+    expanded = false; // a closed window has no open panel (Shift+Esc must open it again next time)
     lastSent = '';
     return;
   }
+  wantShown = on;
   if (!win) create();
   if (win && !win.isDestroyed()) {
-    if (!dragFrom) win.setBounds(bounds()); // (while it is dragged the drag decides where it is)
-    win.setAlwaysOnTop(true, 'screen-saver'); // a full-screen stream can pull itself back to the front (moveTop() could minimise it)
+    if (!on) expanded = false;
+    if (!on) {
+      if (win.isVisible()) { win.hide(); win.setIgnoreMouseEvents(true, { forward: true }); }
+    } else {
+      if (!dragFrom) win.setBounds(bounds()); // (while it is dragged the drag decides where it is)
+      win.setAlwaysOnTop(true, 'screen-saver'); // a full-screen stream can pull itself back to the front (moveTop() could minimise it)
+      if (!win.isVisible() && !win.webContents.isLoading()) win.showInactive();
+    }
     const text = JSON.stringify(snapshot());
     if (text !== lastSent && !win.webContents.isLoading()) {
       lastSent = text;
@@ -170,6 +181,7 @@ ipcMain.handle('streambutton:call', async (event, username) => {
   const inFriendCall = deps.calls.view() && deps.calls.view().kind === 'friend';
   return inFriendCall ? deps.calls.invite(String(username)) : deps.calls.start([String(username)]);
 });
+ipcMain.handle('streambutton:avatar', (event, username, version) => (mine(event) ? deps.avatar(String(username), String(version)) : null));
 ipcMain.handle('streambutton:boost', (event, value) => { if (mine(event)) return deps.setBoost(Number(value)); });
 ipcMain.handle('streambutton:control', (event, name, on) => { if (mine(event)) deps.setControl(String(name), on); });
 ipcMain.handle('streambutton:open', (event) => { if (mine(event)) deps.openMoonshine(); });
@@ -205,10 +217,16 @@ function toggleHidden() {
   tick();
 }
 
+// A new stream starts with the button as the setting says, whatever was done with it in the last one
+function reset() { pinned = false; hidden = false; peek = false; expanded = false; }
+
+// Shift+Esc on a PC where the viewer keeps their own mouse: open the panel, or close it when it is open
+function toggleOpen() { setOpen(!expanded); }
+
 function shutdown() {
   clearInterval(timer);
   if (win && !win.isDestroyed()) win.destroy();
   win = null;
 }
 
-module.exports = { init, shutdown, setOpen, setPlayerRect, toggleHidden, refresh: tick };
+module.exports = { init, shutdown, setOpen, toggleOpen, reset, setPlayerRect, toggleHidden, refresh: tick };

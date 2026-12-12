@@ -186,6 +186,14 @@ function watchWindow() {
   }, 4000);
 }
 
+/** The party goes on, but people in it see the whole PC again (still with a controller only). */
+async function stopWindowShare() {
+  if (!hosted || !hosted.hwnd) return;
+  await deps.apollo.setWindowShare(0).catch(() => {});
+  clearInterval(windowTimer);
+  hosted.hwnd = 0;
+}
+
 async function forgetHosted() {
   if (hosted && hosted.hwnd) await deps.apollo.setWindowShare(0).catch(() => {});
   clearInterval(windowTimer);
@@ -355,5 +363,5 @@ async function shutdown() {
 
 module.exports = {
   init, state, parties, open, close, answer, kick, mute, localParty, localChat, join, leave, play, report, say,
-  memberOk, live, memberSettings, rememberDevice, onMessage, shutdown, hostedParty: () => hosted,
+  memberOk, live, memberSettings, rememberDevice, onMessage, shutdown, hostedParty: () => hosted, stopWindowShare,
 };

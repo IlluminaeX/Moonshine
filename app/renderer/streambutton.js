@@ -7,6 +7,30 @@ let state = null;
 let idle = null;
 let height = 0; // the panel's height the window was last asked for
 let picking = false; // the list of friends to call is open
+let callError = ''; // why the last call attempt didn't start
+
+/** A friend's round picture: their profile picture when they have one, else their first letter. */
+function face(f) {
+  const a = document.createElement('span');
+  a.className = 'sb-face';
+  a.textContent = ((f.nickname || f.username).trim()[0] || '?').toUpperCase();
+  const hue = [...f.username].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
+  a.style.background = `linear-gradient(135deg, hsl(${hue} 70% 55%), hsl(${(hue + 40) % 360} 75% 35%))`;
+  if (f.avatar) {
+    api.avatar(f.username, f.avatar).then((url) => {
+      if (url) { a.textContent = ''; a.style.background = `center / cover no-repeat url(${url})`; }
+    }).catch(() => {});
+  }
+  return a;
+}
+
+async function callFriend(username) {
+  picking = false;
+  callError = '';
+  paint();
+  const res = await api.call(username).catch((e) => ({ ok: false, message: e.message }));
+  if (res && res.ok === false) { callError = res.message || 'The call didn’t start.'; paint(); }
+}
 
 // The window covers a big empty area, so clicks pass through it except over the moon and the panel
 let over = false;
@@ -75,15 +99,40 @@ function paintCall() {
   }
   if (state.friends.length && (!call || call.kind === 'friend')) {
     // A list in the panel, not a drop-down: this window never takes focus, so a native menu can't open
-    rows.push(button(call ? 'Add a friend…' : 'Call a friend…', 'Call a friend', () => { picking = !picking; paint(); }));
-    if (picking) {
-      const list = document.createElement('div');
-      list.className = 'sb-friends';
-      list.append(...state.friends.map((f) => button(f.nickname || f.username, '', () => { picking = false; api.call(f.username); })));
-      rows.push(list);
-    }
+    rows.push(button(call ? 'Add a friend' : 'Call a friend', 'Pick a friend to call', () => { picking = true; callError = ''; paint(); }, 'sb-callbtn'));
+  }
+  if (callError) {
+    const err = document.createElement('div');
+    err.className = 'sb-error';
+    err.textContent = callError;
+    rows.push(err);
   }
   box.replaceChildren(...rows);
+}
+
+/** The friend picker takes the panel's place, with a picture and a name for each friend, so it never grows past the window. */
+function paintPicker() {
+  const list = document.createElement('div');
+  list.className = 'sb-picker';
+  const head = document.createElement('div');
+  head.className = 'sb-picker-head';
+  head.append(button('←', 'Back', () => { picking = false; paint(); }, 'secondary sb-small'), Object.assign(document.createElement('div'), { textContent: 'Who do you want to call?' }));
+  list.append(head);
+  for (const f of state.friends) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'sb-friend';
+    const name = document.createElement('span');
+    name.className = 'sb-friend-name';
+    name.textContent = f.nickname || f.username;
+    const ring = document.createElement('span');
+    ring.className = 'sb-ring';
+    ring.textContent = 'Call';
+    row.append(face(f), name, ring);
+    row.addEventListener('click', () => callFriend(f.username));
+    list.append(row);
+  }
+  $('#sb-picker').replaceChildren(list);
 }
 
 function paint() {
@@ -94,6 +143,10 @@ function paint() {
   $('#sb-dot').classList.toggle('hidden', !state.call);
   $('#sb-dot').classList.toggle('talking', Boolean(state.call && state.call.speaking));
   if (!state.expanded) return;
+  if (picking && !state.friends.length) picking = false;
+  $('#sb-main').classList.toggle('hidden', picking);
+  $('#sb-picker').classList.toggle('hidden', !picking);
+  if (picking) paintPicker();
   $('#sb-title').textContent = !state.streaming ? 'Voice call' : state.app ? `${state.app} on ${state.host}` : 'Streaming';
   for (const id of ['sb-boost-row', 'sb-end', 'sb-options', 'sb-hide']) $(`#${id}`).classList.toggle('hidden', !state.streaming);
   for (const chip of document.querySelectorAll('.sb-chip')) {
@@ -104,6 +157,7 @@ function paint() {
   }
   const slider = $('#sb-boost');
   if (document.activeElement !== slider) slider.value = state.boost || 1;
+  showBoost();
   paintCall();
   // The window grows to fit its panel
   requestAnimationFrame(() => {
@@ -139,7 +193,8 @@ $('#sb-orb').addEventListener('dblclick', () => api.resetSpot());
 for (const chip of document.querySelectorAll('.sb-chip')) chip.addEventListener('click', () => api.control(chip.dataset.control, !state[chip.dataset.control]));
 $('#sb-hide').addEventListener('click', () => api.hide());
 $('#sb-close').addEventListener('click', () => { picking = false; api.expand(false); });
-$('#sb-boost').addEventListener('input', (e) => api.boost(Number(e.target.value)));
+const showBoost = () => { $('#sb-boost-value').textContent = `${Number($('#sb-boost').value)}×`; };
+$('#sb-boost').addEventListener('input', (e) => { showBoost(); api.boost(Number(e.target.value)); });
 $('#sb-open').addEventListener('click', () => api.open());
 $('#sb-end').addEventListener('click', () => api.end());
 awake();

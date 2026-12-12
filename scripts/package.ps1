@@ -81,6 +81,21 @@ if ($items.Count -eq 1 -and $items[0].PSIsContainer) {
     Remove-Item $items[0].FullName
 }
 
+# The host program gets Moonshine's icon and name too, so Task Manager doesn't show Apollo's (internal names stay).
+$hostExe = Join-Path $apollo 'sunshine.exe'
+if (Test-Path $hostExe) {
+    & (Join-Path $root 'app\node_modules\rcedit\bin\rcedit-x64.exe') $hostExe `
+        --set-icon (Join-Path $root 'app\assets\moonshine.ico') `
+        --set-file-version $winVersion --set-product-version $winVersion `
+        --set-version-string ProductVersion $version `
+        --set-version-string ProductName 'Moonshine' `
+        --set-version-string FileDescription 'Moonshine Host' `
+        --set-version-string CompanyName 'Moonshine' `
+        --set-version-string InternalName 'Moonshine Host' `
+        --set-version-string LegalCopyright 'GPL-3.0'
+    if ($LASTEXITCODE -ne 0) { throw 'rcedit failed on the host program' }
+}
+
 # Licences ship with the installer.
 Copy-Item -Recurse (Join-Path $root 'LICENSES') (Join-Path $moonshine 'LICENSES')
 

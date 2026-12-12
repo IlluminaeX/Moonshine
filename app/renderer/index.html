@@ -24,19 +24,19 @@
 
   <nav class="sidebar">
     <div class="brand"><img src="../assets/moonshine.png" alt=""><span>Moonshine</span></div>
-    <button class="tab active" data-tab="friends">
+    <button class="tab active" data-tab="friends" title="Friends">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="m10 8.5 4 2-4 2z" fill="currentColor"/></svg>
       <span>Friends</span>
     </button>
-    <button class="tab" data-tab="arcade">
+    <button class="tab" data-tab="arcade" title="Arcade">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="8" width="20" height="11" rx="4"/><path d="M7 11v5M4.5 13.5h5"/><circle cx="15.5" cy="12.5" r="1" fill="currentColor"/><circle cx="18" cy="15" r="1" fill="currentColor"/></svg>
       <span>Arcade</span>
     </button>
-    <button class="tab" data-tab="settings">
+    <button class="tab" data-tab="settings" title="Settings">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
       <span>Settings</span>
     </button>
-    <button class="tab" data-tab="beta">
+    <button class="tab" data-tab="beta" title="Beta">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2.2h12.4a1.5 1.5 0 0 0 1.3-2.2L14 9V3"/><path d="M7.5 15h9"/></svg>
       <span>Beta</span>
     </button>
@@ -72,6 +72,13 @@
           <label class="check small" title="No notifications, invites to play are answered “not now”, and nobody can stream from this PC until you turn it off."><input type="checkbox" id="dnd"> Do not disturb</label>
         </div>
         <p class="hint">Your PCs and your friends’ PCs. Add friends by username. Press Connect on a PC for its games.</p>
+        <div id="share-panel" class="panel share-panel hidden">
+          <div class="share-text">
+            <div class="label">Sharing one app</div>
+            <div id="share-title" class="hint"></div>
+          </div>
+          <button type="button" id="share-whole" class="secondary">Share whole PC</button>
+        </div>
         <div id="guests-panel" class="panel guests-panel hidden">
           <div class="label">Guests</div>
           <div id="guests" class="guests"></div>
@@ -236,20 +243,6 @@
             <option value="settings">Settings</option>
           </select>
         </label>
-        <div class="diagnostics-row">
-          <div>
-            <div class="diagnostics-title">Report a problem</div>
-            <div class="hint">Tell us what went wrong. Moonshine sends your note with the same scrubbed info as the log, so you don’t have to find or attach anything.</div>
-          </div>
-          <button type="button" id="send-problem" class="secondary">Report</button>
-        </div>
-        <div class="diagnostics-row">
-          <div>
-            <div class="diagnostics-title">Repair Moonshine</div>
-            <div class="hint">Downloads Moonshine again and puts back anything that’s missing or broken, such as the host. Your friends, settings and paired devices stay. Moonshine closes and reopens.</div>
-          </div>
-          <button type="button" id="repair-moonshine" class="secondary">Repair</button>
-        </div>
       </div>
       <h2 class="settings-heading">Notifications</h2>
       <div class="panel notify-panel">
@@ -284,7 +277,7 @@
           </div>
           <div id="pane-hosting" class="pane hidden" data-pane="hosting">
       <h2 class="settings-heading">Hosting</h2>
-      <p class="hint">Moonshine hosts this PC whenever it is open. Turn on Do not disturb on the Friends tab to close it to everyone.</p>
+      <p class="hint">Moonshine hosts this PC whenever it is open. Do not disturb (Friends tab) keeps anyone new out: people already streaming stay, and so do people you invite by link or into an Arcade party.</p>
       <div id="bandwidth-panel" class="panel bandwidth-panel">
         <div>
           <div class="label">Upload limit</div>
@@ -298,6 +291,19 @@
         <div class="speed-test" data-kind="upload">
           <button type="button" class="secondary small-button speed-run">Test my upload</button>
           <div class="speed-result hidden" role="status"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>New devices</h2>
+        <p class="hint">What a device can do the first time it pairs with this PC. Manage each person from the gear on their card in the Friends tab.</p>
+        <div class="detail-row new-device-perm">
+          <label for="new-device-perm" class="detail-label">New devices can</label>
+          <select id="new-device-perm">
+            <option value="controller">Start apps, use a controller, send files (asks first)</option>
+            <option value="full">Start apps, full control, clipboard and files</option>
+            <option value="watch">Only watch</option>
+          </select>
         </div>
       </div>
 
@@ -329,16 +335,23 @@
           <button id="save-audio">Apply</button>
         </div>
       </div>
-      <div class="panel">
-        <h2>New devices</h2>
-        <p class="hint">What a device can do the first time it pairs with this PC. Manage each person from the gear on their card in the Friends tab.</p>
-        <div class="detail-row new-device-perm">
-          <label for="new-device-perm" class="detail-label">New devices can</label>
-          <select id="new-device-perm">
-            <option value="controller">Start apps, use a controller, send files (asks first)</option>
-            <option value="full">Start apps, full control, clipboard and files</option>
-            <option value="watch">Only watch</option>
-          </select>
+          </div>
+          <div id="pane-help" class="pane hidden" data-pane="help">
+      <h2 class="settings-heading">Help and repair</h2>
+      <div class="panel toggles">
+        <div class="diagnostics-row">
+          <div>
+            <div class="diagnostics-title">Report a problem</div>
+            <div class="hint">Tell us what went wrong. Moonshine sends your note with the same scrubbed info as the log, so you don’t have to find or attach anything.</div>
+          </div>
+          <button type="button" id="send-problem" class="secondary">Report</button>
+        </div>
+        <div class="diagnostics-row">
+          <div>
+            <div class="diagnostics-title">Repair Moonshine</div>
+            <div class="hint">Downloads Moonshine again and puts back anything that’s missing or broken, such as the host. Your friends, settings and paired devices stay. Moonshine closes and reopens.</div>
+          </div>
+          <button type="button" id="repair-moonshine" class="secondary">Repair</button>
         </div>
       </div>
           </div>
@@ -734,7 +747,7 @@
 <div id="invite-dialog" class="overlay hidden">
   <div class="dialog">
     <h2>Invite <span id="invite-who"></span></h2>
-    <p class="hint">Show them your whole PC, or just one window. With one window they only get a controller, and nobody else can join your stream until you stop.</p>
+    <p class="hint">Show them your whole PC, or just one window. With one window, everyone who joins sees only it: invited friends get a controller, and nobody can leave it with Alt+Tab or the Windows key. “Share whole PC” on the Friends tab ends it.</p>
     <label>What they see <select id="invite-window"></select></label>
     <div class="actions"><button id="invite-send">Invite</button><button id="invite-cancel" class="secondary">Cancel</button></div>
   </div>

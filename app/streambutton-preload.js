@@ -17,5 +17,6 @@ contextBridge.exposeInMainWorld('moonshineButton', {
   drag: invoke('streambutton:drag'),
   dragEnd: invoke('streambutton:dragEnd'),
   hide: invoke('streambutton:hide'),
+  avatar: invoke('streambutton:avatar'),
   resetSpot: invoke('streambutton:resetSpot'),
 });

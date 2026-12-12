@@ -7,6 +7,10 @@ contextBridge.exposeInMainWorld('moonshine', {
   refocus: () => ipcRenderer.send('app:refocus'),
   whatsNew: invoke('app:whatsNew'),
   whatsNewSeen: invoke('app:whatsNewSeen'),
+  share: {
+    state: invoke('share:state'),
+    wholePc: invoke('share:wholePc'),
+  },
   host: {
     status: invoke('host:status'),
     setService: invoke('host:setService'),

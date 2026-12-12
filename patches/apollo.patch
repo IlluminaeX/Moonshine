@@ -1,3 +1,15 @@
+diff --git a/cmake/packaging/windows.cmake b/cmake/packaging/windows.cmake
+index 5170111d..442ba211 100644
+--- a/cmake/packaging/windows.cmake
++++ b/cmake/packaging/windows.cmake
+@@ -24,6 +24,7 @@ install(TARGETS audio-info RUNTIME DESTINATION "tools" COMPONENT audio)
+ 
+ # Mandatory tools
+ install(TARGETS sunshinesvc RUNTIME DESTINATION "tools" COMPONENT application)
++install(TARGETS moonshine-capture RUNTIME DESTINATION "tools" COMPONENT application)  # Moonshine
+ 
+ # Drivers
+ install(DIRECTORY "${SUNSHINE_SOURCE_ASSETS_DIR}/windows/drivers/sudovda"
 diff --git a/src/config.cpp b/src/config.cpp
 index f30596d5..3c32b8c5 100644
 --- a/src/config.cpp
@@ -762,7 +774,7 @@ index 1617b7c6..bcbdfa23 100644
  
  }  // namespace mail
 diff --git a/src/input.cpp b/src/input.cpp
-index 6c03d0d3..d7b3a7d8 100644
+index 6c03d0d3..34754aa5 100644
 --- a/src/input.cpp
 +++ b/src/input.cpp
 @@ -13,6 +13,7 @@ extern "C" {
@@ -794,7 +806,23 @@ index 6c03d0d3..d7b3a7d8 100644
  
        return;
      }
-@@ -844,7 +850,7 @@ namespace input {
+@@ -552,7 +558,14 @@ namespace input {
+       touch_port.env_height
+     };
+ 
+-    platf::abs_mouse(platf_input, abs_port, tpcoords->first, tpcoords->second);
++    // Moonshine: one shared window fills the viewer's picture, so their point is turned into the same spot on it
++    float abs_x = tpcoords->first, abs_y = tpcoords->second;
++    if (platf::window_share_get() &&
++        !platf::window_share_map_point(abs_x, abs_y, (float) touch_port.env_width, (float) touch_port.env_height, touch_port.offset_x, touch_port.offset_y)) {
++      return;
++    }
++
++    platf::abs_mouse(platf_input, abs_port, abs_x, abs_y);
+   }
+ 
+   void passthrough(std::shared_ptr<input_t> &input, PNV_MOUSE_BUTTON_PACKET packet) {
+@@ -844,7 +857,7 @@ namespace input {
        return;
      }
  
@@ -803,7 +831,7 @@ index 6c03d0d3..d7b3a7d8 100644
        BOOST_LOG(warning) << "ControllerNumber already allocated ["sv << packet->controllerNumber << ']';
        return;
      }
-@@ -854,6 +860,7 @@ namespace input {
+@@ -854,6 +867,7 @@ namespace input {
        util::endian::little(packet->capabilities),
        util::endian::little(packet->supportedButtonFlags),
      };
@@ -811,7 +839,7 @@ index 6c03d0d3..d7b3a7d8 100644
  
      auto id = alloc_id(gamepadMask);
      if (id < 0) {
-@@ -1091,6 +1098,11 @@ namespace input {
+@@ -1091,6 +1105,11 @@ namespace input {
  
      auto &gamepad = input->gamepads[packet->controllerNumber];
  
@@ -823,7 +851,7 @@ index 6c03d0d3..d7b3a7d8 100644
      // If this is an event for a new gamepad, create the gamepad now. Ideally, the client would
      // send a controller arrival instead of this but it's still supported for legacy clients.
      if ((packet->activeGamepadMask & (1 << packet->controllerNumber)) && gamepad.id < 0) {
-@@ -1474,6 +1486,128 @@ namespace input {
+@@ -1474,6 +1493,128 @@ namespace input {
      }
    }
  
@@ -952,22 +980,46 @@ index 6c03d0d3..d7b3a7d8 100644
    /**
     * @brief Called on a thread pool thread to process an input message.
     * @param input The input context pointer.
-@@ -1522,23 +1656,55 @@ namespace input {
+@@ -1522,23 +1663,79 @@ namespace input {
      // Print the final input packet
      input::print((void *) payload);
  
-+    // Moonshine: in a shared-window room guests get a controller only (a mouse or keyboard could reach other windows)
++    // Moonshine: while one window is shared, a viewer's mouse and keyboard (when they have those permissions) only
++    // reach that window: nothing goes through while another program is in front, clicks only land on it, the
++    // pointer is kept over it, and keys that would leave it (Windows key, Alt+Tab, Alt+F4...) are dropped.
++    // Releases always go through, so nothing is left held down. Touch and pen are off (they'd land anywhere).
++    bool keep_cursor_inside = false;
 +    if (platf::window_share_get()) {
-+      switch (util::endian::little(payload->magic)) {
++      const auto magic = util::endian::little(payload->magic);
++      const bool in_front = platf::window_share_view().shown;
++      switch (magic) {
 +        case MOUSE_MOVE_REL_MAGIC_GEN5:
 +        case MOUSE_MOVE_ABS_MAGIC:
++          if (!in_front) {
++            return;
++          }
++          keep_cursor_inside = true;
++          break;
 +        case MOUSE_BUTTON_DOWN_EVENT_MAGIC_GEN5:
-+        case MOUSE_BUTTON_UP_EVENT_MAGIC_GEN5:
 +        case SCROLL_MAGIC_GEN5:
 +        case SS_HSCROLL_MAGIC:
++          if (!platf::window_share_cursor_inside()) {
++            return;
++          }
++          break;
 +        case KEY_DOWN_EVENT_MAGIC:
-+        case KEY_UP_EVENT_MAGIC:
++          {
++            auto key = (PNV_KEYBOARD_PACKET) payload;
++            if (!in_front || !platf::window_share_key_allowed(key->keyCode & 0x00FF, key->modifiers)) {
++              return;
++            }
++            break;
++          }
 +        case UTF8_TEXT_EVENT_MAGIC:
++          if (!in_front) {
++            return;
++          }
++          break;
 +        case SS_TOUCH_MAGIC:
 +        case SS_PEN_MAGIC:
 +          return;
@@ -1013,10 +1065,15 @@ index 6c03d0d3..d7b3a7d8 100644
          break;
        case KEY_DOWN_EVENT_MAGIC:
        case KEY_UP_EVENT_MAGIC:
-@@ -1571,12 +1737,89 @@ namespace input {
+@@ -1569,6 +1766,55 @@ namespace input {
+         passthrough(input, (PSS_CONTROLLER_BATTERY_PACKET) payload);
+         break;
      }
-   }
- 
++    if (keep_cursor_inside) {
++      platf::window_share_keep_cursor_inside();  // Moonshine
++    }
++  }
++
 +  /**
 +   * @brief Moonshine: the smallest buffer a given input packet type can legitimately be, so a short or
 +   * forged packet is dropped before anything reads fields past its actual length. Every passthrough()
@@ -1061,11 +1118,10 @@ index 6c03d0d3..d7b3a7d8 100644
 +      default:
 +        return 0;
 +    }
-+  }
-+
+   }
+ 
    /**
-    * @brief Called on the control stream thread to queue an input message.
-    * @param input The input context pointer.
+@@ -1577,6 +1823,37 @@ namespace input {
     * @param input_data The input message.
     */
    void passthrough(std::shared_ptr<input_t> &input, std::vector<std::uint8_t> &&input_data, const crypto::PERM& permission) {
@@ -1103,7 +1159,7 @@ index 6c03d0d3..d7b3a7d8 100644
      // No input permissions at all
      if (!(permission & crypto::PERM::_all_inputs)) {
        return;
-@@ -1643,6 +1886,96 @@ namespace input {
+@@ -1643,6 +1920,96 @@ namespace input {
      task_pool.push(passthrough_next_message, input);
    }
  
@@ -1608,7 +1664,7 @@ index a4615a84..109b3e6f 100644
      uint32_t minimum_api_version = 0;
  
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index e6df1c0b..3ec02c70 100644
+index e6df1c0b..8cf5f55c 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -6,9 +6,19 @@
@@ -2768,20 +2824,24 @@ index e6df1c0b..3ec02c70 100644
    void launch(bool &host_audio, resp_https_t response, req_https_t request) {
      print_req<SunshineHTTPS>(request);
  
-@@ -1192,6 +2207,39 @@ namespace nvhttp {
+@@ -1166,6 +2181,13 @@ namespace nvhttp {
+     auto appid = util::from_view(appid_str);
+     auto current_appid = proc::proc.running();
+     auto current_app_uuid = proc::proc.get_running_app_uuid();
++    // Moonshine: while one window is shared everyone who connects joins what's running (and sees that window),
++    // whatever they asked for: starting something else would end the share for everyone
++    if (platf::window_share_get() && current_appid > 0) {
++      appid = current_appid;
++      appid_str = std::to_string(current_appid);
++      appuuid_str = current_app_uuid;
++    }
+     bool is_input_only = config::input.enable_input_only_mode && (appid == proc::input_only_app_id || (appuuid_str == REMOTE_INPUT_UUID));
+ 
+     auto named_cert_p = get_verified_cert(request);
+@@ -1192,6 +2214,29 @@ namespace nvhttp {
  
        return;
      }
-+
-+    // Moonshine: while a window is shared the host is running a room: only devices limited to one app (the
-+    // room's guests) may join, and everybody else is told where they are.
-+    if (platf::window_share_get() && named_cert_p->only_app.empty() && named_cert_p->uuid != http::unique_id) {
-+      tree.put("root.resume", 0);
-+      tree.put("root.<xmlattr>.status_code", 403);
-+      tree.put("root.<xmlattr>.status_message", "The host is hosting a room right now. Join the room in Moonshine's Arcade tab to play along.");
-+
-+      return;
-+    }
 +
 +    // Moonshine: a device limited to one app can only start or join that app: not the desktop, input-only
 +    // mode, the terminate entry or anything else, however the request names it.
@@ -2808,7 +2868,7 @@ index e6df1c0b..3ec02c70 100644
      if (
        args.find("rikey"s) == std::end(args) ||
        args.find("rikeyid"s) == std::end(args) ||
-@@ -1267,7 +2315,8 @@ namespace nvhttp {
+@@ -1267,7 +2312,8 @@ namespace nvhttp {
          }
        }
      } else if (appid > 0 || !appuuid_str.empty()) {
@@ -2818,18 +2878,10 @@ index e6df1c0b..3ec02c70 100644
          // We're basically resuming the same app
  
          BOOST_LOG(debug) << "Resuming app [" << proc::proc.get_last_run_app_name() << "] from launch app path...";
-@@ -1368,6 +2417,23 @@ namespace nvhttp {
+@@ -1368,6 +2414,15 @@ namespace nvhttp {
        return;
      }
  
-+    if (platf::window_share_get() && named_cert_p->only_app.empty() && named_cert_p->uuid != http::unique_id) {
-+      tree.put("root.resume", 0);
-+      tree.put("root.<xmlattr>.status_code", 403);
-+      tree.put("root.<xmlattr>.status_message", "The host is hosting a room right now. Join the room in Moonshine's Arcade tab to play along.");
-+
-+      return;
-+    }
-+
 +    // Moonshine: a device limited to one app can only join that app, never whatever else is running.
 +    if (!named_cert_p->only_app.empty() && proc::proc.get_running_app_uuid() != named_cert_p->only_app) {
 +      tree.put("root.resume", 0);
@@ -2842,7 +2894,7 @@ index e6df1c0b..3ec02c70 100644
      auto args = request->parse_query_string();
      if (
        args.find("rikey"s) == std::end(args) ||
-@@ -1380,13 +2446,13 @@ namespace nvhttp {
+@@ -1380,13 +2435,13 @@ namespace nvhttp {
        return;
      }
  
@@ -2861,10 +2913,19 @@ index e6df1c0b..3ec02c70 100644
      auto launch_session = make_launch_session(host_audio, false, args, named_cert_p);
  
      if (!proc::proc.allow_client_commands || !named_cert_p->allow_client_commands) {
-@@ -1462,6 +2528,15 @@ namespace nvhttp {
+@@ -1462,6 +2517,24 @@ namespace nvhttp {
        return;
      }
  
++    // Moonshine: while one window is shared, nobody watching can close what's running (it would end the share for everyone)
++    if (platf::window_share_get()) {
++      tree.put("root.cancel", 0);
++      tree.put("root.<xmlattr>.status_code", 403);
++      tree.put("root.<xmlattr>.status_message", "That PC is sharing one app right now, so it can't be closed from here");
++
++      return;
++    }
++
 +    // Moonshine: a device limited to one app can only quit that app.
 +    if (!named_cert_p->only_app.empty() && proc::proc.running() > 0 && proc::proc.get_running_app_uuid() != named_cert_p->only_app) {
 +      tree.put("root.cancel", 0);
@@ -2877,7 +2938,7 @@ index e6df1c0b..3ec02c70 100644
      tree.put("root.cancel", 1);
      tree.put("root.<xmlattr>.status_code", 200);
  
-@@ -1702,15 +2777,24 @@ namespace nvhttp {
+@@ -1702,15 +2775,24 @@ namespace nvhttp {
      https_server.resource["^/pair$"]["GET"] = pair<SunshineHTTPS>;
      https_server.resource["^/applist$"]["GET"] = applist;
      https_server.resource["^/appasset$"]["GET"] = appasset;
@@ -2906,7 +2967,7 @@ index e6df1c0b..3ec02c70 100644
  
      https_server.config.reuse_address = true;
      https_server.config.address = net::af_to_any_address_string(address_family);
-@@ -1719,6 +2803,12 @@ namespace nvhttp {
+@@ -1719,6 +2801,12 @@ namespace nvhttp {
      http_server.default_resource["GET"] = not_found<SimpleWeb::HTTP>;
      http_server.resource["^/serverinfo$"]["GET"] = serverinfo<SimpleWeb::HTTP>;
      http_server.resource["^/pair$"]["GET"] = pair<SimpleWeb::HTTP>;
@@ -2919,7 +2980,7 @@ index e6df1c0b..3ec02c70 100644
  
      http_server.config.reuse_address = true;
      http_server.config.address = net::af_to_any_address_string(address_family);
-@@ -1814,7 +2904,9 @@ namespace nvhttp {
+@@ -1814,7 +2902,9 @@ namespace nvhttp {
      const crypto::PERM newPerm,
      const bool enable_legacy_ordering,
      const bool allow_client_commands,
@@ -2930,7 +2991,7 @@ index e6df1c0b..3ec02c70 100644
    ) {
      find_and_udpate_session_info(uuid, name, newPerm);
  
-@@ -1831,6 +2923,10 @@ namespace nvhttp {
+@@ -1831,6 +2921,10 @@ namespace nvhttp {
          named_cert_p->enable_legacy_ordering = enable_legacy_ordering;
          named_cert_p->allow_client_commands = allow_client_commands;
          named_cert_p->always_use_virtual_display = always_use_virtual_display;
@@ -3068,7 +3129,7 @@ index 6d2c6e06..1f11ad04 100644
 +  nlohmann::json shared_files();
  }  // namespace nvhttp
 diff --git a/src/platform/common.h b/src/platform/common.h
-index 2073d593..172ec9e5 100644
+index 2073d593..941e5366 100644
 --- a/src/platform/common.h
 +++ b/src/platform/common.h
 @@ -6,6 +6,8 @@
@@ -3080,7 +3141,7 @@ index 2073d593..172ec9e5 100644
  #include <filesystem>
  #include <functional>
  #include <mutex>
-@@ -755,6 +757,56 @@ namespace platf {
+@@ -755,6 +757,74 @@ namespace platf {
     * @examples_end
     */
    util::point_t get_mouse_loc(input_t &input);
@@ -3104,9 +3165,9 @@ index 2073d593..172ec9e5 100644
 +
 +  /**
 +   * @brief Moonshine: share one window instead of the whole screen (Arcade parties and invites).
-+   * 0 = the whole screen. While a window is shared, only that window is captured (letterboxed on black, never
-+   * the rest of the screen), guests get controller input only, the host's own sound keeps playing, and only
-+   * devices limited to one app may start or join a session. Changing it makes a running capture start over.
++   * 0 = the whole screen. While a window is shared, only that window is sent (everything else black, and frozen
++   * while another program is in front of it), guests' mouse and keyboard only reach that window, the host's own
++   * sound keeps playing, and every session joins the running app. Changing it makes a running capture start over.
 +   */
 +  inline std::atomic<std::uint64_t> &window_share_target() {
 +    static std::atomic<std::uint64_t> target {0};
@@ -3134,10 +3195,28 @@ index 2073d593..172ec9e5 100644
 +  /// The windows a person could share: visible, titled, top-level, not hidden or minimised away.
 +  std::vector<shareable_window_t> list_shareable_windows();
 +
++  /// Moonshine: where the shared window is, in screen pixels. `shown` is false while it can't be shown: closed,
++  /// minimised, or another program is in front of it (then guests keep seeing the last picture of it).
++  struct window_share_view_t {
++    bool shown = false;
++    long left = 0, top = 0, right = 0, bottom = 0;
++  };
++  window_share_view_t window_share_view();
++  /// Moonshine: true when the pointer is over the shared window (and it can be shown).
++  bool window_share_cursor_inside();
++  /// Moonshine: turn a point in the frame viewers see (the window scaled to fill it) into a point on the display
++  /// that frame comes from (`display_offset_*`: the display's place on the desktop, as in touch_port_t).
++  bool window_share_map_point(float &x, float &y, float frame_width, float frame_height, int display_offset_x, int display_offset_y);
++  /// Moonshine: move the pointer back over the shared window when a guest pushed it outside.
++  void window_share_keep_cursor_inside();
++  /// Moonshine: false for keys that would leave the shared window: the Windows keys, Alt+Tab, Alt+Esc, Ctrl+Esc,
++  /// Alt+F4, Alt+Space. `modifiers` are the packet's (shift 1, ctrl 2, alt 4).
++  bool window_share_key_allowed(std::uint16_t vk, std::uint8_t modifiers);
++
    void move_mouse(input_t &input, int deltaX, int deltaY);
    void abs_mouse(input_t &input, const touch_port_t &touch_port, float x, float y);
    void button_mouse(input_t &input, int button, bool release);
-@@ -827,7 +879,7 @@ namespace platf {
+@@ -827,7 +897,7 @@ namespace platf {
     */
    platform_caps::caps_t get_capabilities();
  
@@ -3761,10 +3840,38 @@ index b6853e4a..e3d22c65 100644
      float *sample_buf_pos;
      int channels;
 diff --git a/src/platform/windows/display.h b/src/platform/windows/display.h
-index 74c4be7c..7652e78f 100644
+index 74c4be7c..5e827c83 100644
 --- a/src/platform/windows/display.h
 +++ b/src/platform/windows/display.h
-@@ -349,6 +349,21 @@ namespace platf::dxgi {
+@@ -163,6 +163,9 @@ namespace platf::dxgi {
+     factory1_t factory;
+     adapter_t adapter;
+     output_t output;
++    int moonshine_share_generation = ::platf::window_share_generation().load();  // Moonshine: the window share this capture was made for
++    /** Moonshine: while a window is shared, where it is on this display; false when it can't be shown right now. */
++    bool moonshine_share_rect(RECT &rect);
+     device_t device;
+     device_ctx_t device_ctx;
+     DXGI_RATIONAL display_refresh_rate;
+@@ -308,6 +311,7 @@ namespace platf::dxgi {
+ 
+     duplication_t dup;
+     cursor_t cursor;
++    bool share_seen = false;  ///< Moonshine: a picture of the shared window was sent already
+   };
+ 
+   /**
+@@ -335,6 +339,9 @@ namespace platf::dxgi {
+     texture2d_t old_surface_delayed_destruction;
+     std::chrono::steady_clock::time_point old_surface_timestamp;
+     std::variant<std::monostate, texture2d_t, std::shared_ptr<platf::img_t>> last_frame_variant;
++
++    texture2d_t share_canvas;  ///< Moonshine: the frame with only the shared window, scaled to fill it
++    std::shared_ptr<void> share_scaler;  ///< Moonshine: moonshine_share::scaler_t (share_scaler.h)
+   };
+ 
+   /**
+@@ -349,6 +356,29 @@ namespace platf::dxgi {
      SRWLOCK frame_lock = SRWLOCK_INIT;
      CONDITION_VARIABLE frame_present_cv;
  
@@ -3783,23 +3890,212 @@ index 74c4be7c..7652e78f 100644
 +    bool blanked = false;
 +    void clear_canvas();
 +
++    // Moonshine: the host runs as SYSTEM, where window capture isn't available, so a helper running as the
++    // signed-in user (tools/moonshine-capture.exe) films the window and hands over each frame, already scaled to
++    // fill the display-sized frame, through a shared texture with a keyed mutex
++    std::shared_ptr<boost::process::v1::child> helper;
++    ID3D11Texture2D *helper_frame = nullptr;
++    IDXGIKeyedMutex *helper_handover = nullptr;
++    int start_helper(display_base_t *display, const ::video::config_t &config);
++
      void on_frame_arrived(winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool const &sender, winrt::Windows::Foundation::IInspectable const &);
  
    public:
+diff --git a/src/platform/windows/display_base.cpp b/src/platform/windows/display_base.cpp
+index 7434e4e6..ea1910b2 100644
+--- a/src/platform/windows/display_base.cpp
++++ b/src/platform/windows/display_base.cpp
+@@ -235,6 +235,10 @@ namespace platf::dxgi {
+       if (!factory->IsCurrent()) {
+         return platf::capture_e::reinit;
+       }
++      // Moonshine: a window share started or ended: capture again so the right thing is shown
++      if (moonshine_share_generation != ::platf::window_share_generation().load()) {
++        return platf::capture_e::reinit;
++      }
+ 
+       platf::capture_e status = capture_e::ok;
+       std::shared_ptr<img_t> img_out;
+@@ -978,12 +982,46 @@ namespace platf::dxgi {
+ 
+ }  // namespace platf::dxgi
+ 
++namespace platf::dxgi {
++  bool display_base_t::moonshine_share_rect(RECT &rect) {
++    auto view = ::platf::window_share_view();
++    if (!view.shown || (display_rotation != DXGI_MODE_ROTATION_UNSPECIFIED && display_rotation != DXGI_MODE_ROTATION_IDENTITY)) {
++      return false;
++    }
++    DXGI_OUTPUT_DESC desc;
++    if (FAILED(output->GetDesc(&desc))) {
++      return false;
++    }
++    rect.left = std::clamp<LONG>(view.left - desc.DesktopCoordinates.left, 0, width_before_rotation);
++    rect.top = std::clamp<LONG>(view.top - desc.DesktopCoordinates.top, 0, height_before_rotation);
++    rect.right = std::clamp<LONG>(view.right - desc.DesktopCoordinates.left, 0, width_before_rotation);
++    rect.bottom = std::clamp<LONG>(view.bottom - desc.DesktopCoordinates.top, 0, height_before_rotation);
++    return rect.right > rect.left && rect.bottom > rect.top;
++  }
++}  // namespace platf::dxgi
++
+ namespace platf {
+   /**
+    * Pick a display adapter and capture method.
+    * @param hwdevice_type enables possible use of hardware encoder
+    */
+   std::shared_ptr<display_t> display(mem_type_e hwdevice_type, const std::string &display_name, const video::config_t &config) {
++    // Moonshine: one shared window is filmed by the capture helper (even behind other windows). If that can't
++    // start, the screen capture below cuts the window out instead.
++    if (::platf::window_share_get()) {
++      if (hwdevice_type == mem_type_e::dxgi) {
++        auto disp = std::make_shared<dxgi::display_wgc_vram_t>();
++        if (!disp->init(config, display_name)) {
++          return disp;
++        }
++      } else if (hwdevice_type == mem_type_e::system) {
++        auto disp = std::make_shared<dxgi::display_wgc_ram_t>();
++        if (!disp->init(config, display_name)) {
++          return disp;
++        }
++      }
++    }
++
+     if (config::video.capture == "ddx" || config::video.capture.empty()) {
+       if (hwdevice_type == mem_type_e::dxgi) {
+         auto disp = std::make_shared<dxgi::display_ddup_vram_t>();
+diff --git a/src/platform/windows/display_ram.cpp b/src/platform/windows/display_ram.cpp
+index e8ec540e..512d708c 100644
+--- a/src/platform/windows/display_ram.cpp
++++ b/src/platform/windows/display_ram.cpp
+@@ -188,6 +188,14 @@ namespace platf::dxgi {
+       return capture_e::timeout;
+     }
+ 
++    // Moonshine: while a window is shared, only its area is sent, and only while it's in front (see display_vram.cpp)
++    const bool sharing = ::platf::window_share_get() != 0;
++    RECT share_rect {};
++    const bool share_shown = sharing && moonshine_share_rect(share_rect);
++    if (sharing && !share_shown && share_seen) {
++      return capture_e::timeout;
++    }
++
+     std::optional<std::chrono::steady_clock::time_point> frame_timestamp;
+     if (auto qpc_displayed = std::max(frame_info.LastPresentTime.QuadPart, frame_info.LastMouseUpdateTime.QuadPart)) {
+       // Translate QueryPerformanceCounter() value to steady_clock time point
+@@ -299,12 +307,27 @@ namespace platf::dxgi {
+ 
+       std::copy_n((std::uint8_t *) img_info.pData, height * img_info.RowPitch, (std::uint8_t *) img->data);
+ 
++      // Moonshine: black out everything but the shared window
++      if (sharing) {
++        const int bpp = capture_format == DXGI_FORMAT_R16G16B16A16_FLOAT ? 8 : 4;
++        for (int y = 0; y < height; y++) {
++          auto row = (std::uint8_t *) img->data + (size_t) y * img_info.RowPitch;
++          if (!share_shown || y < share_rect.top || y >= share_rect.bottom) {
++            std::fill_n(row, (size_t) width * bpp, 0);
++            continue;
++          }
++          std::fill_n(row, (size_t) share_rect.left * bpp, 0);
++          std::fill_n(row + (size_t) share_rect.right * bpp, (size_t) (width - share_rect.right) * bpp, 0);
++        }
++        share_seen = share_seen || share_shown;
++      }
++
+       // Unmap the staging texture to allow GPU access again
+       device_ctx->Unmap(texture.get(), 0);
+       img_info.pData = nullptr;
+     }
+ 
+-    if (cursor_visible && cursor.visible) {
++    if (cursor_visible && cursor.visible && (!sharing || ::platf::window_share_cursor_inside())) {
+       blend_cursor(cursor, *img);
+     }
+ 
+diff --git a/src/platform/windows/display_vram.cpp b/src/platform/windows/display_vram.cpp
+index 7a8b0705..d4c83c04 100644
+--- a/src/platform/windows/display_vram.cpp
++++ b/src/platform/windows/display_vram.cpp
+@@ -21,6 +21,7 @@ extern "C" {
+ // local includes
+ #include "display.h"
+ #include "misc.h"
++#include "share_scaler.h"
+ #include "src/config.h"
+ #include "src/logging.h"
+ #include "src/nvenc/nvenc_config.h"
+@@ -1195,7 +1196,16 @@ namespace platf::dxgi {
+       cursor_xor.set_pos(frame_info.PointerPosition.Position.x, frame_info.PointerPosition.Position.y, width, height, display_rotation, frame_info.PointerPosition.Visible);
+     }
+ 
+-    const bool blend_mouse_cursor_flag = (cursor_alpha.visible || cursor_xor.visible) && cursor_visible;
++    // Moonshine: while a window is shared, only its area is sent, and only while it's in front (otherwise the last
++    // picture stays). The pointer is drawn only over it.
++    const bool sharing = ::platf::window_share_get() != 0;
++    RECT share_rect {};
++    const bool share_shown = sharing && moonshine_share_rect(share_rect);
++    if (sharing && !share_shown && !std::holds_alternative<std::monostate>(last_frame_variant)) {
++      return capture_e::timeout;
++    }
++
++    const bool blend_mouse_cursor_flag = (cursor_alpha.visible || cursor_xor.visible) && cursor_visible && !sharing;
+ 
+     texture2d_t src {};
+     if (frame_update_flag) {
+@@ -1228,6 +1238,34 @@ namespace platf::dxgi {
+         BOOST_LOG(info) << "Capture format changed ["sv << dxgi_format_to_string(capture_format) << " -> "sv << dxgi_format_to_string(desc.Format) << ']';
+         return capture_e::reinit;
+       }
++
++      // Moonshine: the shared window's area, scaled to fill the frame (black until it can be shown)
++      if (sharing) {
++        if (!share_canvas) {
++          D3D11_TEXTURE2D_DESC t = desc;
++          t.Usage = D3D11_USAGE_DEFAULT;
++          t.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
++          t.CPUAccessFlags = 0;
++          t.MiscFlags = 0;
++          auto scaler = std::make_shared<moonshine_share::scaler_t>();
++          if (FAILED(device->CreateTexture2D(&t, nullptr, &share_canvas)) || !scaler->init(device.get())) {
++            BOOST_LOG(error) << "Couldn't make the shared window's frame";
++            return capture_e::error;
++          }
++          share_scaler = scaler;
++        }
++        auto scaler = std::static_pointer_cast<moonshine_share::scaler_t>(share_scaler);
++        if (!share_shown || !scaler->draw(device_ctx.get(), src.get(), share_rect, share_canvas.get())) {
++          ID3D11RenderTargetView *view = nullptr;
++          if (SUCCEEDED(device->CreateRenderTargetView(share_canvas.get(), nullptr, &view))) {
++            const FLOAT black[4] {0, 0, 0, 1};
++            device_ctx->ClearRenderTargetView(view, black);
++            view->Release();
++          }
++        }
++        share_canvas->AddRef();
++        src.reset(share_canvas.get());
++      }
+     }
+ 
+     enum class lfa {
 diff --git a/src/platform/windows/display_wgc.cpp b/src/platform/windows/display_wgc.cpp
-index 490f10bf..ca6fbc74 100644
+index 490f10bf..35b33b6f 100644
 --- a/src/platform/windows/display_wgc.cpp
 +++ b/src/platform/windows/display_wgc.cpp
-@@ -2,6 +2,8 @@
+@@ -2,6 +2,14 @@
   * @file src/platform/windows/display_wgc.cpp
   * @brief Definitions for WinRT Windows.Graphics.Capture API
   */
 +// standard includes
 +#include <algorithm>
++// lib includes (before the local ones, which only declare these types)
++#ifndef BOOST_PROCESS_VERSION
++  #define BOOST_PROCESS_VERSION 1
++#endif
++#include <boost/process/v1/child.hpp>
++#include <boost/process/v1/environment.hpp>
  // platform includes
  #include <dxgi1_2.h>
  
-@@ -11,6 +13,7 @@
+@@ -11,10 +19,12 @@
  #include <windows.graphics.capture.interop.h>
  #include <winrt/windows.foundation.h>
  #include <winrt/windows.foundation.metadata.h>
@@ -3807,7 +4103,12 @@ index 490f10bf..ca6fbc74 100644
  #include <winrt/windows.graphics.directx.direct3d11.h>
  
  // local includes
-@@ -72,9 +75,26 @@ namespace platf::dxgi {
+ #include "display.h"
++#include "share_scaler.h"
+ #include "misc.h"
+ #include "src/logging.h"
+ 
+@@ -72,9 +82,104 @@ namespace platf::dxgi {
      if (frame_pool) {
        frame_pool.Close();
      }
@@ -3824,6 +4125,84 @@ index 490f10bf..ca6fbc74 100644
 +    if (canvas) canvas->Release();
 +    canvas_view = nullptr;
 +    canvas = nullptr;
++    if (helper_handover) helper_handover->Release();
++    if (helper_frame) helper_frame->Release();
++    helper_handover = nullptr;
++    helper_frame = nullptr;
++    if (helper && helper->valid() && helper->running()) {
++      std::error_code ec;
++      helper->terminate(ec);
++    }
++  }
++
++  int wgc_capture_t::start_helper(display_base_t *display, const ::video::config_t &config) {
++    if (config.dynamicRange) {
++      return -1;  // HDR: the screen capture (with the window cut out) handles it
++    }
++    display->capture_format = DXGI_FORMAT_B8G8R8A8_UNORM;
++    window_ctx = display->device_ctx.get();
++    canvas_width = display->width_before_rotation;
++    canvas_height = display->height_before_rotation;
++    pool_format = display->capture_format;
++    D3D11_TEXTURE2D_DESC t {};
++    t.Width = canvas_width;
++    t.Height = canvas_height;
++    t.MipLevels = 1;
++    t.ArraySize = 1;
++    t.SampleDesc.Count = 1;
++    t.Usage = D3D11_USAGE_DEFAULT;
++    t.Format = display->capture_format;
++    t.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
++    if (FAILED(display->device->CreateTexture2D(&t, nullptr, &canvas)) || FAILED(display->device->CreateRenderTargetView(canvas, nullptr, &canvas_view))) {
++      BOOST_LOG(error) << "Failed to create the window share canvas"sv;
++      return -1;
++    }
++    clear_canvas();
++
++    DXGI_ADAPTER_DESC adapter_desc;
++    display->adapter->GetDesc(&adapter_desc);
++    wchar_t self[MAX_PATH] {};
++    GetModuleFileNameW(nullptr, self, MAX_PATH);
++    std::filesystem::path exe = std::filesystem::path(self).parent_path() / "tools" / "moonshine-capture.exe";
++    if (!std::filesystem::exists(exe)) {
++      BOOST_LOG(error) << "Window capture helper is missing: "sv << exe.string();
++      return -1;
++    }
++    std::string name = "MoonshineWindowShare_" + std::to_string(GetCurrentProcessId()) + "_" + std::to_string(share_generation) + "_" + std::to_string(GetTickCount64());
++    std::string cmd = "\"" + exe.string() + "\" --hwnd " + std::to_string(window) + " --width " + std::to_string(canvas_width) + " --height " + std::to_string(canvas_height) +
++                      " --luid " + std::to_string(adapter_desc.AdapterLuid.HighPart) + ":" + std::to_string(adapter_desc.AdapterLuid.LowPart) +
++                      " --name " + name + " --parent " + std::to_string(GetCurrentProcessId()) + " --fps " + std::to_string(config.framerate);
++    boost::filesystem::path working_dir = exe.parent_path().string();
++    std::error_code ec;
++    boost::process::v1::environment env = boost::this_process::environment();
++    helper = std::make_shared<boost::process::v1::child>(::platf::run_command(false, false, cmd, working_dir, env, nullptr, ec, nullptr));
++    if (ec) {
++      BOOST_LOG(error) << "Couldn't start the window capture helper: "sv << ec.message();
++      return -1;
++    }
++    // It names the shared picture once it's ready
++    ID3D11Device1 *device1 = nullptr;
++    display->device->QueryInterface(IID_ID3D11Device1, (void **) &device1);
++    std::wstring wname(name.begin(), name.end());
++    for (int i = 0; device1 && i < 80 && !helper_frame; i++) {
++      if (FAILED(device1->OpenSharedResourceByName(wname.c_str(), DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE, IID_ID3D11Texture2D, (void **) &helper_frame))) {
++        helper_frame = nullptr;
++        if (!helper->running()) {
++          break;
++        }
++        Sleep(50);
++      }
++    }
++    if (device1) device1->Release();
++    if (!helper_frame || FAILED(helper_frame->QueryInterface(IID_IDXGIKeyedMutex, (void **) &helper_handover))) {
++      BOOST_LOG(error) << "The window capture helper didn't start (exit "sv << (helper->running() ? -1 : helper->exit_code()) << ")"sv;
++      if (helper->running()) helper->terminate(ec);
++      return -1;
++    }
++    window_closed = false;
++    blanked = false;
++    BOOST_LOG(info) << "Sharing one window through the capture helper"sv;
++    return 0;
 +  }
 +
 +  void wgc_capture_t::clear_canvas() {
@@ -3834,13 +4213,16 @@ index 490f10bf..ca6fbc74 100644
    }
  
    /**
-@@ -108,7 +128,22 @@ namespace platf::dxgi {
+@@ -108,7 +213,25 @@ namespace platf::dxgi {
      display->output->GetDesc(&output_desc);
  
      auto monitor_factory = winrt::get_activation_factory<winrt::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
 -    if (monitor_factory == nullptr ||
 +    window = ::platf::window_share_get();
 +    share_generation = ::platf::window_share_generation().load();
++    if (window) {
++      return start_helper(display, config);  // Moonshine
++    }
 +    if (window) {
 +      // Only that window. If it can't be captured the capture fails: it never falls back to the whole screen.
 +      HWND hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(window));
@@ -3858,7 +4240,7 @@ index 490f10bf..ca6fbc74 100644
          FAILED(status = monitor_factory->CreateForMonitor(output_desc.Monitor, winrt::guid_of<winrt::IGraphicsCaptureItem>(), winrt::put_abi(item)))) {
        BOOST_LOG(error) << "Screen capture is not supported on this device for this release of Windows: failed to acquire display: [0x"sv << util::hex(status).to_string_view() << ']';
        return -1;
-@@ -120,6 +155,30 @@ namespace platf::dxgi {
+@@ -120,6 +243,30 @@ namespace platf::dxgi {
        display->capture_format = DXGI_FORMAT_B8G8R8A8_UNORM;
      }
  
@@ -3889,7 +4271,7 @@ index 490f10bf..ca6fbc74 100644
      try {
        frame_pool = winrt::Direct3D11CaptureFramePool::CreateFreeThreaded(uwp_device, static_cast<winrt::Windows::Graphics::DirectX::DirectXPixelFormat>(display->capture_format), 2, item.Size());
        capture_session = frame_pool.CreateCaptureSession(item);
-@@ -193,6 +252,24 @@ namespace platf::dxgi {
+@@ -193,6 +340,44 @@ namespace platf::dxgi {
      // this CONSUMER runs in the capture thread
      release_frame();
  
@@ -3910,11 +4292,31 @@ index 490f10bf..ca6fbc74 100644
 +      Sleep(static_cast<DWORD>(timeout.count()));
 +      return capture_e::timeout;
 +    }
++    if (window && helper_handover) {
++      // Moonshine: the helper's next frame (it stops when the window closes)
++      if (!helper->running()) {
++        window_closed = true;
++        return capture_e::timeout;
++      }
++      HRESULT got = helper_handover->AcquireSync(1, static_cast<DWORD>(timeout.count()));
++      if (got != S_OK) {
++        if (got != static_cast<HRESULT>(WAIT_TIMEOUT)) {
++          window_closed = true;  // abandoned: the helper is gone
++        }
++        return capture_e::timeout;
++      }
++      window_ctx->CopyResource(canvas, helper_frame);
++      helper_handover->ReleaseSync(0);
++      canvas->AddRef();
++      *out = canvas;
++      out_time = qpc_counter();
++      return capture_e::ok;
++    }
 +
      AcquireSRWLockExclusive(&frame_lock);
      if (produced_frame == nullptr && SleepConditionVariableSRW(&frame_present_cv, &frame_lock, timeout.count(), 0) == 0) {
        ReleaseSRWLockExclusive(&frame_lock);
-@@ -215,6 +292,37 @@ namespace platf::dxgi {
+@@ -215,6 +400,37 @@ namespace platf::dxgi {
      if (capture_access == nullptr) {
        return capture_e::error;
      }
@@ -3952,7 +4354,17 @@ index 490f10bf..ca6fbc74 100644
      capture_access->GetInterface(IID_ID3D11Texture2D, (void **) out);
      out_time = consumed_frame.SystemRelativeTime().count();  // raw ticks from query performance counter
      return capture_e::ok;
-@@ -344,3 +452,59 @@ namespace platf::dxgi {
+@@ -229,6 +445,9 @@ namespace platf::dxgi {
+   }
+ 
+   int wgc_capture_t::set_cursor_visible(bool x) {
++    if (!capture_session) {
++      return 0;  // Moonshine: the helper films without the pointer
++    }
+     try {
+       if (capture_session.IsCursorCaptureEnabled() != x) {
+         capture_session.IsCursorCaptureEnabled(x);
+@@ -344,3 +563,146 @@ namespace platf::dxgi {
      return dup.release_frame();
    }
  }  // namespace platf::dxgi
@@ -4005,6 +4417,93 @@ index 490f10bf..ca6fbc74 100644
 +      return TRUE;
 +    }
 +  }  // namespace
++
++  window_share_view_t window_share_view() {
++    window_share_view_t view;
++    HWND hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(window_share_get()));
++    if (!hwnd || !IsWindow(hwnd) || !IsWindowVisible(hwnd) || IsIconic(hwnd)) {
++      return view;
++    }
++    // Only while that program is the one in front: anything else could be covering part of it
++    DWORD pid = 0, front_pid = 0;
++    GetWindowThreadProcessId(hwnd, &pid);
++    if (HWND front = GetForegroundWindow()) {
++      GetWindowThreadProcessId(front, &front_pid);
++    }
++    if (!pid || pid != front_pid) {
++      return view;
++    }
++    RECT r {};
++    if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r))) && !GetWindowRect(hwnd, &r)) {
++      return view;
++    }
++    view.shown = r.right > r.left && r.bottom > r.top;
++    view.left = r.left;
++    view.top = r.top;
++    view.right = r.right;
++    view.bottom = r.bottom;
++    return view;
++  }
++
++  bool window_share_cursor_inside() {
++    auto view = window_share_view();
++    POINT p {};
++    return view.shown && GetCursorPos(&p) && p.x >= view.left && p.x < view.right && p.y >= view.top && p.y < view.bottom;
++  }
++
++  void window_share_keep_cursor_inside() {
++    auto view = window_share_view();
++    POINT p {};
++    if (!view.shown || !GetCursorPos(&p)) {
++      return;
++    }
++    LONG x = std::clamp<LONG>(p.x, view.left, view.right - 1);
++    LONG y = std::clamp<LONG>(p.y, view.top, view.bottom - 1);
++    if (x != p.x || y != p.y) {
++      SetCursorPos(x, y);
++    }
++  }
++
++  bool window_share_map_point(float &x, float &y, float frame_width, float frame_height, int display_offset_x, int display_offset_y) {
++    HWND hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(window_share_get()));
++    RECT r {};
++    if (!hwnd || !IsWindow(hwnd) || (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &r, sizeof(r))) && !GetWindowRect(hwnd, &r))) {
++      return false;
++    }
++    const LONG ww = r.right - r.left, wh = r.bottom - r.top;
++    if (ww <= 0 || wh <= 0 || frame_width <= 0 || frame_height <= 0) {
++      return false;
++    }
++    // Where the window is in the frame the viewer sees (scaled to fill it), and back to the screen
++    RECT box = moonshine_share::letterbox(ww, wh, (LONG) frame_width, (LONG) frame_height);
++    float u = std::clamp((x - box.left) / (float) std::max<LONG>(1, box.right - box.left), 0.0f, 0.999f);
++    float v = std::clamp((y - box.top) / (float) std::max<LONG>(1, box.bottom - box.top), 0.0f, 0.999f);
++    const LONG display_left = GetSystemMetrics(SM_XVIRTUALSCREEN) + display_offset_x;
++    const LONG display_top = GetSystemMetrics(SM_YVIRTUALSCREEN) + display_offset_y;
++    x = (float) (r.left - display_left) + u * ww;
++    y = (float) (r.top - display_top) + v * wh;
++    return true;
++  }
++
++  bool window_share_key_allowed(std::uint16_t vk, std::uint8_t modifiers) {
++    const bool alt = (modifiers & 0x04) || (GetAsyncKeyState(VK_MENU) & 0x8000);
++    const bool ctrl = (modifiers & 0x02) || (GetAsyncKeyState(VK_CONTROL) & 0x8000);
++    switch (vk & 0xFF) {
++      case VK_LWIN:
++      case VK_RWIN:
++        return false;
++      case VK_TAB:
++      case VK_F4:
++      case VK_SPACE:
++        return !alt;
++      case VK_ESCAPE:
++        return !alt && !ctrl;
++      case VK_DELETE:
++        return !(alt && ctrl);
++      default:
++        return true;
++    }
++  }
 +
 +  std::vector<shareable_window_t> list_shareable_windows() {
 +    std::vector<shareable_window_t> out;
@@ -4217,6 +4716,239 @@ index 999f1939..90f184e8 100644
        return nullptr;
      }
  
+diff --git a/src/platform/windows/share_scaler.h b/src/platform/windows/share_scaler.h
+new file mode 100644
+index 00000000..3e879081
+--- /dev/null
++++ b/src/platform/windows/share_scaler.h
+@@ -0,0 +1,227 @@
++/**
++ * @file src/platform/windows/share_scaler.h
++ * @brief Moonshine: draws one window's picture into a frame, scaled to fill it (keeping its shape, black bars only
++ * where the shapes differ). Used by the host (sunshine.exe) and by the window capture helper (moonshine-capture.exe).
++ */
++#pragma once
++
++#include <algorithm>
++#include <cstring>
++
++#include <d3d11.h>
++#include <d3dcompiler.h>
++#include <windows.h>
++
++namespace moonshine_share {
++
++  /** Where a w x h picture goes inside a W x H frame: as big as fits, centred. */
++  inline RECT letterbox(LONG w, LONG h, LONG W, LONG H) {
++    RECT r {0, 0, W, H};
++    if (w <= 0 || h <= 0 || W <= 0 || H <= 0) {
++      return r;
++    }
++    if ((long long) w * H > (long long) h * W) {  // wider than the frame: bars above and below
++      LONG dh = (LONG) ((long long) h * W / w);
++      r.top = (H - dh) / 2;
++      r.bottom = r.top + dh;
++    } else {  // taller: bars left and right
++      LONG dw = (LONG) ((long long) w * H / h);
++      r.left = (W - dw) / 2;
++      r.right = r.left + dw;
++    }
++    return r;
++  }
++
++  class scaler_t {
++    static constexpr const char *kShader = R"(
++Texture2D picture : register(t0);
++SamplerState linear_sampler : register(s0);
++struct vertex_t { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
++vertex_t main_vs(uint id : SV_VertexID) {
++  vertex_t o;
++  float2 uv = float2((id << 1) & 2, id & 2);
++  o.uv = uv;
++  o.pos = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
++  return o;
++}
++float4 main_ps(vertex_t i) : SV_Target { return float4(picture.Sample(linear_sampler, i.uv).rgb, 1); }
++)";
++
++    ID3D11Device *device = nullptr;
++    ID3D11VertexShader *vs = nullptr;
++    ID3D11PixelShader *ps = nullptr;
++    ID3D11SamplerState *sampler = nullptr;
++    ID3D11Texture2D *crop = nullptr;  ///< the window's part of the source, at its own size
++    ID3D11ShaderResourceView *crop_view = nullptr;
++    UINT crop_w = 0, crop_h = 0;
++    DXGI_FORMAT crop_format = DXGI_FORMAT_UNKNOWN;
++    ID3D11Texture2D *target = nullptr;  ///< the frame last drawn into (not owned)
++    ID3D11RenderTargetView *target_view = nullptr;
++
++    template<class T>
++    static void release(T *&p) {
++      if (p) {
++        p->Release();
++        p = nullptr;
++      }
++    }
++
++    static ID3DBlob *compile(const char *entry, const char *profile) {
++      ID3DBlob *code = nullptr, *errors = nullptr;
++      HRESULT hr = D3DCompile(kShader, std::strlen(kShader), nullptr, nullptr, nullptr, entry, profile, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
++      release(errors);
++      return SUCCEEDED(hr) ? code : nullptr;
++    }
++
++  public:
++    ~scaler_t() {
++      reset();
++    }
++
++    void reset() {
++      release(target_view);
++      target = nullptr;
++      release(crop_view);
++      release(crop);
++      release(sampler);
++      release(ps);
++      release(vs);
++      device = nullptr;
++      crop_w = crop_h = 0;
++    }
++
++    bool init(ID3D11Device *dev) {
++      if (device == dev && vs && ps && sampler) {
++        return true;
++      }
++      reset();
++      device = dev;
++      ID3DBlob *v = compile("main_vs", "vs_5_0");
++      ID3DBlob *p = compile("main_ps", "ps_5_0");
++      bool ok = v && p && SUCCEEDED(device->CreateVertexShader(v->GetBufferPointer(), v->GetBufferSize(), nullptr, &vs)) &&
++                SUCCEEDED(device->CreatePixelShader(p->GetBufferPointer(), p->GetBufferSize(), nullptr, &ps));
++      release(v);
++      release(p);
++      D3D11_SAMPLER_DESC s {};
++      s.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
++      s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
++      s.ComparisonFunc = D3D11_COMPARISON_NEVER;
++      s.MaxLOD = D3D11_FLOAT32_MAX;
++      ok = ok && SUCCEEDED(device->CreateSamplerState(&s, &sampler));
++      if (!ok) {
++        reset();
++      }
++      return ok;
++    }
++
++    /**
++     * Draw \p area of \p src into all of \p dst (which must allow render targets), scaled to fill it and centred
++     * on black. The context's state is put back afterwards, so callers' own drawing is unaffected.
++     */
++    bool draw(ID3D11DeviceContext *ctx, ID3D11Texture2D *src, RECT area, ID3D11Texture2D *dst) {
++      if (!device || !src || !dst || area.right <= area.left || area.bottom <= area.top) {
++        return false;
++      }
++      D3D11_TEXTURE2D_DESC sd, dd;
++      src->GetDesc(&sd);
++      dst->GetDesc(&dd);
++      area.left = std::clamp<LONG>(area.left, 0, sd.Width);
++      area.right = std::clamp<LONG>(area.right, 0, sd.Width);
++      area.top = std::clamp<LONG>(area.top, 0, sd.Height);
++      area.bottom = std::clamp<LONG>(area.bottom, 0, sd.Height);
++      const UINT w = area.right - area.left, h = area.bottom - area.top;
++      if (!w || !h) {
++        return false;
++      }
++      if (!crop || crop_w != w || crop_h != h || crop_format != sd.Format) {
++        release(crop_view);
++        release(crop);
++        D3D11_TEXTURE2D_DESC t {};
++        t.Width = w;
++        t.Height = h;
++        t.MipLevels = 1;
++        t.ArraySize = 1;
++        t.Format = sd.Format;
++        t.SampleDesc.Count = 1;
++        t.Usage = D3D11_USAGE_DEFAULT;
++        t.BindFlags = D3D11_BIND_SHADER_RESOURCE;
++        if (FAILED(device->CreateTexture2D(&t, nullptr, &crop)) || FAILED(device->CreateShaderResourceView(crop, nullptr, &crop_view))) {
++          release(crop_view);
++          release(crop);
++          return false;
++        }
++        crop_w = w;
++        crop_h = h;
++        crop_format = sd.Format;
++      }
++      if (target != dst || !target_view) {
++        release(target_view);
++        if (FAILED(device->CreateRenderTargetView(dst, nullptr, &target_view))) {
++          return false;
++        }
++        target = dst;
++      }
++      D3D11_BOX box {(UINT) area.left, (UINT) area.top, 0, (UINT) area.right, (UINT) area.bottom, 1};
++      ctx->CopySubresourceRegion(crop, 0, 0, 0, 0, src, 0, &box);
++
++      // Keep what the caller had set
++      ID3D11VertexShader *old_vs = nullptr;
++      ID3D11PixelShader *old_ps = nullptr;
++      ID3D11SamplerState *old_sampler = nullptr;
++      ID3D11ShaderResourceView *old_view = nullptr;
++      ID3D11RenderTargetView *old_rt = nullptr;
++      ID3D11DepthStencilView *old_ds = nullptr;
++      ID3D11BlendState *old_blend = nullptr;
++      FLOAT old_factor[4];
++      UINT old_mask = 0;
++      ID3D11InputLayout *old_layout = nullptr;
++      D3D11_PRIMITIVE_TOPOLOGY old_topology;
++      D3D11_VIEWPORT old_viewports[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE];
++      UINT old_viewport_count = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
++      ctx->VSGetShader(&old_vs, nullptr, nullptr);
++      ctx->PSGetShader(&old_ps, nullptr, nullptr);
++      ctx->PSGetSamplers(0, 1, &old_sampler);
++      ctx->PSGetShaderResources(0, 1, &old_view);
++      ctx->OMGetRenderTargets(1, &old_rt, &old_ds);
++      ctx->OMGetBlendState(&old_blend, old_factor, &old_mask);
++      ctx->IAGetInputLayout(&old_layout);
++      ctx->IAGetPrimitiveTopology(&old_topology);
++      ctx->RSGetViewports(&old_viewport_count, old_viewports);
++
++      const FLOAT black[4] {0, 0, 0, 1};
++      ctx->ClearRenderTargetView(target_view, black);
++      RECT r = letterbox(w, h, dd.Width, dd.Height);
++      D3D11_VIEWPORT vp {(FLOAT) r.left, (FLOAT) r.top, (FLOAT) (r.right - r.left), (FLOAT) (r.bottom - r.top), 0, 1};
++      ctx->OMSetRenderTargets(1, &target_view, nullptr);
++      ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
++      ctx->RSSetViewports(1, &vp);
++      ctx->IASetInputLayout(nullptr);
++      ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
++      ctx->VSSetShader(vs, nullptr, 0);
++      ctx->PSSetShader(ps, nullptr, 0);
++      ctx->PSSetSamplers(0, 1, &sampler);
++      ctx->PSSetShaderResources(0, 1, &crop_view);
++      ctx->Draw(3, 0);
++
++      ID3D11ShaderResourceView *no_view = nullptr;
++      ctx->PSSetShaderResources(0, 1, old_view ? &old_view : &no_view);
++      ctx->VSSetShader(old_vs, nullptr, 0);
++      ctx->PSSetShader(old_ps, nullptr, 0);
++      ctx->PSSetSamplers(0, 1, &old_sampler);
++      ctx->OMSetRenderTargets(1, &old_rt, old_ds);
++      ctx->OMSetBlendState(old_blend, old_factor, old_mask);
++      ctx->IASetInputLayout(old_layout);
++      ctx->IASetPrimitiveTopology(old_topology);
++      ctx->RSSetViewports(old_viewport_count, old_viewport_count ? old_viewports : nullptr);
++      release(old_vs);
++      release(old_ps);
++      release(old_sampler);
++      release(old_view);
++      release(old_rt);
++      release(old_ds);
++      release(old_blend);
++      release(old_layout);
++      return true;
++    }
++  };
++}  // namespace moonshine_share
 diff --git a/src/platform/windows/windows.rc b/src/platform/windows/windows.rc
 index e2463aad..778da74e 100644
 --- a/src/platform/windows/windows.rc
@@ -5146,6 +5878,304 @@ index a5ae664a..dc1c3673 100644
 +rem Stop and delete the new MoonshineHost service
 +net stop MoonshineHost
 +sc delete MoonshineHost
+diff --git a/tools/CMakeLists.txt b/tools/CMakeLists.txt
+index 12928a9a..0263a0ab 100644
+--- a/tools/CMakeLists.txt
++++ b/tools/CMakeLists.txt
+@@ -28,3 +28,20 @@ target_link_libraries(sunshinesvc
+         wtsapi32
+         ${PLATFORM_LIBRARIES})
+ target_compile_options(sunshinesvc PRIVATE ${SUNSHINE_COMPILE_OPTIONS})
++
++# Moonshine: films one shared window as the signed-in user (the host runs as SYSTEM, where window capture isn't available)
++add_executable(moonshine-capture moonshine_capture.cpp)
++set_target_properties(moonshine-capture PROPERTIES CXX_STANDARD 23)
++target_link_libraries(moonshine-capture
++        d3d11
++        dxgi
++        D3DCompiler
++        Windowsapp
++        dxguid
++        uuid
++        ole32
++        advapi32
++        ${CMAKE_THREAD_LIBS_INIT}
++        ${PLATFORM_LIBRARIES})
++target_compile_options(moonshine-capture PRIVATE ${SUNSHINE_COMPILE_OPTIONS})
++target_link_options(moonshine-capture PRIVATE -mwindows)
+diff --git a/tools/moonshine_capture.cpp b/tools/moonshine_capture.cpp
+new file mode 100644
+index 00000000..e43cf8cb
+--- /dev/null
++++ b/tools/moonshine_capture.cpp
+@@ -0,0 +1,267 @@
++/**
++ * @file tools/moonshine_capture.cpp
++ * @brief Moonshine: captures one window with Windows Graphics Capture for the host.
++ *
++ * The host runs as a service (the SYSTEM account), where Windows Graphics Capture isn't available, so it starts this
++ * helper as the signed-in user. The helper films only that window (even while other windows cover it), scales it to
++ * fill the stream's frame and puts it in a GPU texture the host opens by name. A keyed mutex hands each frame over:
++ * the helper writes with key 0 and releases key 1, the host reads with key 1 and releases key 0.
++ *
++ * moonshine-capture --hwnd N --width W --height H --luid HIGH:LOW --name NAME --parent PID [--fps F]
++ */
++// Gross hack to work around MINGW-packages#22160 (as in src/platform/windows/display_wgc.cpp)
++#define ____FIReference_1_boolean_INTERFACE_DEFINED__
++
++#include <atomic>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <mutex>
++#include <string>
++
++#include <d3d11_1.h>
++#include <dxgi1_2.h>
++#include <sddl.h>
++#include <windows.graphics.capture.interop.h>
++#include <winrt/windows.foundation.h>
++#include <winrt/windows.foundation.metadata.h>
++#include <winrt/windows.graphics.h>
++#include <winrt/windows.graphics.capture.h>
++#include <winrt/windows.graphics.directx.direct3d11.h>
++
++#include "src/platform/windows/share_scaler.h"
++
++namespace winrt {
++  using namespace Windows::Foundation;
++  using namespace Windows::Foundation::Metadata;
++  using namespace Windows::Graphics::Capture;
++  using namespace Windows::Graphics::DirectX::Direct3D11;
++
++  extern "C" {
++    HRESULT __stdcall CreateDirect3D11DeviceFromDXGIDevice(::IDXGIDevice *dxgiDevice, ::IInspectable **graphicsDevice);
++  }
++
++  struct
++#if WINRT_IMPL_HAS_DECLSPEC_UUID
++    __declspec(uuid("A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1"))
++#endif
++    IDirect3DDxgiInterfaceAccess: ::IUnknown {
++    virtual HRESULT __stdcall GetInterface(REFIID id, void **object) = 0;
++  };
++}  // namespace winrt
++#if !WINRT_IMPL_HAS_DECLSPEC_UUID
++static constexpr GUID GUID__IDirect3DDxgiInterfaceAccess = {0xA9B3D012, 0x3DF2, 0x4EE3, {0xB8, 0xD1, 0x86, 0x95, 0xF4, 0x57, 0xD3, 0xC1}};
++
++template<>
++constexpr auto __mingw_uuidof<winrt::IDirect3DDxgiInterfaceAccess>() -> GUID const & {
++  return GUID__IDirect3DDxgiInterfaceAccess;
++}
++#endif
++
++namespace {
++  ID3D11Device *device = nullptr;
++  ID3D11DeviceContext *ctx = nullptr;
++  ID3D11Texture2D *shared = nullptr;
++  IDXGIKeyedMutex *handover = nullptr;
++  std::mutex draw_lock;
++  moonshine_share::scaler_t scaler;
++  std::atomic<bool> closed {false};
++  winrt::Direct3D11CaptureFramePool pool {nullptr};
++  winrt::IDirect3DDevice uwp_device {nullptr};
++  winrt::Windows::Graphics::SizeInt32 pool_size {0, 0};
++
++  const char *arg(int argc, char **argv, const char *name) {
++    for (int i = 1; i + 1 < argc; i++) {
++      if (std::strcmp(argv[i], name) == 0) {
++        return argv[i + 1];
++      }
++    }
++    return nullptr;
++  }
++
++  /** The frame the host gets: black until the window's first picture. */
++  void send_black() {
++    std::lock_guard lock(draw_lock);
++    if (handover->AcquireSync(0, 1000) != S_OK) {
++      return;
++    }
++    ID3D11RenderTargetView *view = nullptr;
++    if (SUCCEEDED(device->CreateRenderTargetView(shared, nullptr, &view))) {
++      const FLOAT black[4] {0, 0, 0, 1};
++      ctx->ClearRenderTargetView(view, black);
++      view->Release();
++    }
++    ctx->Flush();
++    handover->ReleaseSync(1);
++  }
++
++  void on_frame(winrt::Direct3D11CaptureFramePool const &sender, winrt::IInspectable const &) {
++    winrt::Direct3D11CaptureFrame frame {nullptr};
++    try {
++      frame = sender.TryGetNextFrame();
++    } catch (...) {
++      return;
++    }
++    if (!frame) {
++      return;
++    }
++    auto content = frame.ContentSize();
++    {
++      std::lock_guard lock(draw_lock);
++      // Still holding the last one: the host hasn't taken it yet, so this one is skipped (the next comes soon)
++      if (handover->AcquireSync(0, 0) == S_OK) {
++        ID3D11Texture2D *tex = nullptr;
++        auto access = frame.Surface().as<winrt::IDirect3DDxgiInterfaceAccess>();
++        if (access && SUCCEEDED(access->GetInterface(IID_ID3D11Texture2D, (void **) &tex)) && tex) {
++          D3D11_TEXTURE2D_DESC d;
++          tex->GetDesc(&d);
++          LONG w = std::min<LONG>(content.Width > 0 ? content.Width : d.Width, d.Width);
++          LONG h = std::min<LONG>(content.Height > 0 ? content.Height : d.Height, d.Height);
++          scaler.draw(ctx, tex, RECT {0, 0, w, h}, shared);
++          tex->Release();
++          ctx->Flush();
++        }
++        handover->ReleaseSync(1);
++      }
++    }
++    frame.Close();
++    // The window changed size: later frames come at the new size
++    if (content.Width > 0 && content.Height > 0 && (content.Width != pool_size.Width || content.Height != pool_size.Height)) {
++      try {
++        pool.Recreate(uwp_device, winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, content);
++        pool_size = content;
++      } catch (...) {
++      }
++    }
++  }
++}  // namespace
++
++int main(int argc, char **argv) {
++  const char *hwnd_s = arg(argc, argv, "--hwnd"), *w_s = arg(argc, argv, "--width"), *h_s = arg(argc, argv, "--height");
++  const char *luid_s = arg(argc, argv, "--luid"), *name_s = arg(argc, argv, "--name"), *parent_s = arg(argc, argv, "--parent");
++  const char *fps_s = arg(argc, argv, "--fps");
++  if (!hwnd_s || !w_s || !h_s || !luid_s || !name_s || !parent_s) {
++    std::fprintf(stderr, "usage: moonshine-capture --hwnd N --width W --height H --luid HIGH:LOW --name NAME --parent PID [--fps F]\n");
++    return 2;
++  }
++  HWND hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(std::strtoull(hwnd_s, nullptr, 10)));
++  UINT width = std::strtoul(w_s, nullptr, 10), height = std::strtoul(h_s, nullptr, 10);
++  LUID luid {};
++  luid.HighPart = std::strtol(luid_s, nullptr, 10);
++  if (const char *colon = std::strchr(luid_s, ':')) {
++    luid.LowPart = std::strtoul(colon + 1, nullptr, 10);
++  }
++  int fps = fps_s ? std::atoi(fps_s) : 60;
++  HANDLE parent = OpenProcess(SYNCHRONIZE, FALSE, std::strtoul(parent_s, nullptr, 10));
++  if (!IsWindow(hwnd) || !width || !height || !parent) {
++    std::fprintf(stderr, "moonshine-capture: bad window, size or parent\n");
++    return 3;
++  }
++
++  winrt::init_apartment(winrt::apartment_type::multi_threaded);
++
++  // The same graphics card as the host, so it can open the shared picture
++  IDXGIFactory1 *factory = nullptr;
++  IDXGIAdapter1 *adapter = nullptr;
++  if (FAILED(CreateDXGIFactory1(IID_IDXGIFactory1, (void **) &factory))) {
++    return 4;
++  }
++  for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; i++) {
++    DXGI_ADAPTER_DESC1 desc;
++    adapter->GetDesc1(&desc);
++    if (desc.AdapterLuid.HighPart == luid.HighPart && desc.AdapterLuid.LowPart == luid.LowPart) {
++      break;
++    }
++    adapter->Release();
++    adapter = nullptr;
++  }
++  factory->Release();
++  if (!adapter) {
++    std::fprintf(stderr, "moonshine-capture: graphics card not found\n");
++    return 4;
++  }
++  D3D_FEATURE_LEVEL levels[] {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
++  HRESULT hr = D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels, 2, D3D11_SDK_VERSION, &device, nullptr, &ctx);
++  adapter->Release();
++  if (FAILED(hr) || !scaler.init(device)) {
++    std::fprintf(stderr, "moonshine-capture: no graphics device\n");
++    return 5;
++  }
++
++  // The shared picture, named so the host can open it; only this user and the host (SYSTEM) may
++  D3D11_TEXTURE2D_DESC t {};
++  t.Width = width;
++  t.Height = height;
++  t.MipLevels = 1;
++  t.ArraySize = 1;
++  t.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
++  t.SampleDesc.Count = 1;
++  t.Usage = D3D11_USAGE_DEFAULT;
++  t.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
++  t.MiscFlags = D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
++  if (FAILED(device->CreateTexture2D(&t, nullptr, &shared)) || FAILED(shared->QueryInterface(IID_IDXGIKeyedMutex, (void **) &handover))) {
++    std::fprintf(stderr, "moonshine-capture: can't make the shared picture\n");
++    return 6;
++  }
++  SECURITY_ATTRIBUTES sa {sizeof(sa), nullptr, FALSE};
++  ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;;GA;;;SY)(A;;GA;;;OW)(A;;GA;;;IU)", SDDL_REVISION_1, &sa.lpSecurityDescriptor, nullptr);
++  IDXGIResource1 *res = nullptr;
++  HANDLE handle = nullptr;
++  std::wstring name(name_s, name_s + std::strlen(name_s));
++  if (FAILED(shared->QueryInterface(IID_IDXGIResource1, (void **) &res)) ||
++      FAILED(res->CreateSharedHandle(&sa, DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE, name.c_str(), &handle))) {
++    std::fprintf(stderr, "moonshine-capture: can't share the picture\n");
++    return 6;
++  }
++  send_black();
++
++  // Film the window
++  try {
++    IDXGIDevice *dxgi_device = nullptr;
++    device->QueryInterface(IID_IDXGIDevice, (void **) &dxgi_device);
++    winrt::com_ptr<::IInspectable> inspectable;
++    winrt::check_hresult(winrt::CreateDirect3D11DeviceFromDXGIDevice(dxgi_device, inspectable.put()));
++    dxgi_device->Release();
++    uwp_device = inspectable.as<winrt::IDirect3DDevice>();
++    auto interop = winrt::get_activation_factory<winrt::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
++    winrt::GraphicsCaptureItem item {nullptr};
++    winrt::check_hresult(interop->CreateForWindow(hwnd, winrt::guid_of<winrt::IGraphicsCaptureItem>(), winrt::put_abi(item)));
++    item.Closed([](auto &&, auto &&) {
++      closed = true;
++    });
++    pool_size = item.Size();
++    pool = winrt::Direct3D11CaptureFramePool::CreateFreeThreaded(uwp_device, winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, pool_size);
++    auto session = pool.CreateCaptureSession(item);
++    pool.FrameArrived(on_frame);
++    try {
++      session.IsCursorCaptureEnabled(false);  // viewers see their own pointer
++    } catch (...) {
++    }
++    try {
++      if (winrt::ApiInformation::IsPropertyPresent(L"Windows.Graphics.Capture.GraphicsCaptureSession", L"IsBorderRequired")) {
++        session.IsBorderRequired(false);
++      }
++    } catch (...) {
++    }
++    try {
++      if (winrt::ApiInformation::IsPropertyPresent(L"Windows.Graphics.Capture.GraphicsCaptureSession", L"MinUpdateInterval")) {
++        session.MinUpdateInterval(winrt::TimeSpan {10000000 / (std::max(fps, 10) * 2)});
++      }
++    } catch (...) {
++    }
++    session.StartCapture();
++    std::printf("ready\n");
++    std::fflush(stdout);
++
++    // Until the window closes or the host stops
++    while (!closed && IsWindow(hwnd) && WaitForSingleObject(parent, 250) == WAIT_TIMEOUT) {
++    }
++    session.Close();
++    pool.Close();
++  } catch (winrt::hresult_error const &e) {
++    std::fprintf(stderr, "moonshine-capture: window capture failed (0x%08x)\n", (unsigned) e.code());
++    return 7;
++  }
++  CloseHandle(handle);
++  return 0;
++}
 diff --git a/tools/sunshinesvc.cpp b/tools/sunshinesvc.cpp
 index ee1da711..428812af 100644
 --- a/tools/sunshinesvc.cpp

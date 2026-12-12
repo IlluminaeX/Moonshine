@@ -8860,6 +8860,38 @@ index b5d538dc..00000000
 -        }
 -    }
 -}
+diff --git a/app/src/main/java/com/limelight/nvstream/NvConnection.java b/app/src/main/java/com/limelight/nvstream/NvConnection.java
+index 3137ea3d..8f99b60e 100755
+--- a/app/src/main/java/com/limelight/nvstream/NvConnection.java
++++ b/app/src/main/java/com/limelight/nvstream/NvConnection.java
+@@ -222,6 +222,18 @@ public class NvConnection {
+         return StreamConfiguration.STREAM_CFG_AUTO;
+     }
+     
++    // Moonshine: say what a refusal means in plain words (the same as the PC player)
++    private static String plainRefusal(HostHttpResponseException e) {
++        String why = e.getErrorMessage() == null ? "" : e.getErrorMessage();
++        if (e.getErrorCode() == 403 && why.equals("Permission denied")) {
++            return "That PC hasn’t let this device start games or apps. Ask its owner to give you more access, or to start the game first so you can join it.";
++        }
++        if (e.getErrorCode() == 403 && why.contains("hosting a room")) {
++            return "That PC is sharing one game with a group right now. Ask them for an invite to join in.";
++        }
++        return e.getMessage();
++    }
++
+     private boolean startApp() throws XmlPullParserException, IOException
+     {
+         NvHTTP h = new NvHTTP(context.serverAddress, context.httpsPort, uniqueId, context.serverCert, cryptoProvider);
+@@ -410,7 +422,7 @@ public class NvConnection {
+                         context.connListener.stageComplete(appName);
+                     } catch (HostHttpResponseException e) {
+                         e.printStackTrace();
+-                        context.connListener.displayMessage(e.getMessage());
++                        context.connListener.displayMessage(plainRefusal(e));
+                         retry = context.connListener.stageFailed(appName, 0, e.getErrorCode());
+                         if (!retry) {
+                             return;
 diff --git a/app/src/main/java/com/limelight/nvstream/http/NvHTTP.java b/app/src/main/java/com/limelight/nvstream/http/NvHTTP.java
 index 95c396cb..ef4a7c75 100755
 --- a/app/src/main/java/com/limelight/nvstream/http/NvHTTP.java
@@ -14362,10 +14394,10 @@ index 00000000..17e7ce8f
 +}
 diff --git a/app/src/main/java/com/moonshine/FriendsActivity.java b/app/src/main/java/com/moonshine/FriendsActivity.java
 new file mode 100644
-index 00000000..1b2881f3
+index 00000000..10ace4bd
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/FriendsActivity.java
-@@ -0,0 +1,1894 @@
+@@ -0,0 +1,1895 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -14772,6 +14804,7 @@ index 00000000..1b2881f3
 +    /** True when the person is online only on a phone: none of their PCs is, so they can't be streamed from. */
 +    /** "Online" when a PC is hosting; otherwise which of their devices is on. */
 +    private static String onlineLabel(JSONObject friend) {
++        if (friend.optBoolean("dnd")) return "Do not disturb"; // Moonshine: not "not hosting"
 +        JSONArray pcs = friend.optJSONArray("pcs");
 +        for (int i = 0; pcs != null && i < pcs.length(); i++) {
 +            JSONObject pc = pcs.optJSONObject(i);
@@ -15148,7 +15181,7 @@ index 00000000..1b2881f3
 +        line.addView(nameView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 +        PcSheets.Conn conn = live ? conns.get(uuid) : null;
 +        info.addView(line);
-+        String state = !online ? "Offline" : !hosting ? "Not hosting" : !game.isEmpty() ? (game.equalsIgnoreCase("desktop") ? "Streaming" : "Playing " + game)
++        String state = !online ? "Offline" : !hosting ? (pc.optBoolean("dnd") ? "Do not disturb" : "Not hosting") : !game.isEmpty() ? (game.equalsIgnoreCase("desktop") ? "Streaming" : "Playing " + game)
 +                : guests > 0 ? (guests == 1 ? "1 person watching" : guests + " people watching") : pc.optBoolean("busy") ? "In use" : "Ready";
 +        LinearLayout stateLine = row();
 +        stateLine.addView(Ui.dot(this, live ? ONLINE : 0xFF6E6076, 8));
@@ -21189,7 +21222,7 @@ index 00000000..1f123b0d
 +}
 diff --git a/app/src/main/java/com/moonshine/WhatsNew.java b/app/src/main/java/com/moonshine/WhatsNew.java
 new file mode 100644
-index 00000000..088568bc
+index 00000000..5fcd1ffa
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/WhatsNew.java
 @@ -0,0 +1,104 @@
@@ -21221,7 +21254,7 @@ index 00000000..088568bc
 + */
 +final class WhatsNew {
 +    private static final String SEEN = "whatsNewSeen";
-+    private static final int MAX_VERSIONS = 3;
++    private static final int MAX_VERSIONS = 12;
 +
 +    private WhatsNew() { }
 +

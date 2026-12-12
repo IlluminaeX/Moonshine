@@ -261,18 +261,206 @@ index 7ac7dd0e..21fa3dae 100644
  
      // Allow user to back out of pairing
 diff --git a/app/gui/CliStartStreamSegue.qml b/app/gui/CliStartStreamSegue.qml
-index cc1be12a..ef3d08ac 100644
+index cc1be12a..b882168c 100644
 --- a/app/gui/CliStartStreamSegue.qml
 +++ b/app/gui/CliStartStreamSegue.qml
-@@ -5,7 +5,7 @@ import ComputerManager 1.0
+@@ -5,11 +5,12 @@ import ComputerManager 1.0
  
  Item {
      function onSearchingComputer() {
 -        stageLabel.text = qsTr("Establishing connection to PC...")
-+        stageLabel.text = qsTr("Waiting for the PC (it may need to approve you first)...")
++        loading.title = qsTr("Connecting")
++        loading.detail = qsTr("Waiting for the PC. They may need to say yes first.")
      }
  
      function onSearchingApp() {
+-        stageLabel.text = qsTr("Loading app list...")
++        // Moonshine: same words as the next screen (StreamSegue), so nothing seems to change
+     }
+ 
+     function onSessionCreated(appName, session) {
+@@ -46,23 +47,11 @@ Item {
+         }
+     }
+ 
+-    Row {
+-        anchors.centerIn: parent
+-        spacing: 5
+-
+-        BusyIndicator {
+-            id: stageSpinner
+-            running: visible
+-        }
+-
+-        Label {
+-            id: stageLabel
+-            height: stageSpinner.height
+-            font.pointSize: 20
+-            verticalAlignment: Text.AlignVCenter
+-
+-            wrapMode: Text.Wrap
+-        }
++    LoadingView {
++        id: loading
++        anchors.fill: parent
++        title: qsTr("Connecting")
++        running: true
+     }
+ 
+     ErrorMessageDialog {
+diff --git a/app/gui/LoadingView.qml b/app/gui/LoadingView.qml
+new file mode 100644
+index 00000000..578ecb93
+--- /dev/null
++++ b/app/gui/LoadingView.qml
+@@ -0,0 +1,147 @@
++import QtQuick 2.2
++
++// Moonshine: the "connecting" screen, in the same midnight-plum and crimson look as the Moonshine app.
++Item {
++    id: root
++    property string title: ""
++    property string detail: ""
++    property string tip: ""
++    property bool running: false   // the animations wait until the video setup is done (animating during it can stall)
++
++    Rectangle {
++        anchors.fill: parent
++        gradient: Gradient {
++            GradientStop { position: 0.0; color: "#1E1229" }
++            GradientStop { position: 0.55; color: "#15101D" }
++            GradientStop { position: 1.0; color: "#110C18" }
++        }
++    }
++
++    // A soft crimson glow behind the moon, breathing slowly
++    Canvas {
++        id: glow
++        width: 460; height: 460
++        x: moon.x + moon.width / 2 - width / 2
++        y: moon.y + moon.height / 2 - height / 2
++        onPaint: {
++            var ctx = getContext("2d")
++            ctx.reset()
++            var g = ctx.createRadialGradient(width / 2, height / 2, 0, width / 2, height / 2, width / 2)
++            g.addColorStop(0, "rgba(214, 64, 95, 0.55)")
++            g.addColorStop(0.45, "rgba(214, 64, 95, 0.16)")
++            g.addColorStop(1, "rgba(214, 64, 95, 0)")
++            ctx.fillStyle = g
++            ctx.fillRect(0, 0, width, height)
++        }
++        opacity: 0.5
++        SequentialAnimation on opacity {
++            running: root.running
++            loops: Animation.Infinite
++            NumberAnimation { to: 0.9; duration: 1800; easing.type: Easing.InOutSine }
++            NumberAnimation { to: 0.45; duration: 1800; easing.type: Easing.InOutSine }
++        }
++        SequentialAnimation on scale {
++            running: root.running
++            loops: Animation.Infinite
++            NumberAnimation { to: 1.12; duration: 1800; easing.type: Easing.InOutSine }
++            NumberAnimation { to: 0.95; duration: 1800; easing.type: Easing.InOutSine }
++        }
++    }
++
++    Item {
++        id: moon
++        width: 120; height: 120
++        anchors.horizontalCenter: parent.horizontalCenter
++        y: parent.height / 2 - 120
++
++        // The dark moon
++        Rectangle {
++            anchors.centerIn: parent
++            width: 78; height: 78; radius: 39
++            color: "#0E0A14"
++            border.width: 2
++            border.color: "#6B2A3D"
++        }
++
++        // The crimson ring that circles it
++        Canvas {
++            id: ring
++            anchors.fill: parent
++            antialiasing: true
++            onPaint: {
++                var ctx = getContext("2d")
++                ctx.reset()
++                ctx.lineWidth = 4
++                ctx.lineCap = "round"
++                ctx.strokeStyle = "#E5516F"
++                ctx.beginPath()
++                ctx.arc(width / 2, height / 2, 54, 0, Math.PI * 1.35, false)
++                ctx.stroke()
++            }
++            RotationAnimator on rotation {
++                running: root.running
++                from: 0; to: 360
++                duration: 1400
++                loops: Animation.Infinite
++            }
++        }
++    }
++
++    Column {
++        id: texts
++        anchors.horizontalCenter: parent.horizontalCenter
++        anchors.top: moon.bottom
++        anchors.topMargin: 36
++        width: Math.min(parent.width - 80, 560)
++        spacing: 10
++
++        Text {
++            id: titleText
++            width: parent.width
++            horizontalAlignment: Text.AlignHCenter
++            text: root.title
++            color: "#F4EEF6"
++            font.pixelSize: 28
++            font.weight: Font.DemiBold
++            wrapMode: Text.Wrap
++        }
++        Text {
++            id: detailText
++            width: parent.width
++            horizontalAlignment: Text.AlignHCenter
++            text: root.detail
++            color: "#B6A6BD"
++            font.pixelSize: 16
++            wrapMode: Text.Wrap
++        }
++    }
++
++    // A quick fade each time the wording changes
++    onTitleChanged: fade.restart()
++    onDetailChanged: fade.restart()
++    SequentialAnimation {
++        id: fade
++        NumberAnimation { target: texts; property: "opacity"; to: 0.25; duration: 80 }
++        NumberAnimation { target: texts; property: "opacity"; to: 1; duration: 260; easing.type: Easing.OutCubic }
++    }
++
++    Rectangle {
++        visible: root.tip !== ""
++        anchors.horizontalCenter: parent.horizontalCenter
++        anchors.bottom: parent.bottom
++        anchors.bottomMargin: 40
++        width: tipText.implicitWidth + 36
++        height: tipText.implicitHeight + 18
++        radius: height / 2
++        color: "#1B1424"
++        border.width: 1
++        border.color: "#2E2238"
++        Text {
++            id: tipText
++            anchors.centerIn: parent
++            text: root.tip
++            color: "#B6A6BD"
++            font.pixelSize: 14
++        }
++    }
++}
 diff --git a/app/gui/PcView.qml b/app/gui/PcView.qml
 index e80135c1..550f9c7c 100644
 --- a/app/gui/PcView.qml
@@ -399,19 +587,44 @@ index c119d155..ebddbde7 100644
  
                  CheckBox {
 diff --git a/app/gui/StreamSegue.qml b/app/gui/StreamSegue.qml
-index d7c0c5d1..45e29e79 100644
+index d7c0c5d1..83b60c38 100644
 --- a/app/gui/StreamSegue.qml
 +++ b/app/gui/StreamSegue.qml
-@@ -10,7 +10,7 @@ Item {
+@@ -9,15 +9,18 @@ import SystemProperties 1.0
+ Item {
      property Session session
      property string appName
-     property string stageText : isResume ? qsTr("Resuming %1...").arg(appName) :
+-    property string stageText : isResume ? qsTr("Resuming %1...").arg(appName) :
 -                                           qsTr("Starting %1...").arg(appName)
-+                                           qsTr("Waiting for the PC to start %1...").arg(appName) + "\n" + qsTr("If they have to approve you first, this waits for their yes.")
++    // Moonshine: plain wording
++    property string stageTitle : isResume ? qsTr("Reconnecting") : qsTr("Connecting")
++    property string stageText : isResume ? qsTr("Picking up where you left off") :
++                                           qsTr("Waiting for the PC. They may need to say yes first.")
      property bool isResume : false
      property bool quitAfter : false
  
-@@ -62,7 +62,7 @@ Item {
+     function stageStarting(stage)
+     {
+-        // Update the spinner text
+-        stageText = qsTr("Starting %1...").arg(stage)
++        // Moonshine: the technical stage names mean nothing to most people
++        stageTitle = qsTr("Almost there")
++        stageText = qsTr("Setting things up")
+     }
+ 
+     function stageFailed(stage, errorCode, failingPorts)
+@@ -34,9 +37,7 @@ Item {
+     {
+         // Hide the UI contents so the user doesn't
+         // see them briefly when we pop off the StackView
+-        stageSpinner.visible = false
+-        stageLabel.visible = false
+-        hintText.visible = false
++        loading.visible = false
+ 
+         // Hide the window now that streaming has begun
+         window.visible = false
+@@ -62,7 +63,7 @@ Item {
      function sessionFinished(portTestResult)
      {
          if (portTestResult !== 0 && portTestResult !== -1 && streamSegueErrorDialog.text) {
@@ -420,8 +633,67 @@ index d7c0c5d1..45e29e79 100644
          }
  
          // Re-enable GUI gamepad usage now
+@@ -152,7 +153,7 @@ Item {
+             // in the hintText control itself to synchronize
+             // with Session.exec() which requires no concurrent
+             // gamepad usage.
+-            hintText.text = qsTr("Tip:") + " " + qsTr("Press %1 to disconnect your session").arg(SdlGamepadKeyNavigation.getConnectedGamepads() > 0 ?
++            loading.tip = qsTr("Press %1 to disconnect").arg(SdlGamepadKeyNavigation.getConnectedGamepads() > 0 ?
+                                                   qsTr("Start+Select+L1+R1") : qsTr("Ctrl+Alt+Shift+Q"))
+ 
+             // Stop GUI gamepad usage now
+@@ -168,7 +169,7 @@ Item {
+             // This spinner is shown only after session.initialize() has completed
+             // to prevent active animations from running during decoder probing,
+             // which causes re-entrant event loop livelocks with libdecor-gtk.
+-            stageSpinner.visible = true
++            loading.running = true
+ 
+             // Don't wait unless we have toasts to display
+             startSessionTimer.interval = 0
+@@ -200,35 +201,10 @@ Item {
+         sourceComponent: Item {}
+     }
+ 
+-    Row {
+-        anchors.centerIn: parent
+-        spacing: 5
+-
+-        BusyIndicator {
+-            id: stageSpinner
+-            running: visible
+-            visible: false
+-        }
+-
+-        Label {
+-            id: stageLabel
+-            height: stageSpinner.height
+-            text: stageText
+-            font.pointSize: 20
+-            verticalAlignment: Text.AlignVCenter
+-
+-            wrapMode: Text.Wrap
+-        }
+-    }
+-
+-    Label {
+-        id: hintText
+-        anchors.bottom: parent.bottom
+-        anchors.bottomMargin: 50
+-        anchors.horizontalCenter: parent.horizontalCenter
+-        font.pointSize: 18
+-        verticalAlignment: Text.AlignVCenter
+-
+-        wrapMode: Text.Wrap
++    LoadingView {
++        id: loading
++        anchors.fill: parent
++        title: stageTitle
++        detail: stageText
+     }
+ }
 diff --git a/app/gui/main.qml b/app/gui/main.qml
-index 84e7d9de..181e09be 100644
+index 84e7d9de..52b8ac35 100644
 --- a/app/gui/main.qml
 +++ b/app/gui/main.qml
 @@ -21,15 +21,16 @@ ApplicationWindow {
@@ -444,7 +716,23 @@ index 84e7d9de..181e09be 100644
  
          SdlGamepadKeyNavigation.enable()
      }
-@@ -363,7 +364,7 @@ ApplicationWindow {
+@@ -111,6 +112,15 @@ ApplicationWindow {
+         anchors.fill: parent
+         focus: true
+ 
++        // Moonshine: screens stay where they are and just change (no sliding sideways, which made the
++        // connecting screen look like it loaded twice)
++        pushEnter: Transition {}
++        pushExit: Transition {}
++        popEnter: Transition {}
++        popExit: Transition {}
++        replaceEnter: Transition {}
++        replaceExit: Transition {}
++
+         Component.onCompleted: {
+             // Perform our early initialization before constructing
+             // the initial view and pushing it to the StackView
+@@ -363,7 +373,7 @@ ApplicationWindow {
  
                  function updateAvailable(version, url)
                  {
@@ -453,7 +741,7 @@ index 84e7d9de..181e09be 100644
                      updateButton.browserUrl = url
                      updateButton.visible = true
                  }
-@@ -448,7 +449,7 @@ ApplicationWindow {
+@@ -448,7 +458,7 @@ ApplicationWindow {
  
      ErrorMessageDialog {
          id: noHwDecoderDialog
@@ -462,7 +750,7 @@ index 84e7d9de..181e09be 100644
                     "Your streaming performance may be severely degraded in this configuration.")
          helpText: qsTr("Click the Help button for more information on solving this problem.")
          helpUrl: "https://github.com/moonlight-stream/moonlight-docs/wiki/Fixing-Hardware-Decoding-Problems"
-@@ -465,7 +466,7 @@ ApplicationWindow {
+@@ -465,7 +475,7 @@ ApplicationWindow {
      NavigableMessageDialog {
          id: wow64Dialog
          standardButtons: Dialog.Ok | Dialog.Cancel
@@ -471,7 +759,7 @@ index 84e7d9de..181e09be 100644
          onAccepted: {
              Qt.openUrlExternally("https://github.com/moonlight-stream/moonlight-qt/releases");
          }
-@@ -474,7 +475,7 @@ ApplicationWindow {
+@@ -474,7 +484,7 @@ ApplicationWindow {
      ErrorMessageDialog {
          id: unmappedGamepadDialog
          property string unmappedGamepads : ""
@@ -4607,6 +4895,18 @@ zihsH2j4=*N8^(HG=jHDVUDAVR<PY{RDGqZMR|?ckv-My0!IZ*WL5vR#@<(Wc=|g(?
 zzChROpuu@3oH0TBhfYZs-k1DA9wUsxZV)Ihp8xTofgGpM2Wvp!1;So+^4z^b9@h(^
 r?m>gHaJjHTbdCzAGte(tCHzn@nLS=hlhebRsGc#7s)w+|A?|+xW%P#Z
 
+diff --git a/app/qml.qrc b/app/qml.qrc
+index 5c2c369f..641d1a48 100644
+--- a/app/qml.qrc
++++ b/app/qml.qrc
+@@ -5,6 +5,7 @@
+         <file>gui/AppView.qml</file>
+         <file>gui/SettingsView.qml</file>
+         <file>gui/StreamSegue.qml</file>
++        <file>gui/LoadingView.qml</file>
+         <file>gui/GamepadMapper.qml</file>
+         <file>gui/QuitSegue.qml</file>
+         <file>gui/NavigableToolButton.qml</file>
 diff --git a/app/res/moonlight.svg b/app/res/moonlight.svg
 index b16b1721..563a711c 100644
 --- a/app/res/moonlight.svg
@@ -4884,7 +5184,7 @@ index b649971b..f79421b2 100644
          // Clear buttons down on this gamepad
          LiSendMultiControllerEvent(state->index, m_GamepadMask,
 diff --git a/app/streaming/input/input.cpp b/app/streaming/input/input.cpp
-index 2597f998..937e3b32 100644
+index 2597f998..4fceaa9c 100644
 --- a/app/streaming/input/input.cpp
 +++ b/app/streaming/input/input.cpp
 @@ -1,6 +1,7 @@
@@ -4966,7 +5266,7 @@ index 2597f998..937e3b32 100644
  }
  
  bool SdlInputHandler::isCaptureActive()
-@@ -299,9 +336,188 @@ bool SdlInputHandler::isCaptureActive()
+@@ -299,9 +336,234 @@ bool SdlInputHandler::isCaptureActive()
      return m_FakeMouseCaptureActive;
  }
  
@@ -5022,6 +5322,15 @@ index 2597f998..937e3b32 100644
 +                QString info = http.getServerInfo(NvHTTP::NVLL_NONE, true);
 +                QString value = NvHTTP::getXmlString(info, "CursorHidden");
 +                QString custom = NvHTTP::getXmlString(info, "CursorCustom");
++                // Moonshine: a permission given or taken away mid-stream (the PC's guest card) takes effect here
++                QString perm = NvHTTP::getXmlString(info, "Permission");
++                if (!perm.isEmpty() && perm.toUInt() != 0) {
++                    SDL_Event e = {};
++                    e.type = SDL_USEREVENT;
++                    e.user.code = 109; // SDL_CODE_MOONSHINE_PERMISSION (session.cpp)
++                    e.user.data1 = (void*)(uintptr_t)perm.toUInt();
++                    SDL_PushEvent(&e);
++                }
 +                if (!custom.isEmpty() && custom.toInt() != lastCustom) {
 +                    lastCustom = custom.toInt();
 +                    SDL_Event e = {};
@@ -5047,9 +5356,46 @@ index 2597f998..937e3b32 100644
 +    });
 +}
 +
++void SdlInputHandler::applyHostPermission(unsigned int perm)
++{
++    if (perm == 0 || perm == m_HostPerm) {
++        return;
++    }
++    bool first = m_HostPerm == 0;
++    m_HostPerm = perm;
++    bool mouse = (perm & 0x800u) != 0;
++    bool keyboard = (perm & 0x1000u) != 0;
++    if (first || (mouse == m_HostMouseAllowed && keyboard == m_HostKeyboardAllowed)) {
++        // The answer read at the start of the stream (session.cpp) already set these
++        if (first) { m_HostMouseAllowed = mouse; m_HostKeyboardAllowed = keyboard; }
++        return;
++    }
++    // Let go of the mouse in the old way and take it again in the new one: the PC's own pointer with mouse
++    // permission, the viewer's own pointer (fading after a while) without it
++    bool captured = m_Window != nullptr && isCaptureActive();
++    if (captured) {
++        setCaptureActive(false);
++    }
++    m_HostMouseAllowed = mouse;
++    m_HostKeyboardAllowed = keyboard;
++    m_PointerFaded = false;
++    m_MouseCursorCapturedVisibilityState = (!m_HostMouseAllowed || (m_AbsoluteMouseMode && !m_HostCursorCustom)) ? SDL_ENABLE : SDL_DISABLE;
++    if (captured) {
++        setCaptureActive(true);
++    }
++    updateKeyboardGrabState();
++}
++
 +// Moonshine: the control file holds "immersive=0|1" and "mouse=relative|absolute"
 +void SdlInputHandler::applyMoonshineControl()
 +{
++    // Moonshine: the viewer's own pointer (no mouse permission) fades away after 5 s without moving
++    if (!m_HostMouseAllowed && m_Window != nullptr && isCaptureActive() && !m_PointerFaded && m_LastMouseMove != 0 &&
++        SDL_GetTicks() - m_LastMouseMove > 5000) {
++        m_PointerFaded = true;
++        SDL_ShowCursor(SDL_DISABLE);
++    }
++
 +    // Once the window exists, tell Moonshine how things stand (full screen, stats, quality) so its button shows them right
 +    // (a moment after the window appears, so full screen has settled)
 +    if (!m_ControlAnnounced && m_Window != nullptr && Session::s_ActiveSession != nullptr) {
@@ -5156,7 +5502,7 @@ index 2597f998..937e3b32 100644
      if (shouldGrab) {
          Uint32 windowFlags = SDL_GetWindowFlags(m_Window);
          if (m_CaptureSystemKeysMode == StreamingPreferences::CSK_FULLSCREEN &&
-@@ -352,7 +568,28 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
+@@ -352,7 +614,28 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
  
  void SdlInputHandler::setCaptureActive(bool active)
  {
@@ -5187,7 +5533,7 @@ index 2597f998..937e3b32 100644
          if (m_AbsoluteMouseMode || SDL_SetRelativeMouseMode(SDL_TRUE) < 0) {
              // Relative mouse mode didn't work or was disabled, so we'll just hide the cursor
 diff --git a/app/streaming/input/input.h b/app/streaming/input/input.h
-index 151c69c4..4e513da0 100644
+index 151c69c4..e1a7c390 100644
 --- a/app/streaming/input/input.h
 +++ b/app/streaming/input/input.h
 @@ -5,6 +5,9 @@
@@ -5208,7 +5554,7 @@ index 151c69c4..4e513da0 100644
  
      void notifyFocusGained();
  
-@@ -146,6 +150,27 @@ public:
+@@ -146,6 +150,30 @@ public:
  
      void setCaptureActive(bool active);
  
@@ -5233,10 +5579,13 @@ index 151c69c4..4e513da0 100644
 +    // Moonshine: false when the host doesn't let this viewer use the keyboard (the Windows key, Alt+F4 and Alt+Tab then stay theirs)
 +    void setHostKeyboardAllowed(bool allowed) { m_HostKeyboardAllowed = allowed; }
 +
++    // Moonshine: the PC changed what this viewer may do during the stream (mouse 0x800, keyboard 0x1000)
++    void applyHostPermission(unsigned int perm);
++
      bool isMouseInVideoRegion(int mouseX, int mouseY, int windowWidth = -1, int windowHeight = -1);
  
      void updateKeyboardGrabState();
-@@ -168,6 +193,8 @@ private:
+@@ -168,6 +196,8 @@ private:
          KeyComboTogglePointerRegionLock,
          KeyComboQuitAndExit,
          KeyComboToggleKeyboardGrab,
@@ -5245,7 +5594,7 @@ index 151c69c4..4e513da0 100644
          KeyComboMax
      };
  
-@@ -203,7 +230,7 @@ private:
+@@ -203,7 +233,7 @@ private:
      static
      Uint32 dragTimerCallback(Uint32 interval, void* param);
  
@@ -5254,12 +5603,15 @@ index 151c69c4..4e513da0 100644
      bool m_MultiController;
      bool m_GamepadMouse;
      bool m_SwapMouseButtons;
-@@ -220,6 +247,18 @@ private:
+@@ -220,6 +250,21 @@ private:
      GamepadState m_GamepadState[MAX_GAMEPADS];
      QSet<uint32_t> m_KeysDown;
      bool m_FakeMouseCaptureActive;
 +    bool m_HostMouseAllowed = true; // Moonshine
 +    bool m_HostKeyboardAllowed = true; // Moonshine
++    unsigned int m_HostPerm = 0; // Moonshine: the permission bits last seen from the PC
++    Uint32 m_LastMouseMove = 0; // Moonshine: when the viewer's own pointer last moved (it fades after 5 s)
++    bool m_PointerFaded = false;
 +    bool m_HasFocus = true; // Moonshine: nothing reaches the host while the stream window isn't focused
 +    SDL_TimerID m_ControlTimer = 0; // Moonshine: polls MOONSHINE_CONTROL_FILE
 +    QByteArray m_LastControl;
@@ -5274,7 +5626,7 @@ index 151c69c4..4e513da0 100644
      QString m_OldIgnoreDevices;
      QString m_OldIgnoreDevicesExcept;
 diff --git a/app/streaming/input/keyboard.cpp b/app/streaming/input/keyboard.cpp
-index 29e218da..32786084 100644
+index 29e218da..ebbff494 100644
 --- a/app/streaming/input/keyboard.cpp
 +++ b/app/streaming/input/keyboard.cpp
 @@ -63,8 +63,8 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
@@ -5326,7 +5678,7 @@ index 29e218da..32786084 100644
          break;
  
      default:
-@@ -195,6 +209,53 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
+@@ -195,6 +209,54 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
          return;
      }
  
@@ -5358,16 +5710,17 @@ index 29e218da..32786084 100644
 +    // popup); Shift+Escape again, or a click on the stream, hands the mouse back to the stream.
 +    if (escMenu && event->state == SDL_PRESSED && event->keysym.scancode == SDL_SCANCODE_ESCAPE &&
 +            (event->keysym.mod & KMOD_SHIFT) && !(event->keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))) {
-+        // Without mouse permission the viewer already has their own pointer: only the popup opens and closes
-+        static bool popupOpen = false;
-+        bool release = m_HostMouseAllowed ? isCaptureActive() : !popupOpen;
-+        popupOpen = release;
++        // Without mouse permission the viewer already has their own pointer: Moonshine opens or closes its popup itself
++        // (it knows whether the popup is open, which this side loses track of when the popup is closed from there)
++        bool release = isCaptureActive();
 +        if (m_HostMouseAllowed) {
 +            setCaptureActive(!release);
 +        }
-+        else if (!release) {
-+            fprintf(stderr, "MOONSHINE_CAPTURE\n");
++        else {
++            fprintf(stderr, "MOONSHINE_ESC_TOGGLE\n");
 +            fflush(stderr);
++            raiseAllKeys();
++            return;
 +        }
 +        raiseAllKeys();
 +        if (release) {
@@ -5381,18 +5734,24 @@ index 29e218da..32786084 100644
      if ((event->state == SDL_PRESSED) &&
              (event->keysym.mod & KMOD_CTRL) &&
 diff --git a/app/streaming/input/mouse.cpp b/app/streaming/input/mouse.cpp
-index c5bd1fdd..b0a9aed2 100644
+index c5bd1fdd..3fe28be8 100644
 --- a/app/streaming/input/mouse.cpp
 +++ b/app/streaming/input/mouse.cpp
-@@ -28,6 +28,7 @@ void SdlInputHandler::notifyMouseLeave()
+@@ -28,6 +28,13 @@ void SdlInputHandler::notifyMouseLeave()
  
  void SdlInputHandler::handleMouseButtonEvent(SDL_MouseButtonEvent* event)
  {
 +    if (!m_HasFocus) return; // Moonshine
++    // Moonshine: the viewer's own pointer (no mouse permission) comes back when it moves
++    m_LastMouseMove = SDL_GetTicks();
++    if (m_PointerFaded) {
++        m_PointerFaded = false;
++        SDL_ShowCursor(SDL_ENABLE);
++    }
      int button;
  
      if (event->which == SDL_TOUCH_MOUSEID) {
-@@ -92,6 +93,7 @@ void SdlInputHandler::handleMouseButtonEvent(SDL_MouseButtonEvent* event)
+@@ -92,6 +99,7 @@ void SdlInputHandler::handleMouseButtonEvent(SDL_MouseButtonEvent* event)
  
  void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
  {
@@ -5400,7 +5759,7 @@ index c5bd1fdd..b0a9aed2 100644
      if (!isCaptureActive()) {
          // Not capturing
          return;
-@@ -180,6 +182,7 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
+@@ -180,6 +188,7 @@ void SdlInputHandler::handleMouseMotionEvent(SDL_MouseMotionEvent* event)
  
  void SdlInputHandler::handleMouseWheelEvent(SDL_MouseWheelEvent* event)
  {
@@ -5408,7 +5767,7 @@ index c5bd1fdd..b0a9aed2 100644
      if (!isCaptureActive()) {
          // Not capturing
          return;
-@@ -292,7 +295,10 @@ void SdlInputHandler::updatePointerRegionLock()
+@@ -292,7 +301,10 @@ void SdlInputHandler::updatePointerRegionLock()
      // Our pointer lock behavior tracks with the fullscreen mode unless the user has
      // toggled it themselves using the keyboard shortcut. If that's the case, they
      // have full control over it and we don't touch it anymore.
@@ -5421,7 +5780,7 @@ index c5bd1fdd..b0a9aed2 100644
          Uint32 fullscreenFlags = SDL_GetWindowFlags(m_Window) & SDL_WINDOW_FULLSCREEN_DESKTOP;
          m_PointerRegionLockActive = (fullscreenFlags == SDL_WINDOW_FULLSCREEN) ||
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59c..71445e8a 100644
+index 40c1e59c..db61ce09 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -1,9 +1,11 @@
@@ -5504,7 +5863,7 @@ index 40c1e59c..71445e8a 100644
  void Session::toggleFullscreen()
  {
      bool fullScreen = !(SDL_GetWindowFlags(m_Window) & m_FullScreenFlag);
-@@ -1611,6 +1649,18 @@ bool Session::startConnectionAsync()
+@@ -1611,6 +1649,19 @@ bool Session::startConnectionAsync()
  
      try {
          NvHTTP http(m_Computer);
@@ -5515,6 +5874,7 @@ index 40c1e59c..71445e8a 100644
 +            if (!perm.isEmpty() && perm.toUInt() != 0) {
 +                m_InputHandler->setHostMouseAllowed((perm.toUInt() & 0x800u) != 0);
 +                m_InputHandler->setHostKeyboardAllowed((perm.toUInt() & 0x1000u) != 0);
++                m_InputHandler->applyHostPermission(perm.toUInt()); // remembered, so a later change is noticed
 +                m_InputHandler->updateKeyboardGrabState();
 +            }
 +            m_InputHandler->startCursorWatch(m_Computer);
@@ -5523,7 +5883,26 @@ index 40c1e59c..71445e8a 100644
          http.startApp(m_Computer->currentGameId != 0 ? "resume" : "launch",
                        m_Computer->isNvidiaServerSoftware,
                        m_App.id, &m_StreamConfig,
-@@ -1685,6 +1735,17 @@ bool Session::startConnectionAsync()
+@@ -1620,7 +1671,17 @@ bool Session::startConnectionAsync()
+                       !m_Preferences->multiController,
+                       rtspSessionUrl);
+     } catch (const GfeHttpResponseException& e) {
+-        emit displayLaunchError(tr("Host returned error: %1").arg(e.toQString()));
++        // Moonshine: say what a refusal means in plain words
++        QString why = QString::fromUtf8(e.getStatusMessage());
++        if (e.getStatusCode() == 403 && why == "Permission denied") {
++            emit displayLaunchError(tr("That PC hasn’t let this device start games or apps. Ask its owner to give you more access (the gear on your card in their Friends tab), or to start the game first so you can join it."));
++        }
++        else if (e.getStatusCode() == 403 && why.contains("hosting a room")) {
++            emit displayLaunchError(tr("That PC is sharing one game with a group right now. Ask them for an invite to join in."));
++        }
++        else {
++            emit displayLaunchError(tr("The PC couldn’t start the stream: %1").arg(e.toQString()));
++        }
+         return false;
+     } catch (const QtNetworkReplyException& e) {
+         emit displayLaunchError(e.toQString());
+@@ -1685,6 +1746,17 @@ bool Session::startConnectionAsync()
          }
      }
  
@@ -5541,7 +5920,7 @@ index 40c1e59c..71445e8a 100644
      // If the user has chosen YUV444 without adjusting the bitrate but the host doesn't
      // support YUV444 streaming, use the default non-444 bitrate for the stream instead.
      // This should provide equivalent image quality for YUV420 as the stream would have
-@@ -1843,7 +1904,7 @@ void Session::exec()
+@@ -1843,7 +1915,7 @@ void Session::exec()
  #ifdef Q_OS_DARWIN
      std::string windowName = QString(m_Computer->name).toStdString();
  #else
@@ -5550,7 +5929,7 @@ index 40c1e59c..71445e8a 100644
  #endif
  
      m_Window = SDL_CreateWindow(windowName.c_str(),
-@@ -2001,6 +2062,22 @@ void Session::exec()
+@@ -2001,6 +2073,22 @@ void Session::exec()
                          "Quit event received");
              goto DispatchDeferredCleanup;
  
@@ -5573,7 +5952,7 @@ index 40c1e59c..71445e8a 100644
          case SDL_USEREVENT:
              switch (event.user.code) {
              case SDL_CODE_FRAME_READY:
-@@ -2011,6 +2088,15 @@ void Session::exec()
+@@ -2011,6 +2099,18 @@ void Session::exec()
              case SDL_CODE_FLUSH_WINDOW_EVENT_BARRIER:
                  m_FlushingWindowEventsRef--;
                  break;
@@ -5586,10 +5965,13 @@ index 40c1e59c..71445e8a 100644
 +            case 108: // Moonshine: that PC's pointer is one its game made
 +                m_InputHandler->setHostCursorCustom((intptr_t)event.user.data1 != 0);
 +                break;
++            case 109: // Moonshine: that PC changed what this viewer may do (mouse, keyboard)
++                m_InputHandler->applyHostPermission((unsigned int)(uintptr_t)event.user.data1);
++                break;
              case SDL_CODE_GAMECONTROLLER_RUMBLE:
                  m_InputHandler->rumble((uint16_t)(uintptr_t)event.user.data1,
                                         (uint16_t)((uintptr_t)event.user.data2 >> 16),
-@@ -2061,6 +2147,22 @@ void Session::exec()
+@@ -2061,6 +2161,22 @@ void Session::exec()
                  break;
              }
  

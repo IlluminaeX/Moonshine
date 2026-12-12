@@ -342,7 +342,7 @@ async function showArcadeCreate() {
   const groups = [...(desktop ? [el('option', { value: desktop.uuid, textContent: 'My whole PC' })] : []),
     ...(others.length ? [el('optgroup', { label: 'Games and apps' }, ...others.map((a) => el('option', { value: a.uuid, textContent: a.name })))] : [])];
   if (windows.length) {
-    groups.push(el('optgroup', { label: 'Just one window (guests see only it, controller only)' },
+    groups.push(el('optgroup', { label: 'Just one window (everyone who joins sees only it)' },
       ...windows.map((w) => el('option', { value: 'win:' + w.hwnd, textContent: `${w.title.slice(0, 50)} (${w.process})` }))));
   }
   $('#arcade-app').replaceChildren(...groups);
@@ -386,12 +386,13 @@ let settingsPane = 'moonshine';
 const SETTINGS_NAV = [
   { group: 'Moonshine', items: [['moonshine', 'General'], ['streaming', 'Streaming']] },
   { group: 'This PC as a host', items: [['hosting', 'Hosting'], ['host', 'Host'], ['apps', 'Applications'], ['commands', 'Commands']] },
-  { group: 'Support', items: [['logs', 'Logs'], ['tools', 'Troubleshooting']] },
+  { group: 'Support', items: [['help', 'Help and repair'], ['logs', 'Logs'], ['tools', 'Troubleshooting']] },
   { group: '', items: [['advanced', 'Advanced']] },
 ];
 const HOST_PANES = ['host', 'advanced', 'apps', 'commands', 'logs', 'tools'];
 
 const apolloLoaders = {
+  help: () => {},
   moonshine: async () => { await loadSettings(); fillPcPicker().then(loadSettings); },
   streaming: async () => { await loadSettings(); fillPcPicker().then(loadSettings); },
   hosting: () => loadHost(),
@@ -437,7 +438,7 @@ const paneLabel = (id) => SETTINGS_NAV.flatMap((g) => g.items).find(([p]) => p =
 /** Every setting that can be searched: Moonshine's own (read from the page), then the host's (from its list). */
 function searchableSettings() {
   const found = [];
-  for (const pane of ['moonshine', 'hosting', 'streaming']) {
+  for (const pane of ['moonshine', 'hosting', 'streaming', 'help']) {
     document.querySelectorAll(`#pane-${pane} label`).forEach((node) => {
       const copy = node.cloneNode(true);
       copy.querySelectorAll('select, input, button, .hint').forEach((n) => n.remove());
@@ -618,7 +619,6 @@ const allFields = APOLLO_SCHEMA.flatMap((s) => s.fields);
 const ENCODER_SECTIONS = ['nv', 'amd', 'qsv', 'sw'];
 const HIDDEN_KEYS = ['min_log_level', 'enable_pairing', 'enable_discovery'];
 const HOST_GROUPS = [
-  { title: 'Name', keys: ['sunshine_name'] },
   { title: 'Controllers', keys: ['gamepad', 'motion_as_ds4', 'touchpad_as_ds4', 'ds4_back_as_touchpad_click', 'back_button_timeout', 'enable_input_only_mode'] },
   { title: 'Virtual display', keys: ['fallback_mode', 'headless_mode', 'double_refreshrate', 'isolated_virtual_display_option'] },
   { title: 'Display', section: 'display' },
@@ -1541,10 +1541,19 @@ function friendDeviceRow(target) {
       el('div', { className: 'friend-pc-status', textContent: target.offline ? `${target.kind}, Moonshine is closed` : `${target.kind} with Moonshine` })),
     ...(target.offline ? [] : [send, pick]));
   if (!target.offline) acceptDrops(row, () => target);
+  return dotByName(row);
+}
+
+/** The online dot sits right before the PC's name (the name is centred above the buttons). */
+function dotByName(row) {
+  const dot = row.querySelector(':scope > .dot');
+  const name = row.querySelector('.friend-pc-name');
+  if (dot && name) name.prepend(dot);
   return row;
 }
 
-function friendPcRow(pc) {
+const friendPcRow = (pc) => dotByName(buildFriendPcRow(pc));
+function buildFriendPcRow(pc) {
   const status = friendPcStatus(pc);
   const row = el('div', { className: 'friend-pc' },
     el('span', { className: `dot ${status.dot}` }),
@@ -1840,6 +1849,7 @@ function renderInviteLinks(invites, signedIn) {
 
 /** An online friend with no PC hosting: which of their devices is on. */
 function notHostingLabel(account) {
+  if (account.dnd) return 'Do not disturb';
   const kinds = new Set((account.phones || []).map((p) => (p.kind === 'tv' ? 'TV' : 'mobile')));
   return kinds.size ? `Online (${['mobile', 'TV'].filter((k) => kinds.has(k)).join('+')})` : 'Online (not hosting)';
 }
@@ -1980,7 +1990,7 @@ $('#share-game').addEventListener('change', (e) => window.moonshine.friends.setS
 $('#discord-status').addEventListener('change', (e) => window.moonshine.friends.setDiscordStatus(e.target.checked));
 $('#dnd').addEventListener('change', async (e) => {
   await window.moonshine.dnd.set(e.target.checked);
-  toast(e.target.checked ? 'Do not disturb is on: no notifications, invites get “not now”, and nobody can stream from this PC.' : 'Do not disturb is off.');
+  toast(e.target.checked ? 'Do not disturb is on: no notifications, invites get “not now”, and nobody new can stream from this PC (people already in, and people you invite, still can).' : 'Do not disturb is off.');
 });
 const showDnd = (d) => { $('#dnd').checked = Boolean(d && d.on); };
 window.moonshine.dnd.onChange(showDnd);
@@ -2102,8 +2112,8 @@ $('#nick-form').addEventListener('submit', (e) => {
 
 async function openProfile(username, title, photo = null) {
   const head = el('div', { className: 'profile-head' }, avatarFor(username, title, photo),
-    el('div', {}, el('div', { className: 'profile-name', textContent: title }),
-      ...(title !== username ? [el('div', { className: 'profile-handle', textContent: username })] : [])));
+    el('div', { className: 'profile-name', textContent: title }),
+    ...(title !== username ? [el('div', { className: 'profile-handle', textContent: username })] : []));
   $('#profile-body').replaceChildren(head, el('p', { className: 'hint', textContent: 'Loading…' }));
   $('#profile-dialog').classList.remove('hidden');
   try {
@@ -2114,10 +2124,15 @@ async function openProfile(username, title, photo = null) {
     const most = merge(favourites, (o, r) => ({ plays: (o ? o.plays : 0) + r.plays, last: Math.max(o ? o.last : 0, r.last || 0) })).sort((x, y) => y[1].plays - x[1].plays);
     const lately = merge(recent, (o, r) => ({ last: Math.max(o ? o.last : 0, r.last) })).sort((x, y) => y[1].last - x[1].last);
     const ago = (t) => { const d = Math.floor((Date.now() - t) / 86400000); return d < 1 ? 'Today' : d === 1 ? 'Yesterday' : `${d} days ago`; };
+    const topPlays = most.length ? most[0][1].plays : 1;
     const section = (heading, rows, meta, ranked) => el('div', { className: 'profile-section' }, el('h3', { textContent: heading }),
-      rows.length ? el('ul', { className: 'profile-games' }, ...rows.map(([game, r], i) => el('li', {},
-        ...(ranked ? [el('span', { className: 'rank', textContent: String(i + 1) })] : []),
-        el('span', { className: 'game', textContent: game }), el('span', { className: 'meta', textContent: meta(r) }))))
+      rows.length ? el('ul', { className: 'profile-games' }, ...rows.map(([game, r], i) => {
+        const li = el('li', {},
+          ...(ranked ? [el('span', { className: 'rank', textContent: String(i + 1) })] : [el('span', { className: 'dot' })]),
+          el('span', { className: 'pg-name', textContent: game }), el('span', { className: 'meta', textContent: meta(r) }));
+        if (ranked) li.style.setProperty('--share', `${Math.max(6, Math.round((r.plays / topPlays) * 100))}%`); // how much of the top game's plays this one has
+        return li;
+      }))
         : el('p', { className: 'profile-note', textContent: 'Nothing yet.' }));
     const total = most.reduce((n, [, r]) => n + r.plays, 0);
     const stat = (value, label) => el('div', { className: 'profile-stat' }, el('b', { textContent: String(value) }), el('span', { textContent: label }));
@@ -3044,6 +3059,23 @@ $('#bandwidth-form').addEventListener('submit', (e) => {
 });
 
 let guestTimer = null;
+/** "Sharing one app" card: friends who join see only that window, until you go back to sharing the whole PC. */
+let shareView = '';
+async function refreshShare() {
+  const share = await window.moonshine.share.state().catch(() => null);
+  const view = JSON.stringify(share);
+  if (view === shareView) return;
+  shareView = view;
+  $('#share-panel').classList.toggle('hidden', !share);
+  if (share) $('#share-title').textContent = `Anyone who joins sees only “${share.title}”${share.party ? ' (your Arcade party)' : ''}, filling their screen. It keeps playing even behind your other windows (not while it’s minimised); their mouse and keyboard only work while it’s in front.`;
+}
+$('#share-whole').addEventListener('click', (e) => busy(e.target, 'Switching…', async () => {
+  await window.moonshine.share.wholePc();
+  shareView = '';
+  await refreshShare();
+  toast('Back to sharing your whole PC. Invited friends get their usual permissions back.');
+}));
+
 async function pollGuests() {
   clearTimeout(guestTimer);
   const onScreen = $('#tab-friends').classList.contains('active') && document.visibilityState === 'visible';
@@ -3051,6 +3083,7 @@ async function pollGuests() {
   if (onScreen && serviceRunning) {
     list = await host.guests().catch(() => []);
     renderGuests(list);
+    refreshShare();
   }
   // Fast while someone is streaming, so the input icons feel live; slow otherwise.
   guestTimer = setTimeout(pollGuests, list.length ? 200 : 2000);

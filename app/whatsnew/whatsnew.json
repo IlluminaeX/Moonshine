@@ -2,6 +2,32 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.7.2",
+      "new": [
+        "Share one app: people who join see only that app, filling their screen, even while it’s behind your other windows.",
+        "Friends can join a one-app share too, and “Share whole PC” on the Friends tab switches back.",
+        "A new connecting screen in Moonshine’s colours, with simpler words.",
+        "Calling a friend from the stream button shows their profile pictures.",
+        "Do not disturb keeps people already in your stream, and invited or party guests can still join.",
+        "Friends see “Do not disturb” instead of “Not hosting”.",
+        "Someone who drops out gets their temporary permissions back if they rejoin within 30 seconds.",
+        "Your own pointer on a stream fades away after 5 seconds without moving.",
+        "Moonshine uses the whole window, and the side bar shrinks to icons in a small window.",
+        "Settings: a Help and repair page, and New devices moved under Hosting.",
+        "A fresh look for profiles, and the stream button’s volume shows how loud it is."
+      ],
+      "fixes": [
+        "Mouse or keyboard given during a stream works straight away.",
+        "You can’t host and watch at the same time any more, which doubled controllers and sound.",
+        "The stream button’s panel appears instantly, and Shift+Esc and Hide button work every time.",
+        "Long PC names no longer push the buttons around, and the online dot sits by the name.",
+        "Pop-ups and Application cards fit inside small windows.",
+        "Clear messages when a PC won’t let you in.",
+        "The host shows as Moonshine Host with Moonshine’s icon in Task Manager.",
+        "What’s new now lists every update since the version you had."
+      ]
+    },
+    {
       "version": "0.9.7.1",
       "new": [],
       "fixes": [
