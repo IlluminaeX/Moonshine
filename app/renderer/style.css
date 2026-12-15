@@ -798,7 +798,7 @@ body.prompt.compact .actions button { padding: 5px 12px; font-size: 12px; }
 .guest .avatar {
   width: 46px;
   height: 46px;
-  border-radius: 50%;
+  border-radius: 28%;
   display: grid;
   place-items: center;
   font-size: 19px;
@@ -904,7 +904,7 @@ body.prompt.compact .actions button { padding: 5px 12px; font-size: 12px; }
 .friend .avatar {
   width: 42px;
   height: 42px;
-  border-radius: 50%;
+  border-radius: 28%;
   display: grid;
   place-items: center;
   font-size: 18px;
@@ -972,7 +972,7 @@ body.prompt.compact .actions button { padding: 5px 12px; font-size: 12px; }
 /* Friends: Moonshine account and requests */
 .friend-account { display: flex; align-items: center; gap: 18px; justify-content: space-between; flex-wrap: wrap; margin-bottom: 16px; }
 .friend-account.hidden, .friend-requests.hidden { display: none; }
-.friend-account > .avatar { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; font-weight: 750; color: #fff; flex-shrink: 0; box-shadow: 0 0 0 2px rgb(255 255 255 / 0.12); }
+.friend-account > .avatar { width: 42px; height: 42px; border-radius: 28%; display: grid; place-items: center; font-size: 18px; font-weight: 750; color: #fff; flex-shrink: 0; box-shadow: 0 0 0 2px rgb(255 255 255 / 0.12); }
 .account-text { min-width: 220px; flex: 1; }
 .account-title { font-size: 16px; font-weight: 700; }
 .account-name { color: var(--accent-bright); }
@@ -981,7 +981,7 @@ body.prompt.compact .actions button { padding: 5px 12px; font-size: 12px; }
 .account-input { width: 210px; }
 .friend-requests { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
 .friend-request { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); animation: pop-in 0.25s var(--ease); }
-.friend-request .avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 750; color: #fff; flex-shrink: 0; }
+.friend-request .avatar { width: 34px; height: 34px; border-radius: 28%; display: grid; place-items: center; font-weight: 750; color: #fff; flex-shrink: 0; }
 .friend-request-text { flex: 1; }
 .friend-request button { padding: 6px 14px; font-size: 12.5px; }
 .friend-head-text { flex: 1; min-width: 0; }
@@ -1194,7 +1194,7 @@ body:not(.prompt) > .gate { position: fixed; z-index: 40; }
 .arcade-row .grow { flex: 1; min-width: 0; }
 .arcade-row .name { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arcade-row .sub { font-size: 12px; color: var(--muted, #b6a6bd); }
-.arcade-letter { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 750; color: #fff; background: var(--accent, #d6405f); flex-shrink: 0; }
+.arcade-letter { width: 34px; height: 34px; border-radius: 28%; display: grid; place-items: center; font-weight: 750; color: #fff; background: var(--accent, #d6405f); flex-shrink: 0; }
 .arcade-title { font-size: 18px; font-weight: 700; }
 .arcade-code-big { font-family: ui-monospace, Consolas, monospace; letter-spacing: 3px; font-weight: 700; }
 .arcade-chat { display: flex; flex-direction: column; height: 260px; margin-top: 12px; border: 1px solid rgb(255 255 255 / 0.08); border-radius: 10px; overflow: hidden; }
@@ -1214,7 +1214,7 @@ body.partybar.pb-awake, body.partybar:hover { opacity: 1; }
 .pb-small { padding: 4px 10px; font-size: 12px; }
 body.partybar.pb-min .pb-people, body.partybar.pb-min .pb-log, body.partybar.pb-min .pb-form, body.partybar.pb-min #pb-people, body.partybar.pb-min .pb-head { display: none; }
 body.partybar.pb-min { background: transparent; border: 0; opacity: 1; align-items: center; justify-content: center; }
-.pb-dot { display: none; position: relative; width: 44px; height: 44px; padding: 0; border-radius: 50%; font-size: 24px; line-height: 1; color: #fff; background: var(--accent-fill, #d6405f); border: 1px solid var(--border-strong); box-shadow: 0 0 12px -2px var(--accent, #d6405f); cursor: pointer; }
+.pb-dot { display: none; position: relative; width: 44px; height: 44px; padding: 0; border-radius: 28%; font-size: 24px; line-height: 1; color: #fff; background: var(--accent-fill, #d6405f); border: 1px solid var(--border-strong); box-shadow: 0 0 12px -2px var(--accent, #d6405f); cursor: pointer; }
 body.partybar.pb-min .pb-dot { display: block; }
 .pb-badge { position: absolute; top: -2px; right: -2px; min-width: 16px; padding: 0 4px; border-radius: 999px; font-size: 10px; line-height: 16px; font-weight: 700; color: #fff; background: #1b1424; border: 1px solid var(--accent, #d6405f); }
 .pb-badge.hidden { display: none; }
@@ -1345,8 +1345,9 @@ body:has(.stream-banner:not(.hidden)) main { padding-top: 76px; }
 /* The name takes the whole first line, centred (long names never push a button around); the buttons sit together on the line below */
 .friend-pc-text { flex: 1 1 calc(100% - 26px); text-align: center; padding-right: 18px; }
 /* The play button on a PC row matches the buttons beside it */
-.friend-pc .icon-button { width: 32px; height: 32px; border-radius: 9px; }
-.friend-pc .icon-button .icon-svg { width: 28px; height: 28px; fill: none; stroke-width: 3; }
+.friend-pc .icon-button { width: 32px; height: 32px; padding: 0; border-radius: 9px; }
+.friend-pc .icon-button .icon-svg { width: 20px; height: 20px; }
+.icon-svg.filled { fill: currentColor; stroke: none; }
 
 /* ---- Settings search ---- */
 .settings-search { width: 240px; }
@@ -1394,7 +1395,7 @@ body:has(.stream-banner:not(.hidden)) main { padding-top: 76px; }
 .profile-dialog { width: min(440px, calc(100vw - 32px)); text-align: left; gap: 16px; padding-top: 0; overflow: hidden; }
 .profile-head { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 0 -30px; padding: 30px 30px 18px; text-align: center;
   background: radial-gradient(320px 150px at 50% 0%, rgb(214 64 95 / 0.28), transparent 75%); border-bottom: 1px solid var(--border); }
-.profile-head .avatar { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; font-size: 34px; font-weight: 750; color: #fff; flex: none; margin-bottom: 8px; box-shadow: 0 0 0 3px rgb(214 64 95 / 0.55), 0 0 30px -4px rgb(214 64 95 / 0.6); }
+.profile-head .avatar { width: 84px; height: 84px; border-radius: 28%; display: grid; place-items: center; font-size: 34px; font-weight: 750; color: #fff; flex: none; margin-bottom: 8px; box-shadow: 0 0 0 3px rgb(214 64 95 / 0.55), 0 0 30px -4px rgb(214 64 95 / 0.6); }
 .profile-name { font-size: 22px; font-weight: 750; overflow-wrap: anywhere; }
 .profile-handle { color: var(--muted); font-size: 13px; }
 .profile-stats { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
@@ -1422,7 +1423,7 @@ body:has(.stream-banner:not(.hidden)) main { padding-top: 76px; }
 .sb-picker-head { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; margin-bottom: 2px; }
 .sb-friend { display: flex; align-items: center; gap: 10px; padding: 7px 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; text-align: left; }
 .sb-friend:hover { border-color: var(--accent); background: rgb(232 70 110 / 0.14); }
-.sb-face { width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center; font-weight: 700; color: #fff; box-shadow: 0 0 0 2px rgb(232 70 110 / 0.5); }
+.sb-face { width: 34px; height: 34px; border-radius: 28%; flex-shrink: 0; display: grid; place-items: center; font-weight: 700; color: #fff; box-shadow: 0 0 0 2px rgb(232 70 110 / 0.5); }
 .sb-friend-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
 .sb-ring { font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--accent); color: #fff; }
 

@@ -2,6 +2,18 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.7.4",
+      "new": [
+        "View apps is now a grid icon button, on the PC, phone and TV.",
+        "Pictures and icon buttons are rounded squares instead of circles.",
+        "On the phone, Call is an icon button, with a new chat button next to it to message a friend."
+      ],
+      "fixes": [
+        "Pressing play on a friend’s PC that only lets you join the whole PC now works. Both of you need this update.",
+        "The play and apps icons on the PC were squeezed too small. They are full size again."
+      ]
+    },
+    {
       "version": "0.9.7.3",
       "new": [
         "Playing in a browser now looks and works like the PC app: Friends, Arcade and Settings, with your friends’ cards and their PCs by name.",

@@ -37,16 +37,18 @@ window.confirm = (message) => {
 
 const ICONS = {
   call: ['M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z'],
-  play: ['M6 3v18l15-9z'],
+  play: ['M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM9.5 16.5v-9l7 4.5-7 4.5z'],
+  apps: ['M4 4h6.5v6.5H4z', 'M13.5 4H20v6.5h-6.5z', 'M4 13.5h6.5V20H4z', 'M13.5 13.5H20V20h-6.5z'],
   message: ['M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', 'M8 9h8', 'M8 13h5'],
   trash: ['M3 6h18', 'M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2', 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6', 'M10 11v6', 'M14 11v6'],
   gear: ['M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'],
 };
-/** A small line icon (names in ICONS), drawn in the text colour. */
+const FILLED_ICONS = new Set(['play', 'apps']); // solid glyphs, like the phone's
+/** A small icon (names in ICONS), drawn in the text colour. */
 function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('class', 'icon-svg');
+  svg.setAttribute('class', FILLED_ICONS.has(name) ? 'icon-svg filled' : 'icon-svg');
   svg.setAttribute('aria-hidden', 'true');
   for (const d of ICONS[name]) {
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -94,15 +96,16 @@ function errorText(err) {
 
 async function busy(button, label, fn) {
   const original = button.textContent;
+  const iconOnly = button.classList.contains('icon-button'); // keeps its icon: only the tooltip says what it is doing
   button.disabled = true;
-  button.textContent = label;
+  if (!iconOnly) button.textContent = label;
   try {
     return await fn();
   } catch (err) {
     toast(errorText(err));
   } finally {
     button.disabled = false;
-    button.textContent = original;
+    if (!iconOnly) button.textContent = original;
   }
 }
 
@@ -1566,6 +1569,11 @@ function buildFriendPcRow(pc) {
         .catch((err) => toast(errorText(err))),
     };
   });
+  const appsButton = () => {
+    const b = iconButton('apps', 'View apps');
+    b.classList.remove('secondary');
+    return b;
+  };
   let button;
   let play = null; // starts the whole screen at once, with no app list in between
   const playButton = (start) => {
@@ -1583,8 +1591,8 @@ function buildFriendPcRow(pc) {
   } else if (pc.account && (pc.direct || !pc.reachable)) {
     // No shared network: connect straight through both routers (opens the connection if needed)
     const paired = pc.paired || (!pc.reachable && pc.everPaired);
-    button = el('button', { className: paired ? '' : 'secondary', textContent: paired ? 'View apps' : 'Pair' });
-    button.title = 'Connects directly over the internet, no port forwarding needed';
+    button = paired ? appsButton() : el('button', { className: 'secondary', textContent: 'Pair' });
+    button.title = paired ? 'View apps' : 'Connects directly over the internet, no port forwarding needed';
     if (paired && noGamesPcs().has(pc.uuid)) button.classList.add('hidden');
     if (paired) {
       play = playButton(async () => {
@@ -1605,7 +1613,7 @@ function buildFriendPcRow(pc) {
       }
     }));
   } else if (pc.paired) {
-    button = el('button', { textContent: 'View apps' });
+    button = appsButton();
     if (noGamesPcs().has(pc.uuid)) button.classList.add('hidden');
     button.addEventListener('click', () => openHost(host()));
     play = playButton(async () => {

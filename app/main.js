@@ -478,7 +478,12 @@ async function limitFriendDevices() {
     const user = deviceUser(c.uuid);
     if (!user || isOwnDevice(c.uuid) || (c.only_app && c.only_app !== desktop.uuid)) continue;
     const want = launchApps(user) ? '' : desktop.uuid;
-    if ((c.only_app || '') !== want) await apollo.updateClient(c, { only_app: want }).catch(() => {});
+    // Pressing play starts (or joins) the Desktop entry, which the host treats like any app: it needs the "start" bit too
+    const perm = ((c.perm | P.list | P.view | P.launch) >>> 0);
+    const changes = {};
+    if ((c.only_app || '') !== want) changes.only_app = want;
+    if (perm !== (c.perm >>> 0) && !(store.get('sessionPerm') || {})[c.uuid]) changes.perm = perm;
+    if (Object.keys(changes).length) await apollo.updateClient(c, changes).catch(() => {});
   }
 }
 /** Your own devices and people with the bypass option: no asking, and no limits on files. */

@@ -12737,10 +12737,10 @@ index 00000000..fb668c3e
 +}
 diff --git a/app/src/main/java/com/moonshine/CallUi.java b/app/src/main/java/com/moonshine/CallUi.java
 new file mode 100644
-index 00000000..be8df2ab
+index 00000000..1e9a8442
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/CallUi.java
-@@ -0,0 +1,299 @@
+@@ -0,0 +1,301 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -13017,14 +13017,16 @@ index 00000000..be8df2ab
 +        }
 +    }
 +
-+    /** A Call / Add to call button for a friend's card (null when they can't take a call, or on a TV). */
-+    public static Button friendButton(Activity a, JSONObject friend) {
++    /** A call icon button for a friend's card, "Add to call" while you're in one (null when they can't take a call, or on a TV). */
++    public static View friendButton(Activity a, JSONObject friend) {
 +        if (Tv.is(a) || !friend.optBoolean("canCall")) return null;
 +        String u = friend.optString("username");
 +        Calls.State s = Moonshine.get(a).calls.state();
 +        if (s != null && s.has(u)) return null;
 +        boolean add = s != null && !s.party();
-+        return Ui.pill(a, add ? "Add to call" : "Call", Ui.TONALPILL, v -> callOrAdd(a, u));
++        View b = Ui.tonalButton(a, R.drawable.ic_call, 38, v -> callOrAdd(a, u));
++        b.setContentDescription(add ? "Add " + u + " to the call" : "Call " + u);
++        return b;
 +    }
 +
 +    /** Join voice / Leave voice for the party you're in (null on a TV). */
@@ -14902,10 +14904,10 @@ index 00000000..17e7ce8f
 +}
 diff --git a/app/src/main/java/com/moonshine/FriendsActivity.java b/app/src/main/java/com/moonshine/FriendsActivity.java
 new file mode 100644
-index 00000000..215f947a
+index 00000000..5e4d6105
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/FriendsActivity.java
-@@ -0,0 +1,1895 @@
+@@ -0,0 +1,1906 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -15347,8 +15349,9 @@ index 00000000..215f947a
 +    private View statusAvatar(String username, int sizeDp, boolean online, boolean dnd, boolean mobile) {
 +        FrameLayout f = new FrameLayout(this);
 +        int ring = dnd && online ? RING_DND : online ? ONLINE : RING_OFFLINE;
++        int outer = dp(sizeDp) + 2 * dp(sizeDp > 36 ? 5 : 4);
 +        GradientDrawable g = new GradientDrawable();
-+        g.setShape(GradientDrawable.OVAL);
++        g.setCornerRadius(outer * 0.28f);
 +        g.setColor(0);
 +        int w = Math.max(2, dp(sizeDp > 36 ? 3 : 2));
 +        if (mobile && online) g.setStroke(w, ring, w * 1.2f, w * 1.6f); else g.setStroke(w, ring);
@@ -15370,13 +15373,13 @@ index 00000000..215f947a
 +        }
 +        if (b != null) {
 +            RoundedBitmapDrawable d = RoundedBitmapDrawableFactory.create(getResources(), b);
-+            d.setCircular(true);
++            d.setCornerRadius(dp(sizeDp) * 0.28f);
 +            iv.setImageDrawable(d);
 +        } else {
-+            GradientDrawable circle = new GradientDrawable();
-+            circle.setShape(GradientDrawable.OVAL);
-+            circle.setColor(SURFACE_HIGH);
-+            iv.setImageDrawable(circle);
++            GradientDrawable tile = new GradientDrawable();
++            tile.setCornerRadius(dp(sizeDp) * 0.28f);
++            tile.setColor(SURFACE_HIGH);
++            iv.setImageDrawable(tile);
 +            loadAvatar(username);
 +        }
 +        return iv;
@@ -15702,7 +15705,8 @@ index 00000000..215f947a
 +        if (live) {
 +            probeConn(pc);
 +            if (!m.isMyPc(uuid)) prepair(pc, uuid, pcName);
-+            Button go = button("View apps", true, v -> connectPc(pc, uuid, pcName));
++            View go = Ui.iconButton(this, R.drawable.ic_apps, true, 38, v -> connectPc(pc, uuid, pcName));
++            go.setContentDescription("View apps on " + pcName);
 +            // Moonshine: a PC that only lets this account join the whole PC has no apps to view
 +            boolean noApps = PcPrefs.get(this).noGames(uuid);
 +            if (noApps) go.setVisibility(View.GONE);
@@ -15710,14 +15714,14 @@ index 00000000..215f947a
 +            buttons.addView(go);
 +            // Moonshine: the PC app's play button: the whole screen at once, with no app list in between
 +            buttons.addView(gap(6));
-+            View play = Ui.circleButton(this, R.drawable.ic_play, true, 38, v -> connect(uuid, pcName, pc.optInt("port", 47989), pc.optJSONArray("addrs"),
++            View play = Ui.iconButton(this, R.drawable.ic_play, true, 38, v -> connect(uuid, pcName, pc.optInt("port", 47989), pc.optJSONArray("addrs"),
 +                    pc.optBoolean("tunnel") && pc.optLong("device") > 0 ? new Tunnels.Target(uuid, pc.optLong("device"), pc.optInt("port", 47989), pcName, m.hub, m.token()) : null, "Desktop"));
 +            play.setContentDescription("Stream " + pcName + "\u2019s whole screen now");
 +            if (noApps) play.setTag("live");
 +            buttons.addView(play);
 +        }
 +        buttons.addView(gap(6));
-+        View more = Ui.circleButton(this, R.drawable.ic_more, false, 38, v -> PcSheets.pc(this, m, uuid, defaultName, live, new PcSheets.PcActions() {
++        View more = Ui.iconButton(this, R.drawable.ic_more, false, 38, v -> PcSheets.pc(this, m, uuid, defaultName, live, new PcSheets.PcActions() {
 +            @Override
 +            public void sendFiles() {
 +                pickFiles(pc);
@@ -15918,7 +15922,7 @@ index 00000000..215f947a
 +            friendAction("/friends/request", body("username", n), "Friend request sent to " + n + ".");
 +            name.setText("");
 +        };
-+        View go = Ui.circleButton(this, R.drawable.ic_send, true, 40, v -> send.run());
++        View go = Ui.iconButton(this, R.drawable.ic_send, true, 40, v -> send.run());
 +        go.setContentDescription("Send friend request");
 +        box.addView(go);
 +        name.setOnEditorActionListener((v, id, ev) -> {
@@ -15938,11 +15942,12 @@ index 00000000..215f947a
 +        c.addView(text("Invited to play on " + name, 17, TEXT, true));
 +        addSpaced(c, text(user.isEmpty() ? "From an invite link." : "From " + user + "’s invite link.", 14, MUTED, false), 2);
 +        LinearLayout r = row();
-+        r.addView(button("View apps", true, v -> {
++        r.addView(Ui.iconButton(this, R.drawable.ic_apps, true, 38, v -> {
 +            Hub h = m.guestHub();
 +            Tunnels.Target t = h == null ? null : new Tunnels.Target(host.optString("uuid"), host.optLong("device"), host.optInt("port", 47989), name, h, m.guestToken());
 +            connect(host.optString("uuid"), name, host.optInt("port", 47989), new JSONArray(), t, "");
 +        }));
++        r.getChildAt(0).setContentDescription("View apps");
 +        r.addView(gap(8));
 +        r.addView(button("Leave", false, v -> new AlertDialog.Builder(this, R.style.MoonshineDialog)
 +                .setTitle("Leave this invite?")
@@ -16004,12 +16009,16 @@ index 00000000..215f947a
 +        String status = onlineLabel(friend);
 +        who.addView(text(online ? (nick.isEmpty() ? status : u + " · " + status) : (nick.isEmpty() ? "Offline" : u + " · Offline"), 13, online ? ONLINE : MUTED, false));
 +        head.addView(who, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-+        Button call = CallUi.friendButton(this, friend);
++        View call = CallUi.friendButton(this, friend);
 +        if (call != null) {
 +            head.addView(call);
 +            head.addView(gap(8));
 +        }
-+        View more = Ui.circleButton(this, R.drawable.ic_more, false, 38, v -> friendMenu(u, nick));
++        View chat = Ui.tonalButton(this, R.drawable.ic_chat, 38, v -> messageFriend(u, nick));
++        chat.setContentDescription("Message " + u);
++        head.addView(chat);
++        head.addView(gap(8));
++        View more = Ui.iconButton(this, R.drawable.ic_more, false, 38, v -> friendMenu(u, nick));
 +        more.setContentDescription("More for " + u);
 +        head.addView(more);
 +        c.addView(head);
@@ -16023,14 +16032,18 @@ index 00000000..215f947a
 +        renderFriendDevices(c, friend, nick.isEmpty() ? u : nick);
 +    }
 +
++    private void messageFriend(String u, String nick) {
++        promptText("Message " + (nick.isEmpty() ? u : nick), "Message", 200, "",
++                t -> friendAction("/messages/send", body("username", u, "text", t), "Sent."));
++    }
++
 +    private void friendMenu(String u, String nick) {
 +        String[] items = { "Profile", "Send a message", "Set a nickname", "Remove friend" };
 +        new AlertDialog.Builder(this, R.style.MoonshineDialog)
 +                .setTitle(nick.isEmpty() ? u : nick)
 +                .setItems(items, (d, which) -> {
 +                    if (which == 0) showProfile(u, nick.isEmpty() ? u : nick);
-+                    else if (which == 1) promptText("Message " + (nick.isEmpty() ? u : nick), "Message", 200, "",
-+                            t -> friendAction("/messages/send", body("username", u, "text", t), "Sent."));
++                    else if (which == 1) messageFriend(u, nick);
 +                    else if (which == 2) promptText("Nickname for " + u, "Nickname (empty to clear)", 32, nick,
 +                            t -> friendAction("/friends/nickname", body("username", u, "nickname", t), null));
 +                    else new AlertDialog.Builder(this, R.style.MoonshineDialog)
@@ -19802,7 +19815,7 @@ index 00000000..59fc01f7
 +}
 diff --git a/app/src/main/java/com/moonshine/Sheet.java b/app/src/main/java/com/moonshine/Sheet.java
 new file mode 100644
-index 00000000..5f120ac8
+index 00000000..9aa9a3d7
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Sheet.java
 @@ -0,0 +1,296 @@
@@ -20013,7 +20026,7 @@ index 00000000..5f120ac8
 +        View t = gridRow.getChildAt(gridRow.getChildCount() - 1);
 +        if (t instanceof LinearLayout && ((LinearLayout) t).getChildAt(0) instanceof FrameLayout) {
 +            FrameLayout chip = (FrameLayout) ((LinearLayout) t).getChildAt(0);
-+            chip.setBackground(Ui.circle(a, (color & 0x00FFFFFF) | 0x33000000, 0));
++            chip.setBackground(Ui.tile(a, (color & 0x00FFFFFF) | 0x33000000, 0, 40));
 +            ((ImageView) chip.getChildAt(0)).setColorFilter(color);
 +        }
 +        return this;
@@ -20028,7 +20041,7 @@ index 00000000..5f120ac8
 +        r.setOnClickListener(v -> {
 +            state[0] = !state[0];
 +            Ui.setToggle(sw, state[0]);
-+            ((FrameLayout) r.getChildAt(0)).setBackground(Ui.circle(a, state[0] ? Ui.TONAL_STRONG : Ui.CARD_HIGH, 0));
++            ((FrameLayout) r.getChildAt(0)).setBackground(Ui.tile(a, state[0] ? Ui.TONAL_STRONG : Ui.CARD_HIGH, 0, 40));
 +            onChange.on(state[0]);
 +        });
 +        return this;
@@ -20078,7 +20091,7 @@ index 00000000..5f120ac8
 +        View r = list.getChildAt(list.getChildCount() - 1);
 +        if (r instanceof LinearLayout && ((LinearLayout) r).getChildAt(0) instanceof FrameLayout) {
 +            FrameLayout chip = (FrameLayout) ((LinearLayout) r).getChildAt(0);
-+            chip.setBackground(Ui.circle(a, (color & 0x00FFFFFF) | 0x33000000, 0));
++            chip.setBackground(Ui.tile(a, (color & 0x00FFFFFF) | 0x33000000, 0, 40));
 +            ((ImageView) chip.getChildAt(0)).setColorFilter(color);
 +        }
 +        return this;
@@ -20607,7 +20620,7 @@ index 00000000..d8653983
 +}
 diff --git a/app/src/main/java/com/moonshine/TransfersActivity.java b/app/src/main/java/com/moonshine/TransfersActivity.java
 new file mode 100644
-index 00000000..adefabf5
+index 00000000..8772dc9c
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/TransfersActivity.java
 @@ -0,0 +1,219 @@
@@ -20704,7 +20717,7 @@ index 00000000..adefabf5
 +        content.removeAllViews();
 +        LinearLayout top = new LinearLayout(this);
 +        top.setGravity(Gravity.CENTER_VERTICAL);
-+        ImageView back = Ui.circleButton(this, R.drawable.ic_back, false, 40, v -> finish());
++        ImageView back = Ui.iconButton(this, R.drawable.ic_back, false, 40, v -> finish());
 +        back.setContentDescription("Back");
 +        top.addView(back);
 +        TextView title = Ui.text(this, "Transfers", 28, Ui.TEXT, true);
@@ -21047,10 +21060,10 @@ index 00000000..5e4a8650
 +}
 diff --git a/app/src/main/java/com/moonshine/Ui.java b/app/src/main/java/com/moonshine/Ui.java
 new file mode 100644
-index 00000000..e4d03fb0
+index 00000000..d62d6fb0
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Ui.java
-@@ -0,0 +1,244 @@
+@@ -0,0 +1,257 @@
 +package com.moonshine;
 +
 +import android.app.Dialog;
@@ -21114,6 +21127,11 @@ index 00000000..e4d03fb0
 +        return g;
 +    }
 +
++    /** A rounded square: the shape of picture tiles, icon chips and icon buttons (`sizeDp` is the side it will be drawn at). */
++    public static GradientDrawable tile(Context c, int fill, int stroke, float sizeDp) {
++        return shape(c, fill, stroke, sizeDp * 0.28f);
++    }
++
 +    /** A drawable with a light ripple on press. */
 +    public static android.graphics.drawable.Drawable ripple(android.graphics.drawable.Drawable base) {
 +        return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), base, null);
@@ -21140,10 +21158,10 @@ index 00000000..e4d03fb0
 +        return l;
 +    }
 +
-+    /** A circle with a tonal fill and an icon: the little badge at the start of a row. */
++    /** A rounded square with a tonal fill and an icon: the little badge at the start of a row. */
 +    public static FrameLayout chip(Context c, int icon, int sizeDp, boolean active) {
 +        FrameLayout f = new FrameLayout(c);
-+        f.setBackground(circle(c, active ? TONAL_STRONG : CARD_HIGH, 0));
++        f.setBackground(tile(c, active ? TONAL_STRONG : CARD_HIGH, 0, sizeDp));
 +        ImageView iv = new ImageView(c);
 +        iv.setImageResource(icon);
 +        iv.setColorFilter(active ? ACCENT : MUTED);
@@ -21176,16 +21194,24 @@ index 00000000..e4d03fb0
 +        return b;
 +    }
 +
-+    /** A round icon button (the header's profile, "more", the send arrow). */
-+    public static ImageView circleButton(Context c, int icon, boolean primary, int sizeDp, View.OnClickListener onClick) {
++    /** A rounded-square icon button (the header's profile, "more", the send arrow). */
++    public static ImageView iconButton(Context c, int icon, boolean primary, int sizeDp, View.OnClickListener onClick) {
 +        ImageView iv = new ImageView(c);
 +        iv.setImageResource(icon);
 +        iv.setColorFilter(primary ? 0xFFFFFFFF : TEXT);
 +        int pad = dp(c, sizeDp * 0.27f);
 +        iv.setPadding(pad, pad, pad, pad);
-+        iv.setBackground(ripple(circle(c, primary ? BUTTON : CARD_HIGH, 0)));
++        iv.setBackground(ripple(tile(c, primary ? BUTTON : CARD_HIGH, 0, sizeDp)));
 +        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
 +        iv.setOnClickListener(onClick);
++        return iv;
++    }
++
++    /** A rounded-square icon button in the tonal rose of the "Call" pill. */
++    public static ImageView tonalButton(Context c, int icon, int sizeDp, View.OnClickListener onClick) {
++        ImageView iv = iconButton(c, icon, false, sizeDp, onClick);
++        iv.setColorFilter(ACCENT);
++        iv.setBackground(ripple(tile(c, TONAL, 0, sizeDp)));
 +        return iv;
 +    }
 +
@@ -33948,6 +33974,21 @@ z6f{Uhck|zHPJdj3YjF==9Nm@QyCZ*=&wo4cG7Ra!SK$C$5HbzuDDMV&4Nx0UPyEKS
 z5rX(Ne*7Lc0QZm~f+;>+WVGd=s!1I8xk=CWczOBr|8yZO#?7%|Z2$lO07*qoM6N<$
 Ef`%eO<NyEw
 
+diff --git a/app/src/main/res/drawable/ic_apps.xml b/app/src/main/res/drawable/ic_apps.xml
+new file mode 100644
+index 00000000..fc8b895c
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_apps.xml
+@@ -0,0 +1,9 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="128dp"
++    android:height="128dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M4,4h6.5v6.5H4zM13.5,4H20v6.5h-6.5zM4,13.5h6.5V20H4zM13.5,13.5H20V20h-6.5z" />
++</vector>
 diff --git a/app/src/main/res/drawable/ic_arcade.xml b/app/src/main/res/drawable/ic_arcade.xml
 new file mode 100644
 index 00000000..2794ea05
@@ -34027,6 +34068,36 @@ index 00000000..37da801a
 +    <path
 +        android:fillColor="#FFFFFF"
 +        android:pathData="M11,21h-1l1,-7H7.5c-0.88,0 -0.33,-0.75 -0.31,-0.78C8.48,10.94 10.42,7.54 13.01,3h1l-1,7h3.51c0.4,0 0.62,0.19 0.4,0.66C12.97,17.55 11,21 11,21z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_call.xml b/app/src/main/res/drawable/ic_call.xml
+new file mode 100644
+index 00000000..d7a3fe84
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_call.xml
+@@ -0,0 +1,9 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="128dp"
++    android:height="128dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M6.62,10.79c1.44,2.83 3.76,5.14 6.59,6.59l2.2,-2.2c0.27,-0.27 0.67,-0.36 1.02,-0.24 1.12,0.37 2.33,0.57 3.57,0.57 0.55,0 1,0.45 1,1V20c0,0.55 -0.45,1 -1,1 -9.39,0 -17,-7.61 -17,-17 0,-0.55 0.45,-1 1,-1h3.5c0.55,0 1,0.45 1,1 0,1.25 0.2,2.45 0.57,3.57 0.11,0.35 0.03,0.74 -0.25,1.02l-2.2,2.2z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_chat.xml b/app/src/main/res/drawable/ic_chat.xml
+new file mode 100644
+index 00000000..d8a9268e
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_chat.xml
+@@ -0,0 +1,9 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="128dp"
++    android:height="128dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M20,2H4C2.9,2 2,2.9 2,4v18l4,-4h14c1.1,0 2,-0.9 2,-2V4C22,2.9 21.1,2 20,2z" />
 +</vector>
 diff --git a/app/src/main/res/drawable/ic_check_circle.xml b/app/src/main/res/drawable/ic_check_circle.xml
 new file mode 100644
@@ -34536,14 +34607,15 @@ index 00000000..16173df7
 +</inset>
 diff --git a/app/src/main/res/drawable/moonshine_round_button.xml b/app/src/main/res/drawable/moonshine_round_button.xml
 new file mode 100644
-index 00000000..51465dc3
+index 00000000..70708d53
 --- /dev/null
 +++ b/app/src/main/res/drawable/moonshine_round_button.xml
-@@ -0,0 +1,9 @@
+@@ -0,0 +1,10 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#33FFFFFF">
 +    <item>
-+        <shape android:shape="oval">
++        <shape android:shape="rectangle">
++            <corners android:radius="12dp" />
 +            <solid android:color="#2b2134" />
 +            <stroke android:width="1dp" android:color="#3d2c40" />
 +        </shape>
