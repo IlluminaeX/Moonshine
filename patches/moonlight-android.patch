@@ -133,38 +133,99 @@ index c706dbff..bf4b6bc5 100644
 +    testImplementation 'com.squareup.okhttp3:mockwebserver:4.12.0'
  }
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index c8e41461..9d0bc34a 100755
+index c8e41461..f297c62f 100755
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
-@@ -4,6 +4,15 @@
-     <uses-permission android:name="android.permission.INTERNET" />
-     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-+    <!-- Moonshine: voice calls -->
-+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
-+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-     <uses-permission android:name="android.permission.REORDER_TASKS" />
-     <uses-permission android:name="android.permission.VIBRATE" />
-     <uses-permission android:name="android.permission.WAKE_LOCK" />
-@@ -44,7 +53,7 @@
-         android:required="false"/>
- 
-     <application
+@@ -1,269 +1,326 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+-
+-    <uses-permission android:name="android.permission.INTERNET" />
+-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+-    <uses-permission android:name="android.permission.REORDER_TASKS" />
+-    <uses-permission android:name="android.permission.VIBRATE" />
+-    <uses-permission android:name="android.permission.WAKE_LOCK" />
+-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+-    <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA"/>
+-    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA"/>
+-
+-    <!-- We don't need a MulticastLock on API level 34+ because we use NsdManager for mDNS -->
+-    <uses-permission
+-        android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"
+-        android:maxSdkVersion="33" />
+-
+-    <uses-feature
+-        android:name="android.hardware.touchscreen"
+-        android:required="false" />
+-    <uses-feature
+-        android:name="android.hardware.wifi"
+-        android:required="false" />
+-    <uses-feature
+-        android:name="android.hardware.gamepad"
+-        android:required="false" />
+-    <uses-feature
+-        android:name="android.hardware.usb.host"
+-        android:required="false" />
+-    <uses-feature
+-        android:name="android.software.leanback"
+-        android:required="false" />
+-    <uses-feature
+-        android:name="android.hardware.sensor.accelerometer"
+-        android:required="false" />
+-    <uses-feature
+-        android:name="android.hardware.sensor.gyroscope"
+-        android:required="false" />
+-
+-    <!-- Disable legacy input emulation on ChromeOS -->
+-    <uses-feature
+-        android:name="android.hardware.type.pc"
+-        android:required="false"/>
+-
+-    <application
 -        android:name=".ArtemisApplication"
-+        android:name=".MoonshineApplication"
-         android:allowBackup="true"
-         android:fullBackupContent="@xml/backup_rules"
-         android:dataExtractionRules="@xml/backup_rules_s"
-@@ -87,25 +96,6 @@
-         <!-- Samsung DeX support requires explicit placement of android:resizeableActivity="true"
-              in each activity even though it is implied by targeting API 24+ -->
- 
+-        android:allowBackup="true"
+-        android:fullBackupContent="@xml/backup_rules"
+-        android:dataExtractionRules="@xml/backup_rules_s"
+-        android:networkSecurityConfig="@xml/network_security_config"
+-        android:banner="@drawable/atv_banner"
+-        android:icon="@mipmap/ic_launcher"
+-        android:installLocation="auto"
+-        android:gwpAsanMode="always"
+-        android:localeConfig="@xml/locales_config"
+-        android:enableOnBackInvokedCallback="false"
+-        android:theme="@style/AppTheme"
+-        >
+-
+-        <provider
+-            android:name=".PosterContentProvider"
+-            android:authorities="poster.${applicationId}"
+-            android:enabled="true"
+-            android:exported="true">
+-        </provider>
+-        <receiver android:name=".StartExternalDisplayControlReceiver" />
+-        <!-- Samsung multi-window support -->
+-        <uses-library
+-            android:name="com.sec.android.app.multiwindow"
+-            android:required="false" />
+-        <meta-data
+-            android:name="com.sec.android.support.multiwindow"
+-            android:value="true" />
+-
+-        <!-- Disable Game Mode downscaling since it can break our UI dialogs and doesn't benefit
+-             performance much for us since we don't use GL/Vulkan for rendering anyway -->
+-        <meta-data
+-            android:name="com.android.graphics.intervention.wm.allowDownscale"
+-            android:value="false"/>
+-
+-        <!-- Game Mode configuration -->
+-        <meta-data
+-            android:name="android.game_mode_config"
+-            android:resource="@xml/game_mode_config" />
+-
+-        <!-- Samsung DeX support requires explicit placement of android:resizeableActivity="true"
+-             in each activity even though it is implied by targeting API 24+ -->
+-
 -        <activity
 -            android:name=".PcView"
 -            android:exported="true"
@@ -184,13 +245,72 @@ index c8e41461..9d0bc34a 100755
 -                <category android:name="tv.ouya.intent.category.APP" />
 -            </intent-filter>
 -        </activity>
-         <!-- Small hack to support launcher shortcuts without relaunching over and over again when the back button is pressed -->
-         <activity
-             android:name=".ShortcutTrampoline"
-@@ -172,24 +162,6 @@
-             <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
-             <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
-         </activity>
+-        <!-- Small hack to support launcher shortcuts without relaunching over and over again when the back button is pressed -->
+-        <activity
+-            android:name=".ShortcutTrampoline"
+-            android:noHistory="true"
+-            android:exported="true"
+-            android:resizeableActivity="true"
+-            android:enableOnBackInvokedCallback="true"
+-            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection">
+-            <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
+-            <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
+-            <intent-filter>
+-                <action android:name="android.intent.action.VIEW" />
+-                <category android:name="android.intent.category.DEFAULT" />
+-                <category android:name="android.intent.category.BROWSABLE" />
+-                <data android:scheme="content" />
+-                <data android:scheme="file" />
+-                <data android:host="*" />
+-                <data android:mimeType="*/*" />
+-                <data android:pathPattern=".*\.art" />
+-            </intent-filter>
+-        </activity>
+-        <activity
+-            android:name=".AppView"
+-            android:resizeableActivity="true"
+-            android:enableOnBackInvokedCallback="true"
+-            android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection">
+-            <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
+-            <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
+-        </activity>
+-        <activity
+-            android:name=".ProfilesActivity"
+-            android:resizeableActivity="true"
+-            android:enableOnBackInvokedCallback="true"
+-            android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
+-            android:theme="@style/SettingsTheme">
+-            <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
+-            <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
+-        </activity>
+-        <activity
+-            android:name=".EditProfileActivity"
+-            android:resizeableActivity="true"
+-            android:enableOnBackInvokedCallback="true"
+-            android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
+-            android:label="@string/title_edit_profile"
+-            android:theme="@style/SettingsTheme">
+-            <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
+-            <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
+-        </activity>
+-        <activity android:name=".utils.ExternalDisplayControlActivity"
+-            android:exported="false"
+-            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
+-            android:excludeFromRecents="true"
+-            android:launchMode="singleInstance"
+-            android:taskAffinity=""
+-            android:theme="@style/ExternalDisplayControllerTheme"/>
+-        <activity
+-            android:name=".preferences.StreamSettings"
+-            android:resizeableActivity="true"
+-            android:enableOnBackInvokedCallback="true"
+-            android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
+-            android:label="Streaming Settings"
+-            android:theme="@style/SettingsTheme"
+-            >
+-            <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
+-            <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
+-        </activity>
 -        <activity
 -            android:name=".preferences.AddComputerManually"
 -            android:exported="true"
@@ -209,13 +329,291 @@ index c8e41461..9d0bc34a 100755
 -                <data android:scheme="art" />
 -            </intent-filter>
 -        </activity>
-         <activity
-             android:name=".Game"
-             android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
-@@ -235,6 +207,91 @@
-         </activity>
- 
- 
+-        <activity
+-            android:name=".Game"
+-            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
+-            android:noHistory="true"
+-            android:supportsPictureInPicture="true"
+-            android:resizeableActivity="true"
+-            android:enableOnBackInvokedCallback="false"
+-            android:launchMode="singleTask"
+-            android:excludeFromRecents="true"
+-            android:theme="@style/StreamTheme"
+-            android:preferMinimalPostProcessing="true">
+-
+-            <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
+-            <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
+-
+-            <!-- Special metadata for NVIDIA Shield devices to prevent input buffering
+-                 and most importantly, opt out of mouse acceleration while streaming -->
+-            <meta-data
+-                android:name="com.nvidia.immediateInput"
+-                android:value="true" />
+-            <meta-data
+-                android:name="com.nvidia.rawCursorInput"
+-                android:value="true" />
+-        </activity>
+-
+-        <service
+-            android:name=".discovery.DiscoveryService"
+-            android:label="mDNS PC Auto-Discovery Service" />
+-        <service
+-            android:name=".computers.ComputerManagerService"
+-            android:label="Computer Management Service" />
+-        <service
+-            android:name=".binding.input.driver.UsbDriverService"
+-            android:label="Usb Driver Service" />
+-
+-        <activity
+-            android:name=".HelpActivity"
+-            android:resizeableActivity="true"
+-            android:enableOnBackInvokedCallback="true"
+-            android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection">
+-            <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
+-            <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
+-        </activity>
+-
+-
+-        <activity android:name=".DebugInfoActivity"
+-            android:launchMode="singleTask"/>
+-
+-        <!-- 无障碍 实体键盘 屏蔽某些快捷键 -->
+-        <service
+-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+-            android:name="com.limelight.KeyboardAccessibilityService"
+-            android:label="@string/keyboard_service_label"
+-            android:enabled="true"
+-            android:exported="false">
+-            <intent-filter>
+-                <action android:name="android.accessibilityservice.AccessibilityService" />
+-            </intent-filter>
+-            <meta-data
+-                android:name="android.accessibilityservice"
+-                android:resource="@xml/keyboard_accessibility_service" />
+-        </service>
+-
+-
+-        <provider
+-            android:name="androidx.core.content.FileProvider"
+-            android:authorities="${applicationId}.fileprovider"
+-            android:exported="false"
+-            android:grantUriPermissions="true">
+-            <meta-data
+-                android:name="android.support.FILE_PROVIDER_PATHS"
+-                android:resource="@xml/provider_file_paths" />
+-        </provider>
+-
+-    </application>
+-
++<?xml version="1.0" encoding="utf-8"?>
++<manifest xmlns:android="http://schemas.android.com/apk/res/android">
++
++    <uses-permission android:name="android.permission.INTERNET" />
++    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
++    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
++    <!-- Moonshine: voice calls -->
++    <uses-permission android:name="android.permission.RECORD_AUDIO" />
++    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
++    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
++    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
++    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
++    <uses-permission android:name="android.permission.REORDER_TASKS" />
++    <uses-permission android:name="android.permission.VIBRATE" />
++    <uses-permission android:name="android.permission.WAKE_LOCK" />
++    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
++    <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA"/>
++    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA"/>
++
++    <!-- We don't need a MulticastLock on API level 34+ because we use NsdManager for mDNS -->
++    <uses-permission
++        android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"
++        android:maxSdkVersion="33" />
++
++    <uses-feature
++        android:name="android.hardware.touchscreen"
++        android:required="false" />
++    <uses-feature
++        android:name="android.hardware.wifi"
++        android:required="false" />
++    <uses-feature
++        android:name="android.hardware.gamepad"
++        android:required="false" />
++    <uses-feature
++        android:name="android.hardware.usb.host"
++        android:required="false" />
++    <uses-feature
++        android:name="android.software.leanback"
++        android:required="false" />
++    <uses-feature
++        android:name="android.hardware.sensor.accelerometer"
++        android:required="false" />
++    <uses-feature
++        android:name="android.hardware.sensor.gyroscope"
++        android:required="false" />
++
++    <!-- Disable legacy input emulation on ChromeOS -->
++    <uses-feature
++        android:name="android.hardware.type.pc"
++        android:required="false"/>
++
++    <application
++        android:name=".MoonshineApplication"
++        android:allowBackup="true"
++        android:fullBackupContent="@xml/backup_rules"
++        android:dataExtractionRules="@xml/backup_rules_s"
++        android:networkSecurityConfig="@xml/network_security_config"
++        android:banner="@drawable/atv_banner"
++        android:icon="@mipmap/ic_launcher"
++        android:installLocation="auto"
++        android:gwpAsanMode="always"
++        android:localeConfig="@xml/locales_config"
++        android:enableOnBackInvokedCallback="false"
++        android:theme="@style/AppTheme"
++        >
++
++        <provider
++            android:name=".PosterContentProvider"
++            android:authorities="poster.${applicationId}"
++            android:enabled="true"
++            android:exported="true">
++        </provider>
++        <receiver android:name=".StartExternalDisplayControlReceiver" />
++        <!-- Samsung multi-window support -->
++        <uses-library
++            android:name="com.sec.android.app.multiwindow"
++            android:required="false" />
++        <meta-data
++            android:name="com.sec.android.support.multiwindow"
++            android:value="true" />
++
++        <!-- Disable Game Mode downscaling since it can break our UI dialogs and doesn't benefit
++             performance much for us since we don't use GL/Vulkan for rendering anyway -->
++        <meta-data
++            android:name="com.android.graphics.intervention.wm.allowDownscale"
++            android:value="false"/>
++
++        <!-- Game Mode configuration -->
++        <meta-data
++            android:name="android.game_mode_config"
++            android:resource="@xml/game_mode_config" />
++
++        <!-- Samsung DeX support requires explicit placement of android:resizeableActivity="true"
++             in each activity even though it is implied by targeting API 24+ -->
++
++        <!-- Small hack to support launcher shortcuts without relaunching over and over again when the back button is pressed -->
++        <activity
++            android:name=".ShortcutTrampoline"
++            android:noHistory="true"
++            android:exported="true"
++            android:resizeableActivity="true"
++            android:enableOnBackInvokedCallback="true"
++            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection">
++            <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
++            <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
++            <intent-filter>
++                <action android:name="android.intent.action.VIEW" />
++                <category android:name="android.intent.category.DEFAULT" />
++                <category android:name="android.intent.category.BROWSABLE" />
++                <data android:scheme="content" />
++                <data android:scheme="file" />
++                <data android:host="*" />
++                <data android:mimeType="*/*" />
++                <data android:pathPattern=".*\.art" />
++            </intent-filter>
++        </activity>
++        <activity
++            android:name=".AppView"
++            android:resizeableActivity="true"
++            android:enableOnBackInvokedCallback="true"
++            android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection">
++            <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
++            <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
++        </activity>
++        <activity
++            android:name=".ProfilesActivity"
++            android:resizeableActivity="true"
++            android:enableOnBackInvokedCallback="true"
++            android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
++            android:theme="@style/SettingsTheme">
++            <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
++            <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
++        </activity>
++        <activity
++            android:name=".EditProfileActivity"
++            android:resizeableActivity="true"
++            android:enableOnBackInvokedCallback="true"
++            android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
++            android:label="@string/title_edit_profile"
++            android:theme="@style/SettingsTheme">
++            <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
++            <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
++        </activity>
++        <activity android:name=".utils.ExternalDisplayControlActivity"
++            android:exported="false"
++            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
++            android:excludeFromRecents="true"
++            android:launchMode="singleInstance"
++            android:taskAffinity=""
++            android:theme="@style/ExternalDisplayControllerTheme"/>
++        <activity
++            android:name=".preferences.StreamSettings"
++            android:resizeableActivity="true"
++            android:enableOnBackInvokedCallback="true"
++            android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
++            android:label="Streaming Settings"
++            android:theme="@style/SettingsTheme"
++            >
++            <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
++            <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
++        </activity>
++        <activity
++            android:name=".Game"
++            android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection"
++            android:noHistory="true"
++            android:supportsPictureInPicture="true"
++            android:resizeableActivity="true"
++            android:enableOnBackInvokedCallback="false"
++            android:launchMode="singleTask"
++            android:excludeFromRecents="true"
++            android:theme="@style/StreamTheme"
++            android:preferMinimalPostProcessing="true">
++
++            <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
++            <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
++
++            <!-- Special metadata for NVIDIA Shield devices to prevent input buffering
++                 and most importantly, opt out of mouse acceleration while streaming -->
++            <meta-data
++                android:name="com.nvidia.immediateInput"
++                android:value="true" />
++            <meta-data
++                android:name="com.nvidia.rawCursorInput"
++                android:value="true" />
++        </activity>
++
++        <service
++            android:name=".discovery.DiscoveryService"
++            android:label="mDNS PC Auto-Discovery Service" />
++        <service
++            android:name=".computers.ComputerManagerService"
++            android:label="Computer Management Service" />
++        <service
++            android:name=".binding.input.driver.UsbDriverService"
++            android:label="Usb Driver Service" />
++
++        <activity
++            android:name=".HelpActivity"
++            android:resizeableActivity="true"
++            android:enableOnBackInvokedCallback="true"
++            android:configChanges="mcc|mnc|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|screenSize|smallestScreenSize|layoutDirection">
++            <meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="system-default" />
++            <meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape" />
++        </activity>
++
++
 +        <!-- Moonshine: friends, their PCs from anywhere, and invite links (moonshine://join/...) -->
 +        <activity
 +            android:name="com.moonshine.FriendsActivity"
@@ -257,7 +655,7 @@ index c8e41461..9d0bc34a 100755
 +                <action android:name="android.intent.action.VIEW" />
 +                <category android:name="android.intent.category.DEFAULT" />
 +                <category android:name="android.intent.category.BROWSABLE" />
-+                <data android:scheme="https" android:host="moonshine.moonshine-streaming.workers.dev" android:path="/p" />
++                <data android:scheme="https" android:host="moonshine.illuminaex.workers.dev" android:path="/p" />
 +            </intent-filter>
 +            <!-- The same Join link as a verified web link: a tap opens this app directly, with no page in between
 +                 (the friends service lists this app in /.well-known/assetlinks.json) -->
@@ -265,7 +663,7 @@ index c8e41461..9d0bc34a 100755
 +                <action android:name="android.intent.action.VIEW" />
 +                <category android:name="android.intent.category.DEFAULT" />
 +                <category android:name="android.intent.category.BROWSABLE" />
-+                <data android:scheme="https" android:host="moonshine.moonshine-streaming.workers.dev" android:path="/play" />
++                <data android:scheme="https" android:host="moonshine.illuminaex.workers.dev" android:path="/play" />
 +            </intent-filter>
 +        </activity>
 +
@@ -301,9 +699,39 @@ index c8e41461..9d0bc34a 100755
 +            </intent-filter>
 +        </receiver>
 +
-         <activity android:name=".DebugInfoActivity"
-             android:launchMode="singleTask"/>
- 
++        <activity android:name=".DebugInfoActivity"
++            android:launchMode="singleTask"/>
++
++        <!-- 无障碍 实体键盘 屏蔽某些快捷键 -->
++        <service
++            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
++            android:name="com.limelight.KeyboardAccessibilityService"
++            android:label="@string/keyboard_service_label"
++            android:enabled="true"
++            android:exported="false">
++            <intent-filter>
++                <action android:name="android.accessibilityservice.AccessibilityService" />
++            </intent-filter>
++            <meta-data
++                android:name="android.accessibilityservice"
++                android:resource="@xml/keyboard_accessibility_service" />
++        </service>
++
++
++        <provider
++            android:name="androidx.core.content.FileProvider"
++            android:authorities="${applicationId}.fileprovider"
++            android:exported="false"
++            android:grantUriPermissions="true">
++            <meta-data
++                android:name="android.support.FILE_PROVIDER_PATHS"
++                android:resource="@xml/provider_file_paths" />
++        </provider>
++
++    </application>
++
+ </manifest>
+\ No newline at end of file
 diff --git a/app/src/main/ic_launcher-web.png b/app/src/main/ic_launcher-web.png
 index 59244cec6c9bd431d621d470260d6355ecea2dff..594d6e78b5d15f242f33110a9a30d09961aaa161 100755
 GIT binary patch
@@ -6596,7 +7024,7 @@ zPnqxfwjX{|aSrz{0F|u>MyTG-hVWyX<*i}H<lnObcYAk-@Va7#mBe@*KBc#ov4O_}
 o{~#ggt002o+(Ha`4l=(}6dNpaT|VO;2>4lATsZa4%q{x=0R7OAGynhq
 
 diff --git a/app/src/main/java/com/limelight/AppView.java b/app/src/main/java/com/limelight/AppView.java
-index ea0cf3ec..74ff1026 100755
+index ea0cf3ec..f4a919f7 100755
 --- a/app/src/main/java/com/limelight/AppView.java
 +++ b/app/src/main/java/com/limelight/AppView.java
 @@ -79,6 +79,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
@@ -6699,7 +7127,7 @@ index ea0cf3ec..74ff1026 100755
  
                      // Look through our current app list to tag the running app
                  for (int i = 0; i < appGridAdapter.getCount(); i++) {
-@@ -655,6 +708,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -655,12 +708,19 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
  
                  if (updated) {
                      appGridAdapter.notifyDataSetChanged();
@@ -6707,7 +7135,20 @@ index ea0cf3ec..74ff1026 100755
                  }
              }
          });
-@@ -729,6 +783,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+     }
+ 
+-    private void updateUiWithAppList(final List<NvApp> appList) {
++    private void updateUiWithAppList(final List<NvApp> fullList) {
++        // Moonshine: "Desktop" (the whole PC) is what the play button streams, so it is not listed as a game
++        final List<NvApp> appList = new java.util.ArrayList<>();
++        for (NvApp a : fullList) {
++            if (!"Desktop".equals(a.getAppName())) appList.add(a);
++        }
++        if (!fullList.isEmpty()) com.moonshine.PcPrefs.get(this).setHasGames(uuidString, !appList.isEmpty()); // Moonshine
+         AppView.this.runOnUiThread(new Runnable() {
+             @Override
+             public void run() {
+@@ -729,6 +789,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
  
                  if (updated) {
                      appGridAdapter.notifyDataSetChanged();
@@ -6715,7 +7156,7 @@ index ea0cf3ec..74ff1026 100755
                  }
              }
          });
-@@ -736,13 +791,61 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -736,13 +797,61 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
  
      @Override
      public int getAdapterFragmentLayoutId() {
@@ -6778,10 +7219,18 @@ index ea0cf3ec..74ff1026 100755
              @Override
              public void onItemClick(AdapterView<?> arg0, View arg1, int pos,
 diff --git a/app/src/main/java/com/limelight/Game.java b/app/src/main/java/com/limelight/Game.java
-index 23704cf9..56aad880 100755
+index 23704cf9..08e7e0d6 100755
 --- a/app/src/main/java/com/limelight/Game.java
 +++ b/app/src/main/java/com/limelight/Game.java
-@@ -184,6 +184,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -167,6 +167,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+     private ControllerHandler controllerHandler;
+     private KeyboardTranslator keyboardTranslator;
+     private VirtualController virtualController;
++    private boolean oscShownBeforePip; // Moonshine: only bring the on-screen controller back after PiP if it was on
+ 
+     private KeyBoardController keyBoardController;
+ 
+@@ -184,6 +185,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      private boolean displayedFailureDialog = false;
      private boolean connecting = false;
      public boolean connected = false;
@@ -6795,7 +7244,7 @@ index 23704cf9..56aad880 100755
      private boolean autoEnterPip = false;
      private boolean surfaceCreated = false;
      private boolean attemptedConnection = false;
-@@ -215,6 +222,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -215,6 +223,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      private float lastAbsTouchDownX, lastAbsTouchDownY;
  
      private boolean quitOnStop = false;
@@ -6803,7 +7252,7 @@ index 23704cf9..56aad880 100755
      private boolean isHidingOverlays;
      private boolean floatingButtonShown;
      private boolean overlayToggleZoomButtonShown;
-@@ -264,7 +272,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -264,7 +273,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      public static final String EXTRA_SERVER_COMMANDS = "ServerCommands";
      public static final String EXTRA_DISPLAY_ID = "DisplayID";
  
@@ -6812,7 +7261,7 @@ index 23704cf9..56aad880 100755
  
      private String appUUID;
      private String host;
-@@ -339,7 +347,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -339,7 +348,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          requestWindowFeature(Window.FEATURE_NO_TITLE);
  
          // Full-screen
@@ -6821,7 +7270,7 @@ index 23704cf9..56aad880 100755
  
          // If we're going to use immersive mode, we want to have
          // the entire screen
-@@ -367,6 +375,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -367,6 +376,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
          // Read the stream preferences
          prefConfig = PreferenceConfiguration.readPreferences(this);
@@ -6837,7 +7286,7 @@ index 23704cf9..56aad880 100755
          tombstonePrefs = Game.this.getSharedPreferences("DecoderTombstone", 0);
  
          Display currentDisplay = null;
-@@ -520,12 +537,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -520,12 +538,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          // Make sure Wi-Fi is fully powered up
          WifiManager wifiMgr = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
          try {
@@ -6852,7 +7301,7 @@ index 23704cf9..56aad880 100755
                  lowLatencyWifiLock.setReferenceCounted(false);
                  lowLatencyWifiLock.acquire();
              }
-@@ -539,6 +556,16 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -539,6 +557,16 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          pcName = Game.this.getIntent().getStringExtra(EXTRA_PC_NAME);
  
          host = Game.this.getIntent().getStringExtra(EXTRA_HOST);
@@ -6869,7 +7318,7 @@ index 23704cf9..56aad880 100755
          port = Game.this.getIntent().getIntExtra(EXTRA_PORT, NvHTTP.DEFAULT_HTTP_PORT);
          httpsPort = Game.this.getIntent().getIntExtra(EXTRA_HTTPS_PORT, 0); // 0 is treated as unknown
          appUUID = Game.this.getIntent().getStringExtra(EXTRA_APP_UUID);
-@@ -807,8 +834,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -807,8 +835,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          gameMenuCallbacks = new GameMenu(this);
  
          floatingMenuButton = findViewById(R.id.floatingMenuButton);
@@ -6884,7 +7333,7 @@ index 23704cf9..56aad880 100755
  
          overlayToggleButton = findViewById(R.id.overlayToggleZoomButton);
          setupOverlayToggleButton();
-@@ -914,6 +946,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -914,6 +947,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          closeExternalDisplayControl();
      }
  
@@ -6899,7 +7348,7 @@ index 23704cf9..56aad880 100755
      @SuppressLint("ClickableViewAccessibility")
      private void initFloatingButton() {
          // Touch listener for drag and click
-@@ -921,6 +961,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -921,6 +962,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
              floatingMenuButton.setOnTouchListener((view, event) -> {
                  switch (event.getAction()) {
                      case MotionEvent.ACTION_DOWN:
@@ -6910,7 +7359,50 @@ index 23704cf9..56aad880 100755
                          floatingButtonStartX = event.getRawX();
                          floatingButtonStartY = event.getRawY();
                          floatingButtonDX = view.getX() - event.getRawX();
-@@ -1578,9 +1622,18 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -1071,17 +1116,25 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+         // Set requested orientation for possible new screen size
+         setPreferredOrientationForActivity();
+ 
++        // Moonshine: refreshing the layouts (which PiP triggers) brings hidden controls back, so keep what was switched off hidden
++        boolean oscWasShown = virtualController != null && virtualController.isShown();
++        boolean keysWasShown = keyBoardController != null && keyBoardController.shown;
++        boolean layoutWasShown = keyBoardLayoutController != null && keyBoardLayoutController.shown;
++
+         if (virtualController != null) {
+             // Refresh layout of OSC for possible new screen size
+             virtualController.refreshLayout();
++            if (!oscWasShown) virtualController.hide();
+         }
+ 
+         if(keyBoardController != null){
+             keyBoardController.refreshLayout();
++            if (!keysWasShown) keyBoardController.hide(true);
+         }
+ 
+         if(keyBoardLayoutController != null){
+             keyBoardLayoutController.refreshLayout();
++            if (!layoutWasShown) keyBoardLayoutController.hide(true);
+         }
+ 
+         // Hide on-screen overlays in PiP mode
+@@ -1101,6 +1154,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+                     overlayToggleButton.setVisibility(View.GONE);
+                 }
+ 
++                oscShownBeforePip = virtualController != null && virtualController.isShown();
+                 if (virtualController != null) {
+                     virtualController.hide();
+                 }
+@@ -1137,7 +1191,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+ 
+                 // Restore overlays to previous state when leaving PiP
+ 
+-                if (virtualController != null) {
++                if (virtualController != null && oscShownBeforePip) {
+                     virtualController.show();
+                 }
+ 
+@@ -1578,9 +1632,18 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          hideSystemUi(50);
      }
  
@@ -6929,7 +7421,7 @@ index 23704cf9..56aad880 100755
  
          instance = null;
  
-@@ -3331,9 +3384,24 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3331,9 +3394,24 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      public void stageComplete(String stage) {
      }
  
@@ -6954,7 +7446,7 @@ index 23704cf9..56aad880 100755
              updatePipAutoEnter();
  
              controllerHandler.stop();
-@@ -3349,6 +3417,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3349,6 +3427,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
              new Thread() {
                  public void run() {
                      conn.stop();
@@ -6970,7 +7462,7 @@ index 23704cf9..56aad880 100755
                      if (httpConn != null && quitOnStop) {
                          try {
                              sleep(1000);
-@@ -3386,6 +3463,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3386,6 +3473,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                      displayedFailureDialog = true;
                      LimeLog.severe(stage + " failed: " + errorCode);
  
@@ -6982,7 +7474,7 @@ index 23704cf9..56aad880 100755
                      // If video initialization failed and the surface is still valid, display extra information for the user
                      if (stage.contains("video") && streamView.getHolder().getSurface().isValid()) {
                          Toast.makeText(Game.this, getResources().getText(R.string.video_decoder_init_failed), Toast.LENGTH_LONG).show();
-@@ -3462,6 +3544,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3462,6 +3554,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                      LimeLog.severe("Connection terminated: " + errorCode);
                      stopConnection();
  
@@ -6995,7 +7487,7 @@ index 23704cf9..56aad880 100755
                      // Display the error dialog if it was an unexpected termination.
                      // Otherwise, just finish the activity immediately.
                      if (errorCode != MoonBridge.ML_ERROR_GRACEFUL_TERMINATION) {
-@@ -3523,6 +3611,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3523,6 +3621,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
      @Override
      public void connectionStatusUpdate(final int connectionStatus) {
@@ -7009,7 +7501,7 @@ index 23704cf9..56aad880 100755
          runOnUiThread(new Runnable() {
              @Override
              public void run() {
-@@ -3553,6 +3648,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3553,6 +3658,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
      @Override
      public void connectionStarted() {
@@ -7017,7 +7509,7 @@ index 23704cf9..56aad880 100755
          runOnUiThread(new Runnable() {
              @Override
              public void run() {
-@@ -3563,6 +3659,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3563,6 +3669,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
                  connected = true;
                  connecting = false;
@@ -7025,7 +7517,7 @@ index 23704cf9..56aad880 100755
                  updatePipAutoEnter();
  
                  // Hide the mouse cursor now after a short delay.
-@@ -4110,6 +4207,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -4110,6 +4217,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      }
  
      public void disconnect() {
@@ -8677,6 +9169,22 @@ index b0849175..191e7a63 100755
          // Otherwise, we'll try anything that claims to be a non-alphabetic keyboard
          return device.getKeyboardType() != InputDevice.KEYBOARD_TYPE_ALPHABETIC;
      }
+diff --git a/app/src/main/java/com/limelight/binding/input/virtual_controller/VirtualController.java b/app/src/main/java/com/limelight/binding/input/virtual_controller/VirtualController.java
+index c0f7f09f..2fa075e5 100755
+--- a/app/src/main/java/com/limelight/binding/input/virtual_controller/VirtualController.java
++++ b/app/src/main/java/com/limelight/binding/input/virtual_controller/VirtualController.java
+@@ -139,6 +139,11 @@ public class VirtualController {
+         buttonConfigure.setVisibility(View.VISIBLE);
+     }
+ 
++    // Moonshine: whether the on-screen controller is currently showing
++    public boolean isShown() {
++        return buttonConfigure.getVisibility() == View.VISIBLE;
++    }
++
+     public int switchShowHide() {
+         if (buttonConfigure.getVisibility() == View.VISIBLE) {
+             hide();
 diff --git a/app/src/main/java/com/limelight/computers/ComputerManagerService.java b/app/src/main/java/com/limelight/computers/ComputerManagerService.java
 index d2c39026..d78e433f 100755
 --- a/app/src/main/java/com/limelight/computers/ComputerManagerService.java
@@ -14394,7 +14902,7 @@ index 00000000..17e7ce8f
 +}
 diff --git a/app/src/main/java/com/moonshine/FriendsActivity.java b/app/src/main/java/com/moonshine/FriendsActivity.java
 new file mode 100644
-index 00000000..10ace4bd
+index 00000000..215f947a
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/FriendsActivity.java
 @@ -0,0 +1,1895 @@
@@ -15169,48 +15677,46 @@ index 00000000..10ace4bd
 +        boolean live = online && hosting;
 +        String game = Moonshine.clean(pc.optString("game"), 80);
 +        int guests = pc.optInt("guests");
-+        LinearLayout r = row();
-+        r.addView(Ui.chip(this, R.drawable.ic_computer, 46, live));
-+        r.addView(gap(12));
-+        LinearLayout info = new LinearLayout(this);
-+        info.setOrientation(LinearLayout.VERTICAL);
-+        LinearLayout line = row();
++        // Moonshine: laid out like the PC app's card: the name centred, its state under it, the buttons below
++        LinearLayout r = new LinearLayout(this);
++        r.setOrientation(LinearLayout.VERTICAL);
++        r.setGravity(Gravity.CENTER_HORIZONTAL);
 +        TextView nameView = text(pcName, nameSp, TEXT, true);
 +        nameView.setSingleLine(true);
 +        nameView.setEllipsize(TextUtils.TruncateAt.END);
-+        line.addView(nameView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-+        PcSheets.Conn conn = live ? conns.get(uuid) : null;
-+        info.addView(line);
++        nameView.setGravity(Gravity.CENTER);
++        r.addView(nameView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 +        String state = !online ? "Offline" : !hosting ? (pc.optBoolean("dnd") ? "Do not disturb" : "Not hosting") : !game.isEmpty() ? (game.equalsIgnoreCase("desktop") ? "Streaming" : "Playing " + game)
 +                : guests > 0 ? (guests == 1 ? "1 person watching" : guests + " people watching") : pc.optBoolean("busy") ? "In use" : "Ready";
 +        LinearLayout stateLine = row();
++        stateLine.setGravity(Gravity.CENTER);
 +        stateLine.addView(Ui.dot(this, live ? ONLINE : 0xFF6E6076, 8));
 +        stateLine.addView(gap(6));
 +        stateLine.addView(text(state, 13, live ? ONLINE : MUTED, false));
-+        info.addView(stateLine);
-+        if (conn != null) {
-+            // How you reach it, under the name so a long PC name keeps its room
-+            View badge = Ui.badge(this, PcSheets.kindLabel(conn.kind) + (conn.ms > 0 ? " · " + (conn.ms <= 10 ? "<20" : String.valueOf(conn.ms)) + " ms" : ""), ACCENT);
-+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-+            bp.topMargin = dp(6);
-+            info.addView(badge, bp);
-+        }
-+        r.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++        r.addView(stateLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++        LinearLayout buttons = row();
++        buttons.setGravity(Gravity.CENTER);
++        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        bl.topMargin = dp(12);
++        r.addView(buttons, bl);
 +        if (live) {
 +            probeConn(pc);
 +            if (!m.isMyPc(uuid)) prepair(pc, uuid, pcName);
-+            r.addView(gap(8));
 +            Button go = button("View apps", true, v -> connectPc(pc, uuid, pcName));
-+            go.setTag("live");
-+            r.addView(go);
++            // Moonshine: a PC that only lets this account join the whole PC has no apps to view
++            boolean noApps = PcPrefs.get(this).noGames(uuid);
++            if (noApps) go.setVisibility(View.GONE);
++            else go.setTag("live");
++            buttons.addView(go);
 +            // Moonshine: the PC app's play button: the whole screen at once, with no app list in between
-+            r.addView(gap(6));
++            buttons.addView(gap(6));
 +            View play = Ui.circleButton(this, R.drawable.ic_play, true, 38, v -> connect(uuid, pcName, pc.optInt("port", 47989), pc.optJSONArray("addrs"),
 +                    pc.optBoolean("tunnel") && pc.optLong("device") > 0 ? new Tunnels.Target(uuid, pc.optLong("device"), pc.optInt("port", 47989), pcName, m.hub, m.token()) : null, "Desktop"));
 +            play.setContentDescription("Stream " + pcName + "\u2019s whole screen now");
-+            r.addView(play);
++            if (noApps) play.setTag("live");
++            buttons.addView(play);
 +        }
-+        r.addView(gap(6));
++        buttons.addView(gap(6));
 +        View more = Ui.circleButton(this, R.drawable.ic_more, false, 38, v -> PcSheets.pc(this, m, uuid, defaultName, live, new PcSheets.PcActions() {
 +            @Override
 +            public void sendFiles() {
@@ -15223,7 +15729,7 @@ index 00000000..10ace4bd
 +            }
 +        }));
 +        more.setContentDescription("More for " + pcName);
-+        r.addView(more);
++        buttons.addView(more);
 +        return r;
 +    }
 +
@@ -16232,6 +16738,7 @@ index 00000000..10ace4bd
 +        Connect.Progress ui = new Connect.Progress() {
 +            @Override
 +            public void status(String text) {
++                android.util.Log.i("Moonshine", "connect " + name + ": " + text.replace('\n', ' '));
 +                runOnUiThread(() -> showProgress(text));
 +            }
 +
@@ -16275,6 +16782,7 @@ index 00000000..10ace4bd
 +                hideProgress();
 +                if (isFinishing()) return;
 +                if (err != null) {
++                    android.util.Log.w("Moonshine", "connect " + name + " failed: " + err);
 +                    new AlertDialog.Builder(this, R.style.MoonshineDialog).setTitle("Couldn’t connect").setMessage(err).setPositiveButton("OK", null).show();
 +                    return;
 +                }
@@ -18165,10 +18673,10 @@ index 00000000..4ffd9cc7
 +}
 diff --git a/app/src/main/java/com/moonshine/PcPrefs.java b/app/src/main/java/com/moonshine/PcPrefs.java
 new file mode 100644
-index 00000000..de6a82d8
+index 00000000..0b0cd08e
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/PcPrefs.java
-@@ -0,0 +1,240 @@
+@@ -0,0 +1,258 @@
 +package com.moonshine;
 +
 +import android.content.Context;
@@ -18198,6 +18706,24 @@ index 00000000..de6a82d8
 +    public static synchronized PcPrefs get(Context c) {
 +        if (instance == null) instance = new PcPrefs(c);
 +        return instance;
++    }
++
++    // ---- games ---------------------------------------------------------------------------------------
++
++    private static final long NO_GAMES_MS = 6L * 60 * 60 * 1000;
++
++    /**
++     * Remember whether this PC's list holds any game besides the whole PC. A friend who hasn't been given
++     * "Allow launching apps" sees only the whole PC, so "View apps" is hidden for them. Re-checked after a few hours.
++     */
++    public void setHasGames(String uuid, boolean has) {
++        if (has) p.edit().remove("nogames:" + uuid).apply();
++        else p.edit().putLong("nogames:" + uuid, System.currentTimeMillis()).apply();
++    }
++
++    public boolean noGames(String uuid) {
++        long at = p.getLong("nogames:" + uuid, 0);
++        return at > 0 && System.currentTimeMillis() - at < NO_GAMES_MS;
 +    }
 +
 +    // ---- name ----------------------------------------------------------------------------------------
@@ -19137,7 +19663,7 @@ index 00000000..0da4babf
 +}
 diff --git a/app/src/main/java/com/moonshine/Service.java b/app/src/main/java/com/moonshine/Service.java
 new file mode 100644
-index 00000000..b64490e1
+index 00000000..59fc01f7
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Service.java
 @@ -0,0 +1,133 @@
@@ -19162,7 +19688,7 @@ index 00000000..b64490e1
 + * each other. Every call is HTTPS to one fixed address.
 + */
 +public final class Service {
-+    public static final String URL = "https://moonshine.moonshine-streaming.workers.dev";
++    public static final String URL = "https://moonshine.illuminaex.workers.dev";
 +
 +    private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
 +    private static final int MAX_RESPONSE = 1024 * 1024;
@@ -58792,7 +59318,7 @@ index 00000000..5431d4ab
 +}
 diff --git a/app/src/test/java/com/moonshine/QrTest.java b/app/src/test/java/com/moonshine/QrTest.java
 new file mode 100644
-index 00000000..ae8bdb38
+index 00000000..b435dc28
 --- /dev/null
 +++ b/app/src/test/java/com/moonshine/QrTest.java
 @@ -0,0 +1,36 @@
@@ -58823,7 +59349,7 @@ index 00000000..ae8bdb38
 +
 +    @Test
 +    public void theSignInLinkReadsBackExactly() throws Exception {
-+        String link = "https://moonshine.moonshine-streaming.workers.dev/tv/ABCD2345";
++        String link = "https://moonshine.illuminaex.workers.dev/tv/ABCD2345";
 +        assertEquals(link, roundTrip(link));
 +    }
 +

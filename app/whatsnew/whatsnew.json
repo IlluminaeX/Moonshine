@@ -2,6 +2,25 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.7.3",
+      "new": [
+        "Playing in a browser now looks and works like the PC app: Friends, Arcade and Settings, with your friends’ cards and their PCs by name.",
+        "Browser parties: join from the Arcade list or with a code, and chat with the party.",
+        "Allow launching apps: choose per friend whether they can start games on your PC or only see the desktop.",
+        "Settings: Host and Hosting are one page, with the lowest frame rate next to the upload limit.",
+        "Help and repair now holds Close the running app, Reset display settings and the logs.",
+        "Encoder settings only show the graphics cards this PC has.",
+        "Asking before streaming is a simple tick box, and Remove sits at the bottom of a person’s devices."
+      ],
+      "fixes": [
+        "Moonshine’s friends service has moved to a new address. Update to keep seeing your friends.",
+        "Router port opening (UPnP) is gone and turned off, since it didn’t work.",
+        "An old maximum bitrate on the host moves into your upload limit.",
+        "Settings no longer show switches that could break Moonshine, like turning off controllers or the network ones.",
+        "The phone app now notes why a connection failed, for problem reports."
+      ]
+    },
+    {
       "version": "0.9.7.2",
       "new": [
         "Share one app: people who join see only that app, filling their screen, even while it’s behind your other windows.",

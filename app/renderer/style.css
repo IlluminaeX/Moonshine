@@ -452,7 +452,7 @@ button.icon { padding: 7px 13px; font-size: 16px; }
 .badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .card button { margin-top: auto; }
 
-.games { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px; }
+.games { display: grid; grid-template-columns: repeat(auto-fill, 150px); justify-content: start; gap: 18px; } /* fixed card width: cards never grow and snap back as the window resizes */
 .game {
   background: var(--surface-solid);
   border: 1px solid var(--border);
@@ -490,9 +490,9 @@ button.icon { padding: 7px 13px; font-size: 16px; }
 .app-card:active { cursor: grabbing; }
 .app-card.dragging { opacity: 0.4; }
 .app-card.drop-target { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
-.app-card-actions { display: flex; gap: 6px; padding: 0 10px 10px; background: var(--surface-solid); align-items: center; }
+.app-card-actions { display: flex; gap: 6px; padding: 0 10px 10px; min-width: 0; background: var(--surface-solid); align-items: center; }
 .app-card-actions button { margin-top: 0; padding: 6px 10px; }
-.app-card-actions button:first-child { flex: 1; }
+.app-card-actions button:first-child { flex: 1; min-width: 0; padding-inline: 6px; }
 .app-card-actions .icon-button { flex: none; padding: 6px 8px; }
 .app-card-actions .icon-button.danger { color: #ff7b8f; border-color: rgb(255 123 143 / 0.4); }
 .app-card-actions .icon-button.danger:hover { background: rgb(255 123 143 / 0.15); }
@@ -603,15 +603,15 @@ button.icon { padding: 7px 13px; font-size: 16px; }
   box-shadow: inset 2px 0 0 var(--accent);
 }
 .settings-fields { flex: 1; min-width: 0; overflow-y: auto; padding-right: 8px; }
-.settings-fields h2 { margin: 4px 0 4px; font-size: 20px; letter-spacing: -0.01em; }
 .field {
   display: grid;
   grid-template-columns: 1fr minmax(180px, 260px);
   gap: 4px 20px;
   align-items: center;
-  padding: 15px 0;
-  border-top: 1px solid var(--border);
+  padding: 12px 0;
+  border-top: 1px solid rgb(255 255 255 / 0.06);
 }
+.panel > h2 + .field { border-top: 0; }
 .field .name { font-weight: 650; }
 .field .desc { grid-column: 1; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .field .control { grid-column: 2; grid-row: 1 / span 2; display: flex; justify-content: flex-end; }
@@ -636,7 +636,7 @@ button.icon { padding: 7px 13px; font-size: 16px; }
 .row-actions { display: flex; align-items: center; gap: 8px; }
 .row-actions .hint, .row-actions input { flex: 1; margin: 0; }
 /* Rows keep their cards' full height when the window is short (a card clips its own overflow, so a squeezed row would cut it) */
-#apollo-apps { overflow-y: auto; flex: 1 1 auto; min-height: 0; grid-auto-rows: max-content; align-content: start; padding-top: 6px; }
+#apollo-apps { grid-template-columns: repeat(auto-fill, 160px); overflow-y: auto; flex: 1 1 auto; min-height: 0; grid-auto-rows: max-content; align-content: start; padding-top: 6px; }
 #apollo-apps .running { color: var(--ok); font-size: 12px; }
 .meta { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 2px 0 0; }
 
@@ -779,8 +779,6 @@ body.prompt.compact .actions button { padding: 5px 12px; font-size: 12px; }
 #pin { font-size: 20px; letter-spacing: 0.3em; text-align: center; }
 
 /* Host settings: tools and the host engine's web page */
-#apollo-sub-tools h3 { margin: 18px 0 0; }
-#apollo-sub-tools .row + .row { border-top: 1px solid var(--border); }
 #apollo-sub-webui .row-actions { margin-bottom: 10px; }
 .webui-frame { flex: 1; min-height: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
 
@@ -1056,9 +1054,6 @@ button.friend-pc-name:hover { background: none; color: var(--accent-bright); tex
 .settings-heading { font-size: 15px; margin: 22px 0 10px; }
 #tab-settings > header + .settings-heading { margin-top: 14px; }
 
-/* Host settings, Advanced: groups of settings */
-.settings-group { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 26px 0 6px; padding-top: 14px; border-top: 1px solid var(--border); }
-.settings-group:first-of-type { margin-top: 8px; border-top: none; padding-top: 0; }
 
 /* Connect: the page's switches, under its title */
 .connect-options { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 14px 0 12px; }
@@ -1162,10 +1157,6 @@ button.working { opacity: 0.55; cursor: default; box-shadow: none; pointer-event
 .section-list { width: 188px; }
 .section-list .nav-group { margin: 14px 12px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); opacity: 0.75; }
 .section-list .nav-group:first-child { margin-top: 2px; }
-.settings-group { margin: 26px 0 2px; font-size: 13px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent-bright); }
-.settings-collapsed { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 4px; }
-.settings-collapsed > summary { cursor: pointer; padding: 10px 0; color: var(--muted); font-weight: 650; }
-.settings-collapsed[open] > summary { color: var(--text); }
 .hold-slider { display: flex; align-items: center; gap: 12px; width: 100%; }
 .hold-slider input[type="range"] { flex: 1; }
 .hold-slider output { min-width: 72px; text-align: right; color: var(--muted); font-size: 13px; }
@@ -1459,3 +1450,8 @@ body:has(.stream-banner:not(.hidden)) main { padding-top: 76px; }
   main { padding: 22px 18px 32px; }
   .update-banner { width: calc(100% - 36px); margin: 12px 18px 0; }
 }
+.detail-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+#pane-help .row-actions { margin: 10px 0; }
+#pane-help .logs { flex: none; height: 320px; }
+.diagnostics-row:first-child { border-top: 0; }
+.bandwidth-row { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 18px; }

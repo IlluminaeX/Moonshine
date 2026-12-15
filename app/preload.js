@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('moonshine', {
     guests: invoke('host:guests'),
     getBandwidth: invoke('host:getBandwidth'),
     setBandwidth: invoke('host:setBandwidth'),
+    getMinFps: invoke('host:getMinFps'),
+    setMinFps: invoke('host:setMinFps'),
     setPlayerOrder: invoke('host:setPlayerOrder'),
     setPadOrder: invoke('host:setPadOrder'),
     unpair: invoke('host:unpair'),
@@ -44,9 +46,7 @@ contextBridge.exposeInMainWorld('moonshine', {
     getLogs: invoke('apollo:getLogs'),
     restart: invoke('apollo:restart'),
     browse: invoke('apollo:browse'),
-    unpairAll: invoke('apollo:unpairAll'),
     resetDisplay: invoke('apollo:resetDisplay'),
-    setWebLogin: invoke('apollo:setWebLogin'),
   },
   webui: {
     show: invoke('webui:show'),

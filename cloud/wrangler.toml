@@ -18,6 +18,12 @@ main = "src/index.js"
 compatibility_date = "2026-11-01"
 workers_dev = true
 
+# The browser page (src/web.html) wears the PC app's own look: its style sheet, dropdowns, tooltips and logo, read as text
+[[rules]]
+type = "Text"
+globs = ["**/*.css", "**/*.svg", "**/renderer/select.js", "**/renderer/tooltip.js"]
+fallthrough = true
+
 [vars]
 DISCORD_CLIENT_ID = "1573416935054385273"
 

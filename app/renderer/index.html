@@ -288,6 +288,17 @@
           <span class="bandwidth-unit">Mbps</span>
           <button type="submit" class="secondary">Save</button>
         </form>
+        <div class="bandwidth-row">
+          <div>
+            <div class="label">Lowest frame rate</div>
+            <div class="bandwidth-note">The lowest the stream may drop to. Empty lets Moonshine decide.</div>
+          </div>
+          <form id="minfps-form" class="bandwidth-form">
+            <input id="minfps-value" type="number" min="0" max="1000" step="1" placeholder="Automatic" aria-label="Lowest frame rate">
+            <span class="bandwidth-unit">fps</span>
+            <button type="submit" class="secondary">Save</button>
+          </form>
+        </div>
         <div class="speed-test" data-kind="upload">
           <button type="button" class="secondary small-button speed-run">Test my upload</button>
           <div class="speed-result hidden" role="status"></div>
@@ -353,7 +364,28 @@
           </div>
           <button type="button" id="repair-moonshine" class="secondary">Repair</button>
         </div>
+        <div class="diagnostics-row">
+          <div>
+            <div class="diagnostics-title">Close the running app</div>
+            <div class="hint">Ends the app being streamed, if it’s stuck or won’t close from the device.</div>
+          </div>
+          <button type="button" id="tool-close-app" class="secondary">Close app</button>
+        </div>
+        <div class="diagnostics-row">
+          <div>
+            <div class="diagnostics-title">Reset display settings</div>
+            <div class="hint">Use this if your monitors didn’t go back to normal after a stream.</div>
+          </div>
+          <button type="button" id="tool-reset-display" class="secondary">Reset</button>
+        </div>
       </div>
+      <h2 class="settings-heading">Logs</h2>
+      <div class="row-actions">
+        <input id="logs-filter" placeholder="Filter (e.g. Error, Warning, audio)">
+        <button id="logs-refresh" class="secondary">Refresh</button>
+        <button id="logs-copy" class="secondary">Copy</button>
+      </div>
+      <pre id="apollo-logs" class="logs"></pre>
           </div>
           <div id="pane-streaming" class="pane hidden" data-pane="streaming">
       <h2 class="settings-heading">Streaming</h2>
@@ -468,12 +500,14 @@
           </div>
       <!-- Settings, built from apollo-schema.js -->
       <div id="apollo-sub-settings" class="pane apollo-sub hidden" data-pane="host">
-        <form id="apollo-settings-form" class="settings-fields"></form>
-        <div id="apollo-save-bar" class="save-bar hidden">
-          <span>Unsaved changes. Saving restarts the host and ends any active stream.</span>
-          <div class="actions">
-            <button id="apollo-discard" type="button" class="secondary">Discard</button>
-            <button id="apollo-save" type="button">Save and restart</button>
+        <div id="apollo-settings-wrap">
+          <form id="apollo-settings-form" class="settings-fields"></form>
+          <div id="apollo-save-bar" class="save-bar hidden">
+            <span>Unsaved changes. Saving restarts the host and ends any active stream.</span>
+            <div class="actions">
+              <button id="apollo-discard" type="button" class="secondary">Discard</button>
+              <button id="apollo-save" type="button">Save and restart</button>
+            </div>
           </div>
         </div>
       </div>
@@ -485,56 +519,6 @@
           <button id="app-add">Add application</button>
         </div>
         <div id="apollo-apps" class="games"></div>
-      </div>
-
-      <!-- Logs -->
-      <div id="apollo-sub-logs" class="pane apollo-sub hidden" data-pane="logs">
-        <div class="row-actions">
-          <input id="logs-filter" placeholder="Filter (e.g. Error, Warning, audio)">
-          <button id="logs-refresh" class="secondary">Refresh</button>
-          <button id="logs-copy" class="secondary">Copy</button>
-        </div>
-        <pre id="apollo-logs" class="logs"></pre>
-      </div>
-
-      <!-- Tools: troubleshooting -->
-      <div id="apollo-sub-tools" class="pane apollo-sub hidden" data-pane="tools">
-        <div class="scroll">
-          <div class="panel first">
-            <h2>Troubleshooting</h2>
-            <div class="row">
-              <div>
-                <div>Close the running app</div>
-                <div class="hint">Ends the app being streamed, if it’s stuck or won’t close from the device.</div>
-              </div>
-              <button id="tool-close-app" class="secondary">Close app</button>
-            </div>
-            <div class="row">
-              <div>
-                <div>Reset display settings</div>
-                <div class="hint">Use this if your monitors didn’t go back to normal after a stream.</div>
-              </div>
-              <button id="tool-reset-display" class="secondary">Reset</button>
-            </div>
-            <div class="row">
-              <div>
-                <div>Remove every paired device</div>
-                <div class="hint">They will all have to pair again.</div>
-              </div>
-              <button id="tool-unpair-all" class="danger">Remove all</button>
-            </div>
-          </div>
-          <div class="panel">
-            <h2>Web page login</h2>
-            <p class="hint">Moonshine doesn’t need this. It’s the username and password for opening the host’s page in a browser on this PC (https://localhost:47990).</p>
-            <form id="weblogin-form" class="inline">
-              <input id="weblogin-user" placeholder="Username" required>
-              <input id="weblogin-pass" type="password" placeholder="New password" required>
-              <button type="submit">Save</button>
-            </form>
-          </div>
-          <p id="host-version" class="hint"></p>
-        </div>
       </div>
 
       <!-- Commands run for every app, and commands devices can trigger -->

@@ -231,7 +231,7 @@ function renderParty(party) {
     const copy = el('button', { className: 'secondary', textContent: 'Copy code' });
     copy.addEventListener('click', () => { navigator.clipboard.writeText(party.code).then(() => toast('Code copied.')); });
     const link = el('button', { className: 'secondary', textContent: 'Copy link' });
-    link.addEventListener('click', () => { navigator.clipboard.writeText(`https://moonshine.moonshine-streaming.workers.dev/p?c=${party.code}`).then(() => toast('Link copied. Anyone who opens it lands on your party’s code.')); });
+    link.addEventListener('click', () => { navigator.clipboard.writeText(`https://moonshine.illuminaex.workers.dev/p?c=${party.code}`).then(() => toast('Link copied. Anyone who opens it lands on your party’s code.')); });
     actions.append(copy, link);
   }
   const voice = party.status === 'in' || host ? window.callUi.partyButton(party) : null;
@@ -385,23 +385,20 @@ let settingsPane = 'moonshine';
 
 const SETTINGS_NAV = [
   { group: 'Moonshine', items: [['moonshine', 'General'], ['streaming', 'Streaming']] },
-  { group: 'This PC as a host', items: [['hosting', 'Hosting'], ['host', 'Host'], ['apps', 'Applications'], ['commands', 'Commands']] },
-  { group: 'Support', items: [['help', 'Help and repair'], ['logs', 'Logs'], ['tools', 'Troubleshooting']] },
+  { group: 'This PC as a host', items: [['hosting', 'Hosting'], ['apps', 'Applications'], ['commands', 'Commands']] },
+  { group: 'Support', items: [['help', 'Help and repair']] },
   { group: '', items: [['advanced', 'Advanced']] },
 ];
-const HOST_PANES = ['host', 'advanced', 'apps', 'commands', 'logs', 'tools'];
+const HOST_PANES = ['hosting', 'advanced', 'apps', 'commands'];
 
 const apolloLoaders = {
-  help: () => {},
+  help: () => loadApolloLogs(),
   moonshine: async () => { await loadSettings(); fillPcPicker().then(loadSettings); },
   streaming: async () => { await loadSettings(); fillPcPicker().then(loadSettings); },
-  hosting: () => loadHost(),
-  host: () => { apolloSection = 'host'; return loadApolloSettings(); },
+  hosting: () => { apolloSection = 'host'; return Promise.all([loadHost(), loadApolloSettings()]); },
   advanced: () => { apolloSection = 'advanced'; return loadApolloSettings(); },
   apps: () => loadApolloApps(),
   commands: () => loadApolloCommands(),
-  logs: () => loadApolloLogs(),
-  tools: () => loadApolloTools(),
 };
 
 function renderSettingsNav() {
@@ -423,7 +420,8 @@ function showSettingsPane(name) {
   if (!apolloLoaders[name]) name = 'moonshine';
   settingsPane = name;
   document.querySelectorAll('#settings-nav button').forEach((b) => b.classList.toggle('active', b.dataset.pane === name));
-  const shown = name === 'advanced' ? 'host' : name; // Host and Advanced share one form
+  const shown = name === 'advanced' ? 'host' : name; // Hosting and Advanced share one form
+  if (name === 'hosting' || name === 'advanced') (name === 'advanced' ? $('#apollo-sub-settings') : $('#pane-hosting')).append($('#apollo-settings-wrap'));
   document.querySelectorAll('.pane').forEach((n) => n.classList.toggle('hidden', n.dataset.pane !== shown));
   $('#apollo-restart').classList.toggle('hidden', !HOST_PANES.includes(name));
   $('#apollo-message').classList.add('hidden');
@@ -451,9 +449,9 @@ function searchableSettings() {
     });
   }
   const host = (pane, groups) => groups.forEach((g) => g.fields.forEach((f) => found.push({ pane, title: f.label, group: g.title, desc: f.desc || '', key: f.key })));
-  host('host', SETTINGS_PAGES.host.groups);
+  host('hosting', SETTINGS_PAGES.host.groups);
   host('advanced', [...SETTINGS_PAGES.advanced.groups, ...SETTINGS_PAGES.encoders.map((e) => ({ title: e.title, fields: e.fields }))]);
-  for (const pane of ['apps', 'commands', 'logs', 'tools']) found.push({ pane, title: paneLabel(pane), group: '', desc: '' });
+  for (const pane of ['apps', 'commands']) found.push({ pane, title: paneLabel(pane), group: '', desc: '' });
   return found;
 }
 
@@ -567,12 +565,6 @@ $('#apollo-restart').addEventListener('click', (e) => apolloAction(e.target, 'Re
 
 // ---- Host settings: tools -----------------------------------------------------------
 
-async function loadApolloTools() {
-  const res = await apollo.getConfig();
-  if (!apolloReachable(res)) return;
-  $('#host-version').textContent = `Host engine version ${res.data.version || ''}.`;
-}
-
 $('#tool-close-app').addEventListener('click', (e) => apolloAction(e.target, 'Closing…', async () => {
   const res = await apollo.closeApp();
   if (res.ok) toast('Closed the running app.');
@@ -585,27 +577,6 @@ $('#tool-reset-display').addEventListener('click', (e) => apolloAction(e.target,
   return res;
 }));
 
-$('#tool-unpair-all').addEventListener('click', async (e) => {
-  if (!(await askConfirm('Remove every paired device? They will all have to pair again.', 'Remove all'))) return;
-  apolloAction(e.target, 'Removing…', async () => {
-    const res = await apollo.unpairAll();
-    if (res.ok) toast('All devices removed.');
-    return res;
-  });
-});
-
-$('#weblogin-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  apolloAction(e.submitter, 'Saving…', async () => {
-    const res = await apollo.setWebLogin($('#weblogin-user').value.trim(), $('#weblogin-pass').value);
-    if (res.ok) {
-      toast('Web page login saved.');
-      e.target.reset();
-    }
-    return res;
-  });
-});
-
 // ---- Host settings: settings --------------------------------------------------------
 
 const settingsFormEl = $('#apollo-settings-form');
@@ -617,15 +588,18 @@ const allFields = APOLLO_SCHEMA.flatMap((s) => s.fields);
 // the everyday ones under Host and puts everything else under Advanced; nothing is removed, only moved
 // (a few switches that Moonshine handles itself are left out, and keep whatever value they have).
 const ENCODER_SECTIONS = ['nv', 'amd', 'qsv', 'sw'];
-const HIDDEN_KEYS = ['min_log_level', 'enable_pairing', 'enable_discovery'];
+const HIDDEN_KEYS = ['min_log_level', 'enable_pairing', 'enable_discovery',
+  // Moonshine picks these itself (the upload limit and lowest frame rate are under Hosting)
+  'adapter_name', 'output_name', 'dd_configuration_option', 'dd_resolution_option', 'dd_manual_resolution', 'dd_refresh_rate_option', 'dd_manual_refresh_rate',
+  'dd_config_revert_delay', 'dd_config_revert_on_disconnect', 'dd_wa_hdr_toggle_delay', 'max_bitrate', 'minimum_fps_target',
+  'address_family', 'port', 'origin_web_ui_allowed', 'external_ip', 'lan_encryption_mode', 'wan_encryption_mode', 'ping_timeout'];
 const HOST_GROUPS = [
   { title: 'Controllers', keys: ['gamepad', 'motion_as_ds4', 'touchpad_as_ds4', 'ds4_back_as_touchpad_click', 'back_button_timeout', 'enable_input_only_mode'] },
   { title: 'Virtual display', keys: ['fallback_mode', 'headless_mode', 'double_refreshrate', 'isolated_virtual_display_option'] },
-  { title: 'Display', section: 'display' },
-  { title: 'Network', section: 'network' },
+  { title: 'HDR', keys: ['dd_hdr_option'] },
 ];
 const ADVANCED_GROUPS = [
-  { title: 'Input', keys: ['controller', 'keyboard', 'mouse', 'key_repeat_delay', 'key_repeat_frequency', 'always_send_scancodes', 'key_rightalt_to_key_win', 'high_resolution_scrolling', 'native_pen_touch', 'forward_rumble'] },
+  { title: 'Input', keys: ['key_repeat_delay', 'key_repeat_frequency', 'always_send_scancodes', 'key_rightalt_to_key_win', 'high_resolution_scrolling', 'native_pen_touch', 'forward_rumble'] },
   { title: 'Audio', keys: ['audio_sink', 'virtual_sink', 'install_steam_audio_drivers', 'keep_sink_default', 'auto_capture_sink', 'stream_audio'] },
   { title: 'Video formats', keys: ['hevc_mode', 'av1_mode'] },
   { title: 'Capture and encoding', keys: ['capture', 'encoder', 'limit_framerate', 'qp', 'min_threads', 'ignore_encoder_probe_failure'] },
@@ -639,7 +613,7 @@ const SETTINGS_PAGES = (() => {
   const take = (keys) => keys.map((k) => { placed.add(k); return byKey.get(k); }).filter(Boolean);
   const host = HOST_GROUPS.map((g) => ({
     title: g.title,
-    fields: g.section ? take((APOLLO_SCHEMA.find((p) => p.id === g.section) || { fields: [] }).fields.map((f) => f.key)) : take(g.keys),
+    fields: take(g.keys),
   }));
   const advanced = ADVANCED_GROUPS.map((g) => ({ title: g.title, fields: take(g.keys) }));
   const encoders = ENCODER_SECTIONS.map((id) => {
@@ -761,32 +735,19 @@ function renderApolloSection() {
   const body = section.groups.flatMap((g) => {
     const fields = shown(g.fields);
     if (!fields.length) return [];
-    if (g.collapsed) {
-      // Encoders for graphics this PC doesn't have: out of the way until opened
-      const key = `group:${g.title}`;
-      const box = el('details', { className: 'settings-collapsed', open: openGroups.has(key) },
-        el('summary', { textContent: g.title }), ...fields.map(fieldRow));
-      box.addEventListener('toggle', () => { if (box.open) openGroups.add(key); else openGroups.delete(key); });
-      return [box];
-    }
-    return [el('h3', { className: 'settings-group', textContent: g.title }), ...fields.map(fieldRow)];
+    return [el('div', { className: 'panel' }, el('h2', { textContent: g.title }), ...fields.map(fieldRow))];
   });
-  settingsFormEl.replaceChildren(el('h2', { textContent: section.title }), ...body);
+  settingsFormEl.replaceChildren(...(apolloSection === 'advanced' ? [el('h2', { className: 'settings-heading', textContent: section.title })] : []), ...body);
   settingsFormEl.scrollTop = scroll;
 }
 
-const openGroups = new Set();
-
-/** Advanced: this PC's graphics encoder first, the other makers' encoders folded away. */
+/** Advanced: only the encoders this PC has (all of them if the graphics card can't be told). */
 function advancedPage() {
   const page = SETTINGS_PAGES.advanced;
   const everyEncoder = SETTINGS_PAGES.encoders.map((e) => ({ title: e.title, fields: e.fields }));
   if (!gpuVendors.length) return { ...page, groups: [...page.groups, ...everyEncoder] };
   const mine = SETTINGS_PAGES.encoders.filter((e) => gpuVendors.includes(e.id) || e.id === 'sw');
-  const others = SETTINGS_PAGES.encoders.filter((e) => !mine.includes(e));
-  const groups = [...page.groups, ...mine.map((e) => ({ title: e.title, fields: e.fields }))];
-  for (const e of others) groups.push({ title: e.title + ' (not found on this PC)', fields: e.fields, collapsed: true });
-  return { ...page, groups };
+  return { ...page, groups: [...page.groups, ...mine.map((e) => ({ title: e.title, fields: e.fields }))] };
 }
 
 async function loadApolloSettings() {
@@ -820,7 +781,7 @@ $('#apollo-save').addEventListener('click', (e) => apolloAction(e.target, 'Savin
     apolloConfig = null;
     apolloEdits = {};
     $('#apollo-save-bar').classList.add('hidden');
-    setTimeout(() => { if (['host', 'advanced'].includes(settingsPane) && $('#tab-settings').classList.contains('active')) loadApolloSettings(); }, 4000);
+    setTimeout(() => { if (['hosting', 'advanced'].includes(settingsPane) && $('#tab-settings').classList.contains('active')) loadApolloSettings(); }, 4000);
   }
   return res;
 }));
@@ -906,8 +867,8 @@ let draggedApp = '';
 
 function renderApolloApps() {
   const list = $('#apollo-apps');
-  if (!apolloApps.apps.length) {
-    list.replaceChildren(el('div', { className: 'empty', textContent: 'No applications yet.' }));
+  if (!apolloApps.apps.some((a) => a.name !== 'Desktop')) {
+    list.replaceChildren(el('div', { className: 'empty', textContent: 'No other applications yet. Play always streams the whole PC.' }));
     return;
   }
   const missing = apolloApps.apps.map((a) => a['image-path']).filter((p) => p && !(p in appImageCache));
@@ -919,6 +880,7 @@ function renderApolloApps() {
     }).catch(() => {});
   }
   list.replaceChildren(...apolloApps.apps.map((a) => {
+    if (a.name === 'Desktop') return null; // the whole PC: shown as the play button, never as a card (can’t be deleted or edited)
     const running = a.uuid && a.uuid === apolloApps.current_app;
     const art = el('div', { className: 'art' });
     const image = appImageCache[a['image-path']];
@@ -969,7 +931,7 @@ function renderApolloApps() {
       if (!res || !res.ok) { toast('Couldn’t save the new order.'); loadApolloApps(); }
     });
     return card;
-  }));
+  }).filter(Boolean));
 }
 
 function openAppEditor(entry) {
@@ -1182,7 +1144,23 @@ $('#pair-cancel').addEventListener('click', () => connect.cancelPair());
 
 // ---- Connect: one host's games ---------------------------------------------------
 
+// PCs whose owner only lets us join the whole PC (their list holds just "Desktop"): "View apps" is hidden for them.
+// Learned whenever their list is seen (opening View apps, or pressing play), so it follows the owner’s setting.
+const NO_GAMES_KEY = 'moonshine.noGames';
+function noGamesPcs() {
+  try { return new Set(JSON.parse(localStorage.getItem(NO_GAMES_KEY) || '[]')); } catch { return new Set(); }
+}
+function learnGames(h) {
+  if (!h || !h.uuid || !Array.isArray(h.apps) || !h.apps.length) return;
+  const set = noGamesPcs();
+  const none = h.apps.every((a) => a.name === 'Desktop');
+  if (none === set.has(h.uuid)) return;
+  if (none) set.add(h.uuid); else set.delete(h.uuid);
+  localStorage.setItem(NO_GAMES_KEY, JSON.stringify([...set]));
+}
+
 function renderApps(h) {
+  learnGames(h);
   const apps = $('#apps');
   if (!h.online || !h.paired) {
     const text = !h.online ? 'This PC is offline.' : 'Not paired with this PC yet.';
@@ -1195,12 +1173,14 @@ function renderApps(h) {
     apps.replaceChildren(box);
     return;
   }
-  if (!h.apps.length) {
-    apps.replaceChildren(el('div', { className: 'empty', textContent: 'No games listed on this PC.' }));
+  // "Desktop" is the whole PC: the play button streams it, so it isn’t listed as a game
+  const games = h.apps.filter((a) => a.name !== 'Desktop');
+  if (!games.length) {
+    apps.replaceChildren(el('div', { className: 'empty', textContent: 'No other games listed on this PC. Press play to stream the whole PC.' }));
     return;
   }
-  if (h.online && h.paired && h.apps.some((a) => !a.boxArt)) connect.fetchArt(h).catch(() => {});
-  apps.replaceChildren(...h.apps.map((a) => {
+  if (h.online && h.paired && games.some((a) => !a.boxArt)) connect.fetchArt(h).catch(() => {});
+  apps.replaceChildren(...games.map((a) => {
     const art = el('div', { className: 'art' });
     if (a.boxArt) art.style.backgroundImage = `url("${a.boxArt}")`;
     else art.textContent = a.name.slice(0, 1).toUpperCase();
@@ -1605,10 +1585,12 @@ function buildFriendPcRow(pc) {
     const paired = pc.paired || (!pc.reachable && pc.everPaired);
     button = el('button', { className: paired ? '' : 'secondary', textContent: paired ? 'View apps' : 'Pair' });
     button.title = 'Connects directly over the internet, no port forwarding needed';
+    if (paired && noGamesPcs().has(pc.uuid)) button.classList.add('hidden');
     if (paired) {
       play = playButton(async () => {
         const h = await window.moonshine.friends.connect(pc.uuid);
         friendsFullAt = 0;
+        learnGames(h);
         if (!h.paired) return pairHost(h);
         connect.stream({ uuid: h.uuid, name: h.name, address: h.address }, 'Desktop');
       });
@@ -1624,9 +1606,11 @@ function buildFriendPcRow(pc) {
     }));
   } else if (pc.paired) {
     button = el('button', { textContent: 'View apps' });
+    if (noGamesPcs().has(pc.uuid)) button.classList.add('hidden');
     button.addEventListener('click', () => openHost(host()));
     play = playButton(async () => {
       const h = host();
+      learnGames(h);
       connect.stream({ uuid: h.uuid, name: h.name, address: h.address }, 'Desktop');
     });
   } else {
@@ -2399,6 +2383,20 @@ function groupDetails(g, person) {
       return false;
     }
   };
+  const setLaunch = async (on) => {
+    try {
+      await host.updateClient(first.uuid, { launchApps: on });
+      for (const c of g.devices) c.launchApps = on;
+      toast(on ? `${g.user} can now launch any of your apps.` : `${g.user} can only join your whole PC.`);
+      return true;
+    } catch (err) {
+      toast(errorText(err));
+      return false;
+    }
+  };
+  // Your own devices always can; people without an account name can't be told apart, so they only get the whole PC
+  const apps = own || !g.user ? null : el('div', { className: 'perm-group' }, el('h3', { textContent: 'Apps' }),
+    box(Boolean(first.launchApps), setLaunch, 'Allow launching apps', 'On: they can start any app in your Applications list. Off: they can only press play to join your whole PC.'));
   const files = el('div', { className: 'perm-group' }, el('h3', { textContent: 'Files' }),
     own ? el('div', { className: 'hint', textContent: 'Your own devices can always send and receive files, with no asking.' })
       : g.user ? box(Boolean(first.fileBypass), setBypass, 'Bypass file restrictions', BYPASS_TIP)
@@ -2412,30 +2410,6 @@ function groupDetails(g, person) {
     if (await updateGroup(g, () => ({ name: value }), 'Renamed.')) loadClients();
   }));
 
-  // "Only this app": the person sees, starts and joins just that app (the host enforces it), whatever else is allowed
-  const only = el('select', {}, el('option', { value: '', textContent: 'Any app' }));
-  const fillOnly = (apps) => {
-    for (const x of apps) only.append(el('option', { value: x.uuid, textContent: x.name }));
-    // A saved app that was since deleted still shows, so it can be changed back
-    if (first.only_app && !apps.some((x) => x.uuid === first.only_app)) only.append(el('option', { value: first.only_app, textContent: 'An app that is no longer listed' }));
-    only.value = first.only_app || '';
-  };
-  fillOnly(apolloApps.apps.filter((x) => x.uuid));
-  if (!apolloApps.apps.length) {
-    apollo.getApps().then((res) => {
-      if (!apolloReachable(res)) return;
-      apolloApps = res.data;
-      fillOnly(apolloApps.apps.filter((x) => x.uuid));
-    }).catch(() => {});
-  }
-  only.addEventListener('change', async () => {
-    const before = first.only_app || '';
-    const label = g.user || first.name;
-    const ok = await updateGroup(g, () => ({ only_app: only.value }),
-      only.value ? `${label} can only open ${only.selectedOptions[0].textContent}.` : `${label} can open any app.`);
-    if (!ok) only.value = before;
-  });
-
   // A device paired by hand has no owner, so it can't group with its person's other devices: let it be assigned
   const belongs = el('select', {}, el('option', { value: '', textContent: 'Nobody in particular' }));
   const me = lastFriendsService && lastFriendsService.username;
@@ -2448,8 +2422,7 @@ function groupDetails(g, person) {
   return el('div', { className: 'device-details' },
     ...(g.devices.length === 1 && !person ? [el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'Name' }), name, rename)] : []),
     ...(g.user ? [] : [el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'Belongs to' }), belongs)]),
-    el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'Only this app' }), only),
-    el('div', { className: 'perm-grid' }, ...groups, files),
+    el('div', { className: 'perm-grid' }, ...groups, ...(apps ? [apps] : []), files),
     el('div', { className: 'perm-group' },
       option('always_use_virtual_display', 'Always give their devices their own virtual display'),
       option('allow_client_commands', 'Run their devices’ own commands when they connect')));
@@ -2534,7 +2507,7 @@ async function loadClients(known) {
   list.replaceChildren(...groups.map((g) => {
     const who = g.user || g.devices[0].name || 'Unnamed device';
     const anyAsk = g.devices.some((c) => c.require_approval);
-    const ask = el('input', { type: 'checkbox', className: 'switch', checked: anyAsk });
+    const ask = el('input', { type: 'checkbox', checked: anyAsk });
     ask.title = 'Show a popup on this PC to allow each stream from this person';
     ask.addEventListener('change', async () => {
       const on = ask.checked;
@@ -2577,11 +2550,14 @@ async function loadClients(known) {
         loadClients();
       });
     });
-    buttons.push(remove);
+    // Remove ends the settings: it takes everything away, so it sits last, apart from the options
+    details.append(el('div', { className: 'detail-actions' }, remove));
 
     if (solo) {
+      // The same kind of box as the other options, first in the list
+      details.prepend(el('div', { className: 'perm-group' }, el('label', { className: 'check' }, ask, 'Ask before streaming')));
       return el('div', { className: 'device' },
-        el('div', { className: 'item' }, el('span', { className: 'check small' }, ask, 'Ask before streaming'), el('div', { className: 'grow' }), ...buttons.slice(1)),
+        ...(buttons.length > 1 ? [el('div', { className: 'item' }, el('div', { className: 'grow' }), ...buttons.slice(1))] : []),
         details);
     }
     const own = g.devices.every((c) => c.own);
@@ -2591,7 +2567,7 @@ async function loadClients(known) {
         el('div', { className: 'grow' },
           el('div', { textContent: who }),
           el('div', { className: `meta hint${live.length ? ' live' : ''}`, textContent: status || 'Not connected' })),
-        el('span', { className: 'check small' }, ask, 'Ask before streaming'),
+        el('label', { className: 'check small' }, ask, 'Ask before streaming'),
         ...buttons),
       details);
   }));
@@ -2956,11 +2932,18 @@ function showBandwidthNote(list = lastGuests || []) {
   }
 }
 
+async function loadMinFps() {
+  if (document.activeElement === $('#minfps-value')) return;
+  const fps = await host.getMinFps().catch(() => 0);
+  $('#minfps-value').value = fps ? String(fps) : '';
+}
+
 async function loadBandwidth() {
   if (document.activeElement === $('#bandwidth-limit')) return; // don't overwrite typing
   bandwidthMbps = await host.getBandwidth().catch(() => bandwidthMbps);
   $('#bandwidth-limit').value = bandwidthMbps ? String(bandwidthMbps) : '';
   showBandwidthNote();
+  loadMinFps();
 }
 
 // ---- Speed test: suggests a bitrate (Settings) or an upload limit (Host), with Apply / Dismiss ----
@@ -3055,6 +3038,19 @@ $('#bandwidth-form').addEventListener('submit', (e) => {
     $('#bandwidth-limit').blur();
     showBandwidthNote();
     toast(bandwidthMbps ? `Everyone watching now shares ${bandwidthMbps} Mbps.` : 'No upload limit now.');
+  });
+});
+
+$('#minfps-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const value = Math.round(Number($('#minfps-value').value || 0));
+  if (!Number.isFinite(value) || value < 0 || value > 1000) {
+    toast('Enter a frame rate from 1 to 1000, or leave it empty.');
+    return;
+  }
+  busy(e.submitter, 'Saving…', async () => {
+    await host.setMinFps(value);
+    toast(value ? `The stream won’t drop below ${value} fps.` : 'Lowest frame rate is automatic now.');
   });
 });
 

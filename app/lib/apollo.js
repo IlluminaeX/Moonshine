@@ -207,8 +207,12 @@ async function saveConfig(changes) {
  */
 async function ensureManaged() {
   const cfg = await getConfig();
-  if (ON.includes(String(cfg.moonshine_managed).toLowerCase()) && cfg.origin_web_ui_allowed === 'pc') return false;
-  await updateConfig({ moonshine_managed: 'enabled', origin_web_ui_allowed: 'pc' });
+  const upnpOn = ON.includes(String(cfg.upnp).toLowerCase()); // UPnP never worked and has no switch any more: turn it off where it was on
+  // The host's own maximum bitrate has no switch any more: the upload limit does the same job (shared between viewers), so an old value moves over to it
+  const oldMax = Number(cfg.max_bitrate) || 0;
+  if (ON.includes(String(cfg.moonshine_managed).toLowerCase()) && cfg.origin_web_ui_allowed === 'pc' && !upnpOn && !oldMax) return false;
+  const limit = Number(cfg.moonshine_total_bitrate) || 0;
+  await updateConfig({ moonshine_managed: 'enabled', origin_web_ui_allowed: 'pc', upnp: 'disabled', max_bitrate: 0, moonshine_total_bitrate: oldMax && limit ? Math.min(oldMax, limit) : oldMax || limit });
   return true;
 }
 
@@ -331,21 +335,9 @@ async function decidePair(id, allow) {
   return api('POST', '/api/moonshine/decide-pair', { id, allow });
 }
 
-async function unpairAll() {
-  return api('POST', '/api/clients/unpair-all', {});
-}
-
 /** Forget the display settings the host saved to restore after a stream. */
 async function resetDisplay() {
   return api('POST', '/api/reset-display-device-persistence', {});
-}
-
-/** Set the username and password for the host's web page. */
-async function setWebLogin(user, password) {
-  await api('POST', '/api/password', { newUsername: user, newPassword: password, confirmNewPassword: password });
-  store.set('apolloUser', user);
-  store.setSecret('apolloPassword', password);
-  authCookie = '';
 }
 
 /** Offer a file on this PC to a friend's phone (it fetches it with `key`). Resolves to the file's size, or 0 if it can't be read. */
@@ -387,6 +379,13 @@ async function reorderApps(order) {
   return api('POST', '/api/apps/reorder', { order });
 }
 
+/** "Desktop" (the whole PC) is how friends see everything: it is never removed, and put back if it went missing. */
+const DESKTOP_APP = 'Desktop';
+async function ensureDesktopApp() {
+  const { apps = [] } = await getApps();
+  if (!apps.some((a) => a.name === DESKTOP_APP)) await saveApp({ name: DESKTOP_APP, 'image-path': 'desktop.png', 'allow-client-commands': false });
+}
+
 async function deleteApp(uuid) {
   return api('POST', '/api/apps/delete', { uuid });
 }
@@ -423,9 +422,7 @@ module.exports = {
   setPadOrder,
   windows,
   setWindowShare,
-  unpairAll,
   resetDisplay,
-  setWebLogin,
   serviceState,
   setService,
   setServiceQuiet,
@@ -449,6 +446,8 @@ module.exports = {
   getApps,
   saveApp,
   deleteApp,
+  ensureDesktopApp,
+  DESKTOP_APP,
   reorderApps,
   launchApp,
   closeApp,

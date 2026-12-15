@@ -64,6 +64,11 @@
 import { DurableObject } from 'cloudflare:workers';
 import WEB_PAGE from './web.html';
 import HOME_PAGE from './home.html';
+// The browser page looks exactly like the PC app: it borrows the app's own style sheet, dropdowns, tooltips and logo
+import APP_CSS from '../../app/renderer/style.css';
+import APP_SELECT from '../../app/renderer/select.js';
+import APP_TOOLTIP from '../../app/renderer/tooltip.js';
+import APP_LOGO from '../../app/assets/moonshine.svg';
 
 // A PC with its live link up reports every 5 minutes (every minute without it), and at once when
 // something changes. Missing reports for this long counts as offline even if no "bye" came.
@@ -143,7 +148,7 @@ async function authenticate(env, request) {
  */
 const isWebSession = (s) => s.startsWith('web-');
 /** A sign-in that started on the short address (web-p-) goes back there; every other one comes back here. */
-const SHORT_SITE = 'https://moonshine-streaming.pages.dev';
+const SHORT_SITE = 'https://moonshine-stream.pages.dev';
 
 /** A browser sign-in is finished: back to the player, with the token for its page only. */
 async function finishWebLogin(env, url, session, token) {
@@ -2102,13 +2107,17 @@ const webRoom = (env, id) => env.WEB.get(env.WEB.idFromName(id));
 const validRoom = (r) => typeof r === 'string' && /^[A-Za-z0-9_-]{20,32}$/.test(r);
 
 /** The browser player. Everything it shows is set as text by its own script, and it only talks to this service. */
-const webPage = (url) => new Response(WEB_PAGE.replaceAll('__WEB_SINCE__', WEB_SINCE), {
+const WEB_HTML = WEB_PAGE.replaceAll('__WEB_SINCE__', WEB_SINCE)
+  .replace('/*__APP_CSS__*/', () => APP_CSS)
+  .replace('/*__APP_SCRIPTS__*/', () => `${APP_SELECT}\n${APP_TOOLTIP}`)
+  .replaceAll('__APP_LOGO__', `data:image/svg+xml,${encodeURIComponent(APP_LOGO)}`);
+const webPage = (url) => new Response(WEB_HTML, {
   headers: {
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': 'no-store',
     'Referrer-Policy': 'no-referrer',
     'X-Frame-Options': 'DENY',
-    'Content-Security-Policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' ${url.protocol === 'https:' ? 'wss' : 'ws'}://${url.host}; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+    'Content-Security-Policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' ${url.protocol === 'https:' ? 'wss' : 'ws'}://${url.host}; img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
     'Permissions-Policy': 'gamepad=(self), fullscreen=(self)',
   },
 });

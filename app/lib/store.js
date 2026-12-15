@@ -57,6 +57,7 @@ const defaults = {
   lastHost: { name: '', uuid: '' },
   hostingOff: false, // hosting turned off by hand: the host keeps running but is closed to everyone
   // The devices that could stream without asking before hosting was turned off (uuid -> true), to let them again afterwards
+  launchApps: {}, // account name (lower case) -> true: that person may launch any app, not just join the whole PC (off by default)
   fileBypass: {}, // account name (lower case) -> true: that person's files need no asking and may be accepted by themselves
   pauseSkipped: {},
   // Do not disturb: until when (ms; -1 until turned off; 0 off)

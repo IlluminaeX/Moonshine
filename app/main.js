@@ -293,6 +293,7 @@ async function promptForOffer(offer) {
       await setUpNewDevice(added, ownDevice ? { require_approval: false, perm: NEW_DEVICE_PERMS.full >>> 0 }
         : choice.checked || asGuest ? { require_approval: false } : {});
       if (!asGuest) await replaceStaleDevice(added, friend || (device && device.user)).catch(() => {});
+      await limitFriendDevices().catch(() => {});
     }
     await apollo.decidePair(offer.id, true);
     if (!friend) notifyRenderer('app:toast', `Paired with ${name}.`); // friends pair quietly
@@ -327,6 +328,7 @@ async function promptForPin(request) {
     // Your own devices get everything; the PIN way still asks before each stream
     await setUpNewDevice(added, friendUser && friendUser === service.username() ? { perm: NEW_DEVICE_PERMS.full >>> 0 } : {}).catch(() => {});
     await replaceStaleDevice(added, owner).catch(() => {});
+    await limitFriendDevices().catch(() => {});
     notifyRenderer('app:toast', `Paired with ${added.name}. It will ask before each stream.`);
     notifyRenderer('host:changed');
   } else {
@@ -461,6 +463,24 @@ function isOwnDevice(uuid) {
 const deviceUser = (uuid) => ((store.get('pairedDevices') || {})[uuid] || {}).user || '';
 /** "Bypass file restrictions" was switched on for this person (their account name, all their devices). */
 const fileBypass = (user) => Boolean(user) && Boolean((store.get('fileBypass') || {})[String(user).toLowerCase()]);
+/** "Allow launching apps" was switched on for this person (their account name, all their devices). Off by default. */
+const launchApps = (user) => Boolean(user) && Boolean((store.get('launchApps') || {})[String(user).toLowerCase()]);
+/**
+ * People without "Allow launching apps" only get the whole PC: the host limits their devices to the "Desktop" entry
+ * (its own per-device app limit, so they see no other app and can't start one). Your own devices, people with the
+ * option on, and devices already limited to a party's or a shared app are left as they are.
+ */
+async function limitFriendDevices() {
+  const list = await apollo.getApps().catch(() => null);
+  const desktop = list && (list.apps || []).find((a) => a.name === apollo.DESKTOP_APP);
+  if (!desktop) return;
+  for (const c of await apollo.listClients().catch(() => [])) {
+    const user = deviceUser(c.uuid);
+    if (!user || isOwnDevice(c.uuid) || (c.only_app && c.only_app !== desktop.uuid)) continue;
+    const want = launchApps(user) ? '' : desktop.uuid;
+    if ((c.only_app || '') !== want) await apollo.updateClient(c, { only_app: want }).catch(() => {});
+  }
+}
 /** Your own devices and people with the bypass option: no asking, and no limits on files. */
 const filesUnrestricted = (uuid) => isOwnDevice(uuid) || fileBypass(deviceUser(uuid));
 
@@ -1031,14 +1051,23 @@ async function noticeLeave(uuid) {
 }
 
 /** Someone joined a stream on this PC without being asked about: say so, with a Kick button. */
+/** The name you gave a friend's PC, if this device is one of their PCs (matched by its name; a friend with one PC needs no match). */
+function renamedGuestPc(user, deviceName) {
+  const friend = ((friendsCache.data && friendsCache.data.friends) || []).find((f) => f.username === user);
+  const pcs = (friend && friend.pcs) || [];
+  const pc = pcs.find((p) => p.name && deviceName && p.name.toLowerCase() === deviceName.toLowerCase()) || (pcs.length === 1 ? pcs[0] : null);
+  return (pc && store.get('pcNames')[pc.hostUuid]) || '';
+}
+
 async function noticeJoin(guest) {
   if (store.get('joinNotice') === false) return;
   const key = `joined:${guest.uuid}:${Date.now()}`;
   const who = (store.get('pairedDevices')[guest.uuid] || {}).user;
+  const device = (who && renamedGuestPc(who.replace(/@.*$/, ''), guest.name)) || guest.name;
   const inv = inviteForDevice(guest.uuid);
   const choice = await prompts.ask({
     key,
-    title: inv ? `${guest.name || 'A guest'} joined with your invite link` : (who ? `${who.replace(/@.*$/, '')} joined on ${guest.name || 'a device'}` : `${guest.name || 'A device'} joined your stream`),
+    title: inv ? `${guest.name || 'A guest'} joined with your invite link` : (who ? `${friendLabel(who.replace(/@.*$/, ''))} joined on ${device || 'a device'}` : `${guest.name || 'A device'} joined your stream`),
     details: inv ? ['They’re your guest until they leave. Kick ends the invite.', ''] : ['It was let in without asking, as set for this device.'],
     accept: 'Dismiss',
     decline: 'Kick',
@@ -1440,13 +1469,17 @@ const CLIENT_SETTINGS = ['name', 'perm', 'display_mode', 'require_approval', 'al
 
 ipcMain.handle('host:clients', async () => {
   const users = store.get('pairedDevices');
+  const list = await apollo.getApps().catch(() => null);
+  const desktop = list && (list.apps || []).find((a) => a.name === apollo.DESKTOP_APP);
   return (await apollo.listClients()).map((c) => ({
     uuid: c.uuid,
     connected: Boolean(c.connected),
     user: users[c.uuid] ? users[c.uuid].user : '',
     own: isOwnDevice(c.uuid),
     fileBypass: fileBypass(users[c.uuid] && users[c.uuid].user),
+    launchApps: launchApps(users[c.uuid] && users[c.uuid].user),
     ...Object.fromEntries(CLIENT_SETTINGS.map((k) => [k, c[k]])),
+    only_app: desktop && c.only_app === desktop.uuid ? '' : c.only_app, // the "Desktop only" limit is shown as "Allow launching apps" instead
   }));
 });
 
@@ -1484,6 +1517,11 @@ ipcMain.handle('host:updateClient', async (_e, uuid, changes, session = false) =
   if (typeof changes.fileBypass === 'boolean') { // kept here, per account (not in the host)
     const user = String(deviceUser(uuid)).toLowerCase();
     if (user) store.set('fileBypass', { ...store.get('fileBypass'), [user]: changes.fileBypass });
+  }
+  if (typeof changes.launchApps === 'boolean') {
+    const user = String(deviceUser(uuid)).toLowerCase();
+    if (user) store.set('launchApps', { ...store.get('launchApps'), [user]: changes.launchApps });
+    await limitFriendDevices().catch(() => {});
   }
   if (typeof changes.user === 'string') { // whose device this is (a phone or TV paired by hand has no owner yet)
     const users = { ...store.get('pairedDevices') };
@@ -1529,6 +1567,11 @@ ipcMain.handle('host:setBandwidth', async (_e, mbps) => {
   await apollo.setBandwidth(kbps);
   return kbps / 1000;
 });
+/** The lowest frame rate a stream may drop to (0 = automatic). Read when the next stream starts, so no restart. */
+ipcMain.handle('host:getMinFps', async () => Number((await apollo.getConfig().catch(() => ({}))).minimum_fps_target) || 0);
+ipcMain.handle('host:setMinFps', async (_e, fps) => {
+  await apollo.saveConfig({ minimum_fps_target: Math.max(0, Math.min(1000, Math.round(Number(fps) || 0))) });
+});
 ipcMain.handle('host:setPlayerOrder', (_e, uuids) => apollo.setPlayerOrder(uuids));
 ipcMain.handle('host:setPadOrder', (_e, pads) => apollo.setPadOrder(pads));
 ipcMain.handle('host:disconnectClient', (_e, uuid) => { markKicked(uuid); return apollo.disconnectClient(uuid); });
@@ -1562,7 +1605,11 @@ ipcMain.handle('apollo:saveConfig', async (_e, changes) => {
 });
 ipcMain.handle('apollo:getApps', () => apolloCall(() => apollo.getApps()));
 ipcMain.handle('apollo:saveApp', (_e, entry) => apolloCall(() => apollo.saveApp(entry)));
-ipcMain.handle('apollo:deleteApp', (_e, uuid) => apolloCall(() => apollo.deleteApp(uuid)));
+ipcMain.handle('apollo:deleteApp', async (_e, uuid) => {
+  const apps = await apollo.getApps().catch(() => ({ apps: [] }));
+  if ((apps.apps || []).some((a) => a.uuid === uuid && a.name === apollo.DESKTOP_APP)) return { ok: false, reason: 'desktop' };
+  return apolloCall(() => apollo.deleteApp(uuid));
+});
 ipcMain.handle('apollo:reorderApps', (_e, order) => apolloCall(() => apollo.reorderApps(order)));
 // The pictures of this PC's applications, as data addresses (they are small .png files on this PC)
 ipcMain.handle('apollo:appImages', (_e, names) => {
@@ -1580,12 +1627,7 @@ ipcMain.handle('apollo:launchApp', (_e, uuid) => apolloCall(() => apollo.launchA
 ipcMain.handle('apollo:closeApp', () => apolloCall(() => apollo.closeApp()));
 ipcMain.handle('apollo:getLogs', () => apolloCall(() => apollo.getLogs()));
 ipcMain.handle('apollo:restart', () => apolloCall(() => apollo.restart()));
-ipcMain.handle('apollo:unpairAll', () => apolloCall(async () => {
-  await apollo.unpairAll();
-  store.set('pairedDevices', {});
-}));
 ipcMain.handle('apollo:resetDisplay', () => apolloCall(() => apollo.resetDisplay()));
-ipcMain.handle('apollo:setWebLogin', (_e, user, password) => apolloCall(() => apollo.setWebLogin(user, password)));
 
 // ---- Diagnostics: one block of text covering both host and client, for pasting into a bug report ---
 // Deliberately leaves out passwords, tokens, device names, IP addresses and anyone else's identity:
@@ -2105,7 +2147,7 @@ function watchVolumeFile(on) {
 ipcMain.handle('connect:volume', (_e, key) => volumeFor(key));
 ipcMain.handle('connect:setVolume', (_e, key, value) => setVolume(key, value));
 
-// ---- Auto-reconnect: a stream whose connection drops is picked up again ----------------------
+// ---- Auto-reconnect: a stream whose connection drops (or whose player crashes) is picked up again ----
 // Moonshine's player reports a dropped connection ("MOONSHINE_DROPPED" on stderr) instead of showing
 // an error, and leaves the game running on the host. Moonshine then starts the same game again,
 // which resumes it, a few times with growing waits before giving up.
@@ -2280,11 +2322,15 @@ async function startStream(host, appName, { resumed = false } = {}) {
     updateDiscord();
     for (const ms of [4000, 10000]) setTimeout(() => { friendsCache = { ...friendsCache, at: 0 }; }, ms);
     const dropped = /MOONSHINE_DROPPED/.test(errorOutput);
+    // The player crashed (Windows crash code, or its own crash handler's line): the game is still running on the
+    // host, so it's picked up again the same way
+    const crashed = !dropped && ((Number(code) >>> 0) >= 0xC0000000 || /Unhandled exception!/.test(errorOutput));
+    if (crashed) playerLogAdd('Player crashed: reconnecting');
     const lastLine = errorOutput.trim().split(/\r?\n/).filter((l) => !/MOONSHINE_DROPPED/.test(l)).pop();
     if (Date.now() - startedAt >= STEADY_MS) reconnectTries = 0; // it was working: a fresh set of tries
     // Dropped, or a try to get it back that didn't start: try (again), unless the user ended it
-    if (reconnects && !endedByUser && (dropped || (resumed && code))) {
-      scheduleReconnect(requested, appName, dropped ? '' : lastLine);
+    if (reconnects && !endedByUser && (dropped || crashed || (resumed && code))) {
+      scheduleReconnect(requested, appName, dropped || crashed ? '' : lastLine);
       return;
     }
     stopReconnecting();
@@ -3157,7 +3203,11 @@ async function ensureHosting() {
   }
   // The service is up a moment before its settings answer
   for (const end = Date.now() + HOST_START_WAIT_MS; Date.now() < end; await new Promise((r) => setTimeout(r, 1000))) {
-    if ((await apollo.serviceState()) === 'running' && (await apollo.getConfig().catch(() => null))) return '';
+    if ((await apollo.serviceState()) === 'running' && (await apollo.getConfig().catch(() => null))) {
+      await apollo.ensureDesktopApp().catch(() => {}); // friends need it
+      limitFriendDevices().catch(() => {}); // people without "Allow launching apps" get only the whole PC
+      return '';
+    }
   }
   return 'Hosting didn’t start in time. Open Moonshine and try again.';
 }

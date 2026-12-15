@@ -6,50 +6,46 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0e0a14">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256' width='256' height='256'%3E%3Cdefs%3E%3CradialGradient id='bg' cx='50%25' cy='45%25' r='70%25'%3E%3Cstop offset='0' stop-color='%23271e30'/%3E%3Cstop offset='0.6' stop-color='%2319131f'/%3E%3Cstop offset='1' stop-color='%230e0a14'/%3E%3C/radialGradient%3E%3CradialGradient id='corona' cx='50%25' cy='50%25' r='50%25'%3E%3Cstop offset='0.55' stop-color='%23cf3a5a' stop-opacity='1'/%3E%3Cstop offset='0.68' stop-color='%23972847' stop-opacity='0.75'/%3E%3Cstop offset='0.82' stop-color='%23611a33' stop-opacity='0.3'/%3E%3Cstop offset='1' stop-color='%234f1228' stop-opacity='0'/%3E%3C/radialGradient%3E%3CradialGradient id='moon' cx='40%25' cy='38%25' r='70%25'%3E%3Cstop offset='0' stop-color='%231d1019'/%3E%3Cstop offset='0.7' stop-color='%230c0810'/%3E%3Cstop offset='1' stop-color='%2308050c'/%3E%3C/radialGradient%3E%3CradialGradient id='flare' cx='50%25' cy='50%25' r='50%25'%3E%3Cstop offset='0' stop-color='%23fff2f3'/%3E%3Cstop offset='0.25' stop-color='%23f27b93'/%3E%3Cstop offset='0.6' stop-color='%23cf3a5a' stop-opacity='0.5'/%3E%3Cstop offset='1' stop-color='%23cf3a5a' stop-opacity='0'/%3E%3C/radialGradient%3E%3Cfilter id='soft' x='-30%25' y='-30%25' width='160%25' height='160%25'%3E%3CfeGaussianBlur stdDeviation='4'/%3E%3C/filter%3E%3C/defs%3E%3Crect width='256' height='256' rx='56' fill='url(%23bg)'/%3E%3Ccircle cx='128' cy='128' r='104' fill='url(%23corona)'/%3E%3Ccircle cx='128' cy='128' r='66' fill='none' stroke='%23d63f60' stroke-width='7' filter='url(%23soft)'/%3E%3Ccircle cx='128' cy='128' r='64' fill='none' stroke='%23f06f89' stroke-width='2.5'/%3E%3Ccircle cx='124' cy='132' r='63' fill='url(%23moon)'/%3E%3Ccircle cx='173' cy='84' r='24' fill='url(%23flare)'/%3E%3Ccircle cx='173' cy='84' r='4.5' fill='%23fff6f7'/%3E%3C/svg%3E">
-<title>Moonshine in your browser</title>
+<title>Moonshine</title>
 <style>
-  :root {
-    --bg: #0e0a14; --card: #1b1422; --card2: #271e30; --line: #3d2c40; --field: #2b2134;
-    --text: #f7f1f3; --muted: #b6a6bd; --pink: #f0708c; --button: #d6405f; --button-hover: #e4536f; --good: #5fd08a; --warn: #f2b25c;
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  body { overflow-x: hidden; }
-  button, select, input { font: inherit; color: inherit; }
-  button { cursor: pointer; border: 0; border-radius: 12px; padding: 10px 18px; font-weight: 600; background: var(--card2); color: var(--text); }
-  button:hover { filter: brightness(1.15); }
-  button:disabled { opacity: .45; cursor: default; filter: none; }
-  button.main { background: var(--button); color: #fff; }
-  button.main:hover { background: var(--button-hover); filter: none; }
-  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
-  input, select { background: var(--field); border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; }
-  h1 { color: var(--pink); font-size: 26px; margin: 0 0 6px; }
-  h2 { font-size: 17px; margin: 0 0 10px; }
-  p { margin: 6px 0; }
-  .muted { color: var(--muted); }
-  .small { font-size: 14px; }
-  .hidden { display: none !important; }
-  .page { max-width: 760px; margin: 0 auto; padding: 28px 16px 60px; }
-  .center { min-height: 100vh; display: grid; place-items: center; text-align: center; padding: 24px 16px; }
-  .center > div { max-width: 460px; }
-  .top { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
-  .top .who { margin-left: auto; display: flex; align-items: center; gap: 10px; }
-  .logo { font-weight: 800; font-size: 20px; color: var(--pink); }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin-bottom: 16px; }
-  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  .pc { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
-  .pc:first-of-type { border-top: 0; }
-  .pc .info { flex: 1; min-width: 0; }
-  .pc .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pc .sub { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .badge { width: 40px; height: 40px; border-radius: 50%; background: var(--card2); display: grid; place-items: center; font-weight: 700; color: var(--pink); flex: none; }
-  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--good); margin-right: 6px; vertical-align: middle; }
-  .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-  .settings label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
-  .spinner { width: 42px; height: 42px; border-radius: 50%; border: 4px solid var(--card2); border-top-color: var(--pink); margin: 0 auto 18px; animation: spin 1s linear infinite; }
+/*__APP_CSS__*/
+
+  /* ---- Only in the browser: the PC app's own look is above, this fits it to a page ---- */
+  :root { --card: var(--surface-solid); --card2: var(--surface-2); --line: var(--border-strong); --pink: var(--accent-bright); --good: var(--ok); }
+  html, body { height: 100%; }
+  body { padding-top: 0; height: 100vh; height: 100dvh; overflow: hidden; }
+  body:not(.prompt)::before { inset: 0; }
+  #home { flex: 1; min-width: 0; display: flex; position: relative; z-index: 1; }
+  #home .content, #home main { min-height: 0; } /* the page scrolls inside, never pushes past the window */
+  .gate .error { color: var(--danger); margin: 0; min-height: 1.2em; }
+  .gate-input { width: min(280px, 100%); text-align: center; }
+  .gate-actions .row-buttons { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  .spinner { width: 46px; height: 46px; border-radius: 50%; border: 4px solid var(--surface-3); border-top-color: var(--accent-bright); margin: 22px auto 6px; animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .note { background: var(--card2); border-radius: 12px; padding: 10px 14px; font-size: 14px; color: var(--muted); margin-top: 14px; }
-  .error { color: #ff9aa9; }
+  a.button { text-decoration: none; display: inline-flex; align-items: center; color: var(--accent-text); }
+  a.button.secondary { color: var(--text); }
+  .help-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--border); }
+  .help-row:first-child { border-top: 0; padding-top: 0; }
+  .help-row:last-child { padding-bottom: 0; }
+  .help-row .hint { margin: 2px 0 0; font-size: 12.5px; }
+  .help-title { font-weight: 650; }
+  .account-line { font-size: 16px; font-weight: 700; color: var(--accent-bright); }
+
+  /* A phone: the side bar becomes a bar along the bottom, like the Android app */
+  @media (max-width: 600px) {
+    #home { flex-direction: column-reverse; }
+    .sidebar { width: auto; flex-direction: row; justify-content: space-around; gap: 0; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); border-right: 0; border-top: 1px solid var(--border); }
+    .brand, .sidebar .spacer, .version-line { display: none; }
+    .tab { flex-direction: column; gap: 3px; padding: 7px 18px; font-size: 11px; }
+    .tab span { display: block; }
+    .tab::before { display: none; }
+    main { padding: 18px 14px 24px; }
+    h1 { font-size: 24px; }
+    .friends { grid-template-columns: 1fr; }
+    .settings-layout { flex-direction: column; gap: 12px; }
+    .section-list { width: auto; flex-direction: row; flex-wrap: wrap; overflow: visible; }
+    .section-list .nav-group { display: none; }
+  }
 
   /* The player */
   #player { position: fixed; inset: 0; background: #000; }
@@ -78,117 +74,193 @@
   #touchpad .stick { width: 124px; height: 124px; border-radius: 50%; }
   #touchpad .knob { width: 54px; height: 54px; border-radius: 50%; background: rgba(232, 224, 234, .55); pointer-events: none; }
   #tapsound { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4; }
+  #player { z-index: 200; }
 </style>
 </head>
 <body>
 
-<!-- Signing in -->
-<section id="signin" class="center hidden"><div>
-  <h1>Play in your browser</h1>
-  <p class="muted">Stream a game from your friend’s PC (or your own) straight into this tab. Nothing to install.</p>
-  <p style="margin-top:20px"><button class="main" id="signinBtn">Sign in with Discord</button></p>
-  <p class="muted small">Got an invite link from a friend? Just open it: you don’t need to sign in.</p>
-  <p class="error small" id="signinError"></p>
-</div></section>
+<!-- Signed out: nothing else shows until the person signs in (the PC app's sign-in screen) -->
+<div id="signin" class="gate hidden">
+  <div class="gate-box">
+    <img src="__APP_LOGO__" alt="" class="gate-logo">
+    <h1>Moonshine</h1>
+    <p class="gate-tag">Play your own PC from anywhere.<br>Your friends’ PCs too, right in this tab.</p>
+    <div class="gate-actions">
+      <button id="signinBtn" class="gate-button">Sign in with Discord</button>
+      <p class="hint">Moonshine uses your Discord account only to know it’s you. Got an invite link? Just open it: you don’t need to sign in.</p>
+      <p class="hint error" id="signinError"></p>
+    </div>
+  </div>
+</div>
 
 <!-- An invite link: play as a guest -->
-<section id="guest" class="center hidden"><div>
-  <h1>You’re invited to play</h1>
-  <p class="muted">Your friend’s game will stream into this tab. The link works once.</p>
-  <p style="margin-top:16px"><input id="guestName" maxlength="40" placeholder="Your name" autocomplete="nickname" style="width:100%;text-align:center"></p>
-  <p style="margin-top:12px"><button class="main" id="guestPlay">Play</button></p>
-  <p class="error small" id="guestError"></p>
-</div></section>
-
-<!-- Signed in: what you can play -->
-<section id="home" class="hidden"><div class="page">
-  <div class="top">
-    <span class="logo">Moonshine</span>
-    <div class="who"><span class="muted small" id="meName"></span><button id="signoutBtn">Sign out</button></div>
-  </div>
-  <div class="card">
-    <h2>PCs you can play</h2>
-    <div id="pcs"><p class="muted small">Loading…</p></div>
-  </div>
-  <div class="card" id="friendsCard">
-    <h2>Friends</h2>
-    <div id="nameBox" class="hidden">
-      <p class="muted small" style="margin:0 0 10px">Pick a username first. Friends add you by it, and it’s the same one in the PC and phone apps.</p>
-      <div class="row">
-        <input id="myName" maxlength="20" placeholder="Your username" autocomplete="off" autocapitalize="none" spellcheck="false" style="flex:1;min-width:140px">
-        <button class="main" id="myNameSave">Save</button>
-      </div>
-      <p class="error small" id="myNameError"></p>
+<div id="guest" class="gate hidden">
+  <div class="gate-box">
+    <img src="__APP_LOGO__" alt="" class="gate-logo">
+    <h1>You’re invited</h1>
+    <p class="gate-tag">Your friend’s game will stream into this tab.<br>The link works once.</p>
+    <div class="gate-actions">
+      <input id="guestName" class="gate-input" maxlength="40" placeholder="Your name" autocomplete="nickname">
+      <button id="guestPlay" class="gate-button">Play</button>
+      <p class="hint error" id="guestError"></p>
     </div>
-    <div class="row" id="addBox">
-      <input id="friendName" maxlength="20" placeholder="Add a friend by username" autocomplete="off" autocapitalize="none" spellcheck="false" style="flex:1;min-width:140px">
-      <button class="main" id="friendAdd">Add</button>
-    </div>
-    <p class="small" id="friendMsg"></p>
-    <div id="friendList"></div>
   </div>
-  <div class="card">
-    <h2>Join a party</h2>
-    <div class="row">
-      <input id="partyCode" maxlength="12" placeholder="Party code" autocomplete="off" autocapitalize="characters" style="flex:1;min-width:140px">
-      <button class="main" id="partyJoin">Join</button>
-    </div>
-    <p class="error small" id="partyError"></p>
-  </div>
-  <div class="card">
-    <h2>Stream quality</h2>
-    <div class="settings">
-      <label>Resolution
-        <select id="setRes">
-          <option value="1280x720">720p</option>
-          <option value="1920x1080">1080p</option>
-          <option value="2560x1440">1440p</option>
-          <option value="3840x2160">4K</option>
-        </select>
-      </label>
-      <label>Frame rate
-        <select id="setFps">
-          <option value="30">30 fps</option>
-          <option value="60">60 fps</option>
-          <option value="120">120 fps</option>
-        </select>
-      </label>
-      <label>Bitrate
-        <select id="setRate">
-          <option value="0">Automatic</option>
-          <option value="5000">5 Mbps</option>
-          <option value="10000">10 Mbps</option>
-          <option value="20000">20 Mbps</option>
-          <option value="30000">30 Mbps</option>
-          <option value="50000">50 Mbps</option>
-          <option value="80000">80 Mbps</option>
-        </select>
-      </label>
-      <label>Mouse
-        <select id="setMouse">
-          <option value="desktop">Like a normal mouse</option>
-          <option value="game">Captured, for games</option>
-        </select>
-      </label>
-    </div>
-    <p class="muted small" style="margin-top:10px">Lower these if the picture stutters. Works best in Chrome or Edge. Controllers work too: press a button on yours once the game is showing.</p>
-  </div>
-</div></section>
+</div>
 
 <!-- Connecting / waiting -->
-<section id="wait" class="center hidden"><div>
-  <div class="spinner"></div>
-  <h1 id="waitTitle">Connecting…</h1>
-  <p class="muted" id="waitText"></p>
-  <p style="margin-top:18px"><button id="waitCancel">Cancel</button></p>
-</div></section>
+<div id="wait" class="gate hidden">
+  <div class="gate-box">
+    <img src="__APP_LOGO__" alt="" class="gate-logo">
+    <h1 id="waitTitle">Connecting…</h1>
+    <p class="gate-tag" id="waitText"></p>
+    <div class="spinner"></div>
+    <div class="gate-actions"><button id="waitCancel" class="secondary">Cancel</button></div>
+  </div>
+</div>
 
 <!-- It ended, or didn’t start -->
-<section id="ended" class="center hidden"><div>
-  <h1 id="endedTitle">The stream ended</h1>
-  <p class="muted" id="endedText"></p>
-  <p style="margin-top:18px" class="row" id="endedButtons"></p>
-</div></section>
+<div id="ended" class="gate hidden">
+  <div class="gate-box">
+    <img src="__APP_LOGO__" alt="" class="gate-logo">
+    <h1 id="endedTitle">The stream ended</h1>
+    <p class="gate-tag" id="endedText"></p>
+    <div class="gate-actions"><div class="row-buttons" id="endedButtons"></div></div>
+  </div>
+</div>
+
+<!-- Signed in: the PC app, for streaming -->
+<div id="home" class="hidden">
+  <nav class="sidebar">
+    <div class="brand"><img src="__APP_LOGO__" alt=""><span>Moonshine</span></div>
+    <button class="tab active" data-tab="friends" title="Friends">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="m10 8.5 4 2-4 2z" fill="currentColor"/></svg>
+      <span>Friends</span>
+    </button>
+    <button class="tab" data-tab="arcade" title="Arcade">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="8" width="20" height="11" rx="4"/><path d="M7 11v5M4.5 13.5h5"/><circle cx="15.5" cy="12.5" r="1" fill="currentColor"/><circle cx="18" cy="15" r="1" fill="currentColor"/></svg>
+      <span>Arcade</span>
+    </button>
+    <button class="tab" data-tab="settings" title="Settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+      <span>Settings</span>
+    </button>
+    <div class="spacer"></div>
+    <div class="version-line">In your browser</div>
+  </nav>
+
+  <div class="content">
+  <main>
+    <section id="tab-friends" class="page active">
+      <header>
+        <h1>Friends</h1>
+        <div class="actions"><button id="refreshFriends" class="secondary">Refresh</button></div>
+      </header>
+      <p class="hint">Your PCs and your friends’ PCs. Add friends by username. Press Play on a PC to stream it into this tab.</p>
+      <div id="friendAccount" class="panel friend-account"></div>
+      <div id="friendRequests" class="friend-requests hidden"></div>
+      <div id="friends" class="friends"></div>
+    </section>
+
+    <section id="tab-arcade" class="page">
+      <header><h1>Arcade</h1></header>
+      <p class="hint">A party is a stream of one game that several people play together. Join one and you get a controller. To open your own party, use Moonshine on your PC.</p>
+      <div id="arcadeParty" class="panel hidden"></div>
+      <div id="arcadeBrowse">
+        <div class="panel">
+          <div class="row">
+            <div><div class="label">Join with a code</div></div>
+            <div class="actions"><input id="partyCode" maxlength="8" placeholder="ABC123" class="arcade-code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="partyJoin">Join</button></div>
+          </div>
+        </div>
+        <div id="arcadeList" class="panel arcade-list"></div>
+      </div>
+    </section>
+
+    <section id="tab-settings" class="page">
+      <header><h1>Settings</h1></header>
+      <div class="settings-layout">
+        <nav id="settingsNav" class="section-list" aria-label="Settings sections">
+          <div class="nav-group">Moonshine</div>
+          <button type="button" data-pane="streaming">Streaming</button>
+          <button type="button" data-pane="account">Account</button>
+          <div class="nav-group">Support</div>
+          <button type="button" data-pane="help">Help</button>
+        </nav>
+        <div class="settings-body">
+          <div class="pane" data-pane="streaming">
+            <h2 class="settings-heading">Streaming</h2>
+            <p class="hint">Used every time you play in this browser. Frame rate, bitrate and mouse follow your account to your other devices.</p>
+            <div class="panel grid-form">
+              <label>Resolution
+                <select id="setRes">
+                  <option value="1280x720">720p</option>
+                  <option value="1920x1080">1080p</option>
+                  <option value="2560x1440">1440p</option>
+                  <option value="3840x2160">4K</option>
+                </select>
+              </label>
+              <label>Frame rate
+                <select id="setFps">
+                  <option value="30">30 FPS</option>
+                  <option value="60">60 FPS</option>
+                  <option value="120">120 FPS</option>
+                </select>
+              </label>
+              <label>Bitrate
+                <div class="range-row">
+                  <input type="range" id="setRate" min="0" max="150" step="1">
+                  <span id="bitrate-label"></span>
+                </div>
+              </label>
+              <label>Mouse
+                <select id="setMouse">
+                  <option value="desktop">Like a normal mouse</option>
+                  <option value="game">Captured, for games</option>
+                </select>
+              </label>
+            </div>
+            <p class="hint">Lower these if the picture stutters. Works best in Chrome or Edge. Controllers work too: press a button on yours once the game is showing.</p>
+          </div>
+
+          <div class="pane hidden" data-pane="account">
+            <h2 class="settings-heading">Account</h2>
+            <div class="panel">
+              <div class="help-row">
+                <div>
+                  <div class="label">Signed in as</div>
+                  <div id="meName" class="account-line"></div>
+                </div>
+                <button id="signoutBtn" class="secondary">Sign out</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="pane hidden" data-pane="help">
+            <h2 class="settings-heading">Get Moonshine</h2>
+            <div class="panel">
+              <div class="help-row">
+                <div><div class="help-title">Moonshine for Windows</div><p class="hint">Share your PC with friends, and play theirs in its own window.</p></div>
+                <a class="button secondary" href="https://github.com/IlluminaeX/Moonshine/releases/latest/download/Moonshine-Setup.exe">Download</a>
+              </div>
+              <div class="help-row">
+                <div><div class="help-title">Moonshine for Android phones and TVs</div><p class="hint">Play your PC and your friends’ PCs on the go or on the big screen.</p></div>
+                <a class="button secondary" href="https://github.com/IlluminaeX/Moonshine/releases/latest/download/Moonshine-Android.apk">Download</a>
+              </div>
+            </div>
+            <h2 class="settings-heading">This browser</h2>
+            <div class="panel">
+              <div class="help-row">
+                <div><div class="help-title">What this browser can do</div><p class="hint">Shows whether this browser can play video, sound and controllers. Handy if a stream won’t start.</p></div>
+                <a class="button secondary" href="#probe">Check</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  </div>
+</div>
 
 <!-- Playing -->
 <section id="player" class="hidden">
@@ -200,10 +272,10 @@
   <button id="menuBtn" aria-label="Menu">☰</button>
   <div id="bar">
     <span class="title" id="barTitle"></span>
-    <button id="barMouse"></button>
-    <button id="barPad" class="hidden">Controller: on</button>
-    <button id="barStats">Stats</button>
-    <button id="barFull">Full screen</button>
+    <button id="barMouse" class="secondary"></button>
+    <button id="barPad" class="secondary hidden">Controller: on</button>
+    <button id="barStats" class="secondary">Stats</button>
+    <button id="barFull" class="secondary">Full screen</button>
     <button id="barLeave" class="main">Leave</button>
   </div>
   <div id="stats" class="hidden"></div>
@@ -212,6 +284,36 @@
   <div id="hint" class="hidden"></div>
   <button id="tapsound" class="main hidden">Tap for sound</button>
 </section>
+
+<div id="toast" class="toast" role="status"></div>
+
+<!-- A friend's nickname -->
+<div id="nickDialog" class="overlay hidden">
+  <form id="nickForm" class="dialog">
+    <h2>Nickname</h2>
+    <p id="nickHint" class="hint"></p>
+    <input id="nickInput" maxlength="32" placeholder="Nickname" autocomplete="off">
+    <div class="actions end">
+      <button type="button" id="nickCancel" class="secondary">Cancel</button>
+      <button type="submit" id="nickSave">Save</button>
+    </div>
+  </form>
+</div>
+
+<!-- Asks before something is removed (askConfirm) -->
+<div id="confirmDialog" class="overlay hidden">
+  <div class="dialog confirm-dialog" role="alertdialog" aria-labelledby="confirmText">
+    <p id="confirmText"></p>
+    <div class="actions end">
+      <button type="button" id="confirmCancel" class="secondary">Cancel</button>
+      <button type="button" id="confirmOk" class="danger">OK</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/*__APP_SCRIPTS__*/
+</script>
 
 <script>
 'use strict';
@@ -232,7 +334,7 @@
   const tab = keep('sessionStorage');
 
   /** "0.10.0" vs "0.9.2", like the service. */
-  const SHORT_SITE = 'moonshine-streaming.pages.dev'; // the short address that passes everything on to this service
+  const SHORT_SITE = 'moonshine-stream.pages.dev'; // the short address that passes everything on to this service
 
   function compareVersions(a, b) {
     const p = (v) => String(v || '0').split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
@@ -300,281 +402,674 @@
     location.href = `/auth/discord/start?session=web-${location.hostname === SHORT_SITE ? 'p-' : ''}${randomId(24)}`;
   };
 
-  $('signoutBtn').onclick = async () => {
+  async function signOutNow() {
     try { await api('/auth/signout', {}); } catch { /* gone anyway */ }
     forgetLogin();
+    accountView = requestsView = friendsView = partyView = '';
+    shownCards.clear();
+    $('friends').replaceChildren();
     route();
+  }
+  $('signoutBtn').onclick = signOutNow;
+
+  // ---- The PC app's pieces: tabs, toasts, "are you sure?" ---------------------------------------------------
+  function el(tag, props = {}, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  }
+
+  let toastTimer = 0;
+  function toast(message) {
+    const t = $('toast');
+    t.textContent = message;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 4000);
+  }
+
+  async function busy(button, label, fn) {
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = label;
+    try {
+      return await fn();
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      button.disabled = false;
+      button.textContent = original;
+    }
+  }
+
+  /** Moonshine's own "are you sure?" box. Resolves true on the red button. */
+  function askConfirm(text, okLabel = 'OK') {
+    return new Promise((resolve) => {
+      const box = $('confirmDialog');
+      $('confirmText').textContent = text;
+      $('confirmOk').textContent = okLabel;
+      const done = (answer) => {
+        box.classList.add('hidden');
+        document.removeEventListener('keydown', onKey, true);
+        resolve(answer);
+      };
+      const onKey = (e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        done(false);
+      };
+      $('confirmOk').onclick = () => done(true);
+      $('confirmCancel').onclick = () => done(false);
+      document.addEventListener('keydown', onKey, true);
+      box.classList.remove('hidden');
+      $('confirmCancel').focus(); // Enter alone never removes anything
+    });
+  }
+
+  /** Fill a slider's track up to its handle (the PC app's sliders). */
+  function paintRange(input) {
+    const span = Number(input.max) - Number(input.min);
+    input.style.setProperty('--fill', `${span > 0 ? ((Number(input.value) - Number(input.min)) / span) * 100 : 0}%`);
+  }
+
+  let currentTab = 'friends';
+  let listTimer = 0;
+  let arcadeTimer = 0;
+  const stopLists = () => { clearTimeout(listTimer); clearTimeout(arcadeTimer); };
+  const onHome = () => !$('home').classList.contains('hidden') && !current;
+
+  const tabLoaders = {
+    friends: () => loadFriends(),
+    arcade: () => loadArcade(),
+    settings: () => showPane(currentPane),
   };
 
-  // ---- What you can play ---------------------------------------------------------------------------------
-  let listTimer = 0;
-
-  function initial(name) {
-    const c = String(name || '?').trim()[0] || '?';
-    return c.toUpperCase();
+  function selectTab(name) {
+    stopLists();
+    currentTab = name;
+    document.querySelectorAll('#home .tab, #home .page').forEach((n) => n.classList.remove('active'));
+    document.querySelector(`#home .tab[data-tab="${name}"]`).classList.add('active');
+    $(`tab-${name}`).classList.add('active');
+    tabLoaders[name]();
   }
+  document.querySelectorAll('#home .tab').forEach((t) => t.addEventListener('click', () => selectTab(t.dataset.tab)));
 
-  function pcRow(pc, owner, label) {
-    const row = document.createElement('div');
-    row.className = 'pc';
-    const badge = document.createElement('div');
-    badge.className = 'badge';
-    badge.textContent = initial(owner || label);
-    const info = document.createElement('div');
-    info.className = 'info';
-    const name = document.createElement('div');
-    name.className = 'name';
-    name.textContent = label;
-    const sub = document.createElement('div');
-    sub.className = 'sub';
-    const button = document.createElement('button');
-    button.className = 'main';
-    button.textContent = 'Play';
-    let why = '';
-    if (!pc.online) why = 'Offline';
-    else if (!pc.hosting) why = 'Not sharing right now';
-    else if (compareVersions(pc.version, WEB_SINCE) < 0) why = `Needs Moonshine ${WEB_SINCE} or newer on that PC`;
-    if (why) {
-      button.disabled = true;
-      sub.textContent = why;
-    } else {
-      const dot = document.createElement('span');
-      dot.className = 'dot';
-      sub.append(dot, pc.game ? `Playing ${pc.game}` : 'Online');
-      button.onclick = () => startPlay({ device: pc.device, label });
-    }
-    info.append(name, sub);
-    row.append(badge, info, button);
-    return { row, ok: !why };
-  }
-
-  // ---- Friends: add, accept, rename, remove (the same service calls the apps use) -------------------------------
-  async function friendCall(path, body, done) {
-    try {
-      await api(path, body);
-      if (done) $('friendMsg').textContent = done;
-      $('friendMsg').className = 'small muted';
-    } catch (err) {
-      $('friendMsg').textContent = err.message;
-      $('friendMsg').className = 'small error';
-    }
-    loadPcs();
-  }
-
-  function friendRow(f) {
-    const row = document.createElement('div');
-    row.className = 'pc';
-    const badge = document.createElement('div');
-    badge.className = 'badge';
-    badge.textContent = (f.nickname || f.username).slice(0, 1).toUpperCase();
-    const info = document.createElement('div');
-    info.className = 'info';
-    const name = document.createElement('div');
-    name.className = 'name';
-    name.textContent = f.nickname || f.username;
-    const sub = document.createElement('div');
-    sub.className = 'sub';
-    sub.textContent = { incoming: 'Wants to be your friend', outgoing: 'Waiting for them to accept', accepted: f.nickname ? f.username : (f.online ? 'Online' : 'Offline') }[f.status];
-    info.append(name, sub);
-    row.append(badge, info);
-    const button = (text, onclick, main) => {
-      const b = document.createElement('button');
-      b.textContent = text;
-      if (main) b.className = 'main';
-      b.onclick = onclick;
-      row.append(b);
+  // The stars drift a few pixels against the pointer, as in the PC app (still when the system asks for less motion)
+  (() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const REACH = 12; // furthest the stars move, in pixels
+    const root = document.documentElement.style;
+    let goal = { x: 0, y: 0 };
+    let at = { x: 0, y: 0 };
+    let running = false;
+    const step = () => {
+      at = { x: at.x + (goal.x - at.x) * 0.08, y: at.y + (goal.y - at.y) * 0.08 };
+      root.setProperty('--star-x', `${at.x.toFixed(2)}px`);
+      root.setProperty('--star-y', `${at.y.toFixed(2)}px`);
+      running = Math.abs(goal.x - at.x) > 0.02 || Math.abs(goal.y - at.y) > 0.02;
+      if (running) requestAnimationFrame(step);
     };
-    const them = { username: f.username };
-    if (f.status === 'incoming') {
-      button('Accept', () => friendCall('/friends/respond', { ...them, accept: true }, `You and ${f.username} are friends.`), true);
-      button('Decline', () => friendCall('/friends/respond', { ...them, accept: false }));
-    } else if (f.status === 'outgoing') {
-      button('Cancel', () => friendCall('/friends/remove', them));
-    } else {
-      button('Rename', () => {
-        const nick = prompt(`What do you want to call ${f.username}? (Only you see this. Leave empty to clear.)`, f.nickname || '');
-        if (nick !== null) friendCall('/friends/nickname', { ...them, nickname: nick.trim() });
+    addEventListener('mousemove', (e) => {
+      if (current) return; // not while playing
+      goal = { x: -(e.clientX / innerWidth - 0.5) * 2 * REACH, y: -(e.clientY / innerHeight - 0.5) * 2 * REACH };
+      if (!running) { running = true; requestAnimationFrame(step); }
+    }, { passive: true });
+  })();
+
+  // ---- Pictures --------------------------------------------------------------------------------------------
+  const pictures = new Map(); // "user:version" -> a promise of a blob address ('' when there is none)
+
+  function picture(user, version) {
+    const key = `${user}:${version}`;
+    if (!pictures.has(key)) {
+      pictures.set(key, fetch(`/friends/avatar?username=${encodeURIComponent(user)}`, { headers: { Authorization: `Bearer ${auth && auth.token}` } })
+        .then((r) => (r.ok && /^image\/(png|jpeg|webp|gif)/.test(r.headers.get('content-type') || '') ? r.blob() : null))
+        .then((b) => (b ? URL.createObjectURL(b) : ''))
+        .catch(() => ''));
+    }
+    return pictures.get(key);
+  }
+
+  /** A round picture: the first letter on a colour, then their profile picture once it loads. `status` adds the online ring. */
+  function avatarFor(seed, text, photo = null, status = '', dotted = false) {
+    const hue = [...String(seed || '?')].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
+    const a = el('div', { className: 'avatar', textContent: (String(text || '').trim()[0] || '?').toUpperCase() });
+    a.style.background = `linear-gradient(135deg, hsl(${hue} 70% 55%), hsl(${(hue + 40) % 360} 75% 35%))`;
+    if (status) {
+      a.classList.add('ring', `ring-${status}`);
+      if (dotted) a.classList.add('ring-dotted'); // online on a phone only
+      a.title = status === 'dnd' ? 'Do not disturb' : status === 'online' ? (dotted ? 'Online on their phone' : 'Online') : 'Offline';
+    }
+    if (photo && photo.version) {
+      picture(photo.user, photo.version).then((url) => {
+        if (!url) return;
+        a.textContent = '';
+        a.style.background = `center / cover no-repeat url(${url})`;
       });
-      button('Remove', () => { if (confirm(`Remove ${f.nickname || f.username} from your friends?`)) friendCall('/friends/remove', them); });
+    }
+    return a;
+  }
+
+  // ---- Friends: one card per person, like the PC app ----------------------------------------------------------
+  let friendsData = null;
+  let accountView = '';
+  let requestsView = '';
+  let friendsView = '';
+  const shownCards = new Set(); // cards already on screen don't pop in again when the list refreshes
+
+  /** "Desktop" reads better as what it is. */
+  const gameLabel = (game) => (/^desktop$/i.test(game) ? 'the desktop' : game);
+
+  function notHostingLabel(account) {
+    if (account.dnd) return 'Do not disturb';
+    const kinds = new Set((account.phones || []).map((p) => (p.kind === 'tv' ? 'TV' : 'mobile')));
+    return kinds.size ? `Online (${['mobile', 'TV'].filter((k) => kinds.has(k)).join('+')})` : 'Online (not hosting)';
+  }
+
+  /** What a PC's row says, and whether this browser can play it now. */
+  function pcStatus(pc) {
+    if (!pc.online) return { dot: '', text: 'Offline' };
+    if (!pc.hosting) return { dot: 'busy', text: pc.dnd ? 'Do not disturb' : 'Online · not sharing right now' };
+    if (compareVersions(pc.version, WEB_SINCE) < 0) return { dot: 'busy', text: `Needs Moonshine ${WEB_SINCE} or newer on that PC` };
+    const game = pc.game ? ` · ${gameLabel(pc.game)}` : '';
+    if (pc.guests > 0) return { dot: 'hosting', text: `Hosting · ${pc.guests} connected${game}`, ok: true };
+    if (pc.busy) return { dot: 'busy', text: `In a game${game}`, ok: true };
+    return { dot: 'online', text: 'Free', ok: true };
+  }
+
+  /** One PC in a person's card: just its name (the card already says whose it is). */
+  function pcRow(pc, name) {
+    const status = pcStatus(pc);
+    const label = el('div', { className: 'friend-pc-name static', textContent: name });
+    label.prepend(el('span', { className: `dot ${status.dot}` }));
+    const row = el('div', { className: 'friend-pc' },
+      el('div', { className: 'friend-pc-text' }, label, el('div', { className: 'friend-pc-status', textContent: status.text })));
+    if (status.ok) {
+      const play = el('button', { type: 'button', textContent: 'Play', title: `Stream ${name} into this tab` });
+      play.addEventListener('click', () => startPlay({ device: pc.device, label: name }));
+      row.append(play);
     }
     return row;
   }
 
-  function showFriends(list) {
-    const order = { incoming: 0, accepted: 1, outgoing: 2 };
-    const sorted = [...list].sort((a, b) => order[a.status] - order[b.status]);
-    if (!sorted.length) {
-      const p = document.createElement('p');
-      p.className = 'muted small';
-      p.textContent = 'No friends yet. Type a friend’s Moonshine username above to send a request.';
-      $('friendList').replaceChildren(p);
-    } else {
-      $('friendList').replaceChildren(...sorted.map(friendRow));
-    }
-  }
-
-  async function saveName() {
-    try {
-      await api('/me/username', { name: $('myName').value.trim() });
-      $('myNameError').textContent = '';
-      loadPcs();
-    } catch (err) {
-      $('myNameError').textContent = err.message;
-    }
-  }
-
-  async function addFriend() {
-    const username = $('friendName').value.trim();
-    if (!username) return;
-    $('friendName').value = '';
-    let status = '';
-    try { status = (await api('/friends/request', { username })).status; } catch (err) {
-      $('friendMsg').textContent = err.message;
-      $('friendMsg').className = 'small error';
-      return;
-    }
-    $('friendMsg').textContent = status === 'accepted' ? `You and ${username} are friends.` : `Request sent to ${username}.`;
-    $('friendMsg').className = 'small muted';
-    loadPcs();
-  }
-
-  async function loadPcs() {
+  async function loadFriends() {
     clearTimeout(listTimer);
     let data;
     try {
       data = await api('/friends');
     } catch (err) {
       if (!auth) return route();
-      $('pcs').replaceChildren(Object.assign(document.createElement('p'), { className: 'error small', textContent: err.message }));
-      listTimer = setTimeout(loadPcs, 15000);
+      if (!$('friends').children.length) $('friends').replaceChildren(el('div', { className: 'empty', textContent: err.message }));
+      if (currentTab === 'friends' && onHome()) listTimer = setTimeout(loadFriends, 15000);
       return;
     }
-    $('meName').textContent = data.me && data.me.username ? data.me.username : '';
-    const named = Boolean(data.me && data.me.username);
-    $('nameBox').classList.toggle('hidden', named);
-    $('addBox').classList.toggle('hidden', !named);
-    showFriends(data.friends || []);
-    const names = data.names || {};
-    const rows = [];
-    for (const pc of data.mine || []) {
-      rows.push(pcRow(pc, data.me && data.me.username, `${names[pc.hostUuid] || pc.name} (yours)`));
+    friendsData = data;
+    renderAccount(data.me || {});
+    renderRequests(data.friends || []);
+    renderFriends(data);
+    if (currentTab === 'friends' && onHome()) listTimer = setTimeout(loadFriends, 15000);
+  }
+  $('refreshFriends').onclick = () => busy($('refreshFriends'), 'Refreshing…', loadFriends);
+
+  /** Your account: pick a username first, then add friends by theirs (the PC app's account card). */
+  function renderAccount(me) {
+    $('meName').textContent = me.username || '';
+    const view = me.username ? `in:${me.username}:${me.avatar || ''}` : 'pick';
+    if (view === accountView) return; // keeps what's being typed
+    accountView = view;
+    const input = el('input', { maxLength: 20, className: 'account-input', autocomplete: 'off', spellcheck: false });
+    input.setAttribute('autocapitalize', 'none');
+    const box = $('friendAccount');
+    if (!me.username) {
+      input.placeholder = 'Pick a username';
+      const save = el('button', { type: 'button', textContent: 'Save' });
+      const submit = () => busy(save, 'Saving…', async () => {
+        const res = await api('/me/username', { name: input.value.trim() });
+        toast(`You’re ${res.username || input.value.trim()} on Moonshine.`);
+        await loadFriends();
+      });
+      save.addEventListener('click', submit);
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+      box.replaceChildren(
+        el('div', { className: 'account-text' },
+          el('div', { className: 'account-title', textContent: 'Pick your username' }),
+          el('div', { className: 'account-hint', textContent: 'Friends add you with it, and it’s the same one in the PC and phone apps. 3–20 letters, numbers, dots, dashes or underscores.' })),
+        el('div', { className: 'account-row' }, input, save));
+      return;
     }
-    for (const f of data.friends || []) {
-      if (f.status !== 'accepted') continue;
-      const who = f.nickname || f.username;
-      for (const pc of f.pcs || []) {
-        const pcName = names[pc.hostUuid] || pc.name;
-        // A PC already named like "Dark’s PC" says whose it is: don't say it twice
-        rows.push(pcRow(pc, who, /[’']s/.test(pcName) ? pcName : `${who}’s ${pcName}`));
-      }
-    }
-    rows.sort((a, b) => Number(b.ok) - Number(a.ok));
-    const shown = rows.filter((r) => r.ok || rows.length <= 12).map((r) => r.row);
-    if (!shown.length) {
-      const p = document.createElement('p');
-      p.className = 'muted small';
-      p.textContent = 'No PCs to play yet. Your friends need Moonshine on their PC with sharing turned on, and to be your friends in Moonshine.';
-      $('pcs').replaceChildren(p);
-    } else {
-      $('pcs').replaceChildren(...shown);
-    }
-    listTimer = setTimeout(loadPcs, 20000);
+    input.placeholder = 'Friend’s username';
+    const add = el('button', { type: 'button', textContent: 'Add friend' });
+    const submit = () => busy(add, 'Sending…', async () => {
+      const name = input.value.trim();
+      if (!name) throw new Error('Type their username first.');
+      const res = await api('/friends/request', { username: name });
+      toast(res.status === 'accepted' ? `You and ${name} are now friends.` : `Friend request sent to ${name}.`);
+      input.value = '';
+      await loadFriends();
+    });
+    add.addEventListener('click', submit);
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+    const out = el('button', { type: 'button', className: 'link-button neutral', textContent: 'Sign out' });
+    out.addEventListener('click', signOutNow);
+    box.replaceChildren(
+      avatarFor(me.username, me.username, me.avatar ? { user: me.username, version: me.avatar } : null),
+      el('div', { className: 'account-text' },
+        el('div', { className: 'account-title' }, 'You’re ', el('span', { className: 'account-name', textContent: me.username })),
+        el('div', { className: 'account-hint', textContent: 'Friends add you by this username.' })),
+      el('div', { className: 'account-row' }, input, add, out));
   }
 
-  // ---- Quality settings ------------------------------------------------------------------------------------
-  // Settings that follow your account (the same names the PC app uses). The quality list here is in kbps, the PC's in Mbps.
-  const SYNCED = {
-    fps: { id: 'setFps', key: 'moonshine-fps', out: (v) => v, back: (v) => v },
-    bitrateMbps: { id: 'setRate', key: 'moonshine-rate', out: (v) => Number(v) / 1000, back: (v) => String(Math.round(v * 1000)) },
-    mouse: { id: 'setMouse', key: 'moonshine-mouse', out: (v) => v, back: (v) => v },
+  function renderRequests(friends) {
+    const list = friends.filter((f) => f.status !== 'accepted').sort((a, b) => (a.status === 'incoming' ? 0 : 1) - (b.status === 'incoming' ? 0 : 1));
+    const view = JSON.stringify(list.map((r) => [r.username, r.status]));
+    if (view === requestsView) return;
+    requestsView = view;
+    const box = $('friendRequests');
+    box.classList.toggle('hidden', !list.length);
+    box.replaceChildren(...list.map((r) => {
+      const row = el('div', { className: 'friend-request' }, avatarFor(r.username, r.username),
+        el('div', { className: 'friend-request-text' },
+          el('div', { className: 'friend-name', textContent: r.username }),
+          el('div', { className: 'friend-summary', textContent: r.status === 'incoming' ? 'Wants to be friends' : 'Waiting for them to accept' })));
+      const act = (label, className, working, fn) => {
+        const b = el('button', { type: 'button', className, textContent: label });
+        b.addEventListener('click', () => busy(b, working, async () => { await fn(); await loadFriends(); }));
+        row.append(b);
+      };
+      const them = { username: r.username };
+      if (r.status === 'incoming') {
+        act('Accept', '', 'Accepting…', async () => {
+          await api('/friends/respond', { ...them, accept: true });
+          toast(`You and ${r.username} are now friends.`);
+        });
+        act('Decline', 'secondary', 'Declining…', () => api('/friends/respond', { ...them, accept: false }));
+      } else {
+        act('Cancel', 'secondary', 'Cancelling…', () => api('/friends/remove', them));
+      }
+      return row;
+    }));
+  }
+
+  function renderFriends(data) {
+    const view = JSON.stringify([data.friends, data.mine, data.names, data.me]);
+    if (view === friendsView) return;
+    friendsView = view;
+    const names = data.names || {};
+    const me = data.me || {};
+    // One card per friend, and one for your own PCs; friends online first, your PCs after them (as in the PC app)
+    const cards = (data.friends || []).filter((f) => f.status === 'accepted').map((f) => ({ key: f.username, account: f, pcs: f.pcs || [] }));
+    if ((data.mine || []).length) cards.push({ key: 'me', pcs: data.mine });
+    const rank = (c) => (!c.account ? 2 : c.account.online || c.pcs.some((p) => p.online) ? 0 : 1);
+    cards.sort((a, b) => (rank(a) - rank(b)) || a.key.localeCompare(b.key));
+    if (!cards.length) {
+      $('friends').replaceChildren(el('div', { className: 'empty', textContent: me.username ? 'No friends yet. Type a friend’s username above to add them.' : 'Pick a username above, then add your friends.' }));
+      return;
+    }
+    $('friends').replaceChildren(...cards.map((c) => {
+      const acc = c.account;
+      const list = [...c.pcs].sort((a, b) => (b.online - a.online) || String(a.name || '').localeCompare(String(b.name || '')));
+      const online = list.some((p) => p.online);
+      const playing = list.find((p) => p.online && p.game);
+      const title = acc ? acc.nickname || acc.username : 'Your PCs';
+      const summary = !acc ? `${list.filter((p) => p.online).length} of ${list.length} online`
+        : !online ? (acc.online ? notHostingLabel(acc) : 'Offline')
+        : playing ? `Playing ${gameLabel(playing.game)}`
+        : list.some((p) => p.guests > 0) ? 'Hosting' : list.some((p) => p.busy) ? 'In a game' : 'Online';
+      const name = el('div', { className: 'friend-name', textContent: title });
+      if (acc && acc.nickname) name.append(el('span', { className: 'friend-handle', textContent: acc.username }));
+      const photo = acc ? (acc.avatar ? { user: acc.username, version: acc.avatar } : null) : (me.avatar ? { user: me.username, version: me.avatar } : null);
+      const ring = !acc ? '' : acc.dnd && acc.online ? 'dnd' : acc.online ? 'online' : 'offline';
+      const parts = [el('div', { className: 'friend-head' },
+        avatarFor(c.key, title, photo, ring, Boolean(acc && acc.online && !online && (acc.phones || []).length)),
+        el('div', { className: 'friend-head-text' }, name, el('div', { className: 'friend-summary', textContent: summary })))];
+      if (acc) {
+        const nick = el('button', { type: 'button', className: 'link-button neutral', textContent: 'Nickname', title: 'A name only you see for this friend' });
+        nick.addEventListener('click', () => openNickname(acc.username, acc.nickname || ''));
+        const remove = el('button', { type: 'button', className: 'link-button remove', textContent: 'Remove', title: `Stop being friends with ${acc.username}` });
+        remove.addEventListener('click', async () => {
+          if (!(await askConfirm(`Are you sure you want to remove ${acc.username} from your friends list?`, 'Remove'))) return;
+          busy(remove, 'Removing…', async () => {
+            await api('/friends/remove', { username: acc.username });
+            await loadFriends();
+          });
+        });
+        parts.push(el('div', { className: 'friend-actions' }, nick, remove));
+      }
+      parts.push(list.length
+        ? el('div', { className: 'friend-pcs' }, ...list.map((pc) => pcRow(pc, names[pc.hostUuid] || pc.name)))
+        : el('div', { className: 'friend-summary', textContent: 'No PCs with Moonshine open yet.' }));
+      const card = el('div', { className: `friend${online || (acc && acc.online) ? '' : ' away'}` }, ...parts);
+      if (shownCards.has(c.key)) card.style.animation = 'none';
+      shownCards.add(c.key);
+      return card;
+    }));
+  }
+
+  let nicknameFor = '';
+  function openNickname(username, nickname) {
+    nicknameFor = username;
+    $('nickHint').textContent = `Only you see it. Leave it empty to show ${username} again.`;
+    $('nickInput').value = nickname;
+    $('nickDialog').classList.remove('hidden');
+    $('nickInput').focus();
+    $('nickInput').select();
+  }
+  $('nickCancel').onclick = () => $('nickDialog').classList.add('hidden');
+  $('nickForm').onsubmit = (e) => {
+    e.preventDefault();
+    busy($('nickSave'), 'Saving…', async () => {
+      await api('/friends/nickname', { username: nicknameFor, nickname: $('nickInput').value.trim() });
+      $('nickDialog').classList.add('hidden');
+      await loadFriends();
+    });
   };
 
-  function pushSetting(name, value) {
-    if (SYNCED[name] && auth && !auth.guest) api('/me/settings', { changes: { [name]: SYNCED[name].out(value) } }).catch(() => {});
+  // ---- Arcade: parties to join -----------------------------------------------------------------------------------
+  let party = null; // the party this account is in, as the service tells it
+  let partyView = '';
+  let chatBoxEl = null; // kept between refreshes, so what's being typed stays
+  let wantPlay = false; // joined from here: play as soon as the host lets us in
+  const chat = { socket: null, party: 0, messages: [], retry: 0 };
+
+  /** The first letter on a colour; their profile picture swaps in once it loads. */
+  function letterAvatar(name, version = '') {
+    const hue = [...String(name || '?')].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0);
+    const a = el('div', { className: 'arcade-letter', textContent: String(name || '?').charAt(0).toUpperCase() });
+    a.style.background = `hsl(${hue} 55% 42%)`;
+    if (version && name) {
+      picture(name, version).then((url) => {
+        if (!url) return;
+        a.textContent = '';
+        a.style.background = `center / cover no-repeat url(${url})`;
+      });
+    }
+    return a;
+  }
+
+  async function loadArcade() {
+    clearTimeout(arcadeTimer);
+    try {
+      party = (await api('/party')).party || null;
+    } catch (err) {
+      if (!auth) return route();
+      toast(err.message);
+    }
+    $('arcadeParty').classList.toggle('hidden', !party);
+    $('arcadeBrowse').classList.toggle('hidden', Boolean(party));
+    connectChat();
+    if (party) {
+      renderParty();
+      if (wantPlay && party.role !== 'host' && party.status === 'in') {
+        wantPlay = false;
+        return playParty();
+      }
+    } else {
+      wantPlay = false;
+      partyView = '';
+      chatBoxEl = null;
+      renderBrowse();
+    }
+    if (currentTab === 'arcade' && onHome()) arcadeTimer = setTimeout(loadArcade, party && party.status === 'pending' ? 3000 : 10000);
+  }
+
+  async function renderBrowse() {
+    const box = $('arcadeList');
+    let data;
+    try {
+      data = await api('/parties');
+    } catch (err) {
+      box.replaceChildren(el('p', { className: 'hint', textContent: err.message }));
+      return;
+    }
+    const rows = [...(data.friends || []), ...(data.parties || [])];
+    if (!rows.length) {
+      box.replaceChildren(el('p', { className: 'hint', textContent: 'No parties are open right now. Ask a friend for a code, or open one with Moonshine on your PC.' }));
+      return;
+    }
+    box.replaceChildren(...rows.map((p) => {
+      const join = el('button', { type: 'button', textContent: p.mine === 'pending' ? 'Waiting…' : 'Join', disabled: p.mine === 'pending' });
+      join.addEventListener('click', () => busy(join, 'Joining…', () => joinParty({ id: p.id })));
+      return el('div', { className: 'arcade-row' }, letterAvatar(p.host, p.hostAvatar),
+        el('div', { className: 'grow' },
+          el('div', { className: 'name', textContent: p.title }),
+          el('div', { className: 'sub', textContent: `${p.game || 'A game'} · hosted by ${p.host || 'someone'} · ${p.players + 1}/${p.maxPlayers + 1} players${p.askFirst ? ' · asks first' : ''}${p.private ? ' · friends only' : ''}` })),
+        join);
+    }));
+  }
+
+  function renderParty() {
+    const view = JSON.stringify(party);
+    if (view === partyView) return;
+    partyView = view;
+    const host = party.role === 'host';
+    const pending = (party.members || []).filter((m) => m.status === 'pending');
+    const inParty = (party.members || []).filter((m) => m.status === 'in');
+    const actions = el('div', { className: 'actions' });
+    const head = el('div', { className: 'row' },
+      el('div', {},
+        el('div', { className: 'arcade-title', textContent: party.title }),
+        el('div', { className: 'sub', textContent: `${party.game || 'A game'} · ${inParty.length + 1}/${party.maxPlayers + 1} players · ${party.visibility === 'private' ? 'private' : 'public'}${party.askFirst ? ' · everyone asks first' : ''}` }),
+        host ? el('div', { className: 'sub' }, 'Code: ', el('span', { className: 'arcade-code-big', textContent: party.code })) : ''),
+      actions);
+    if (!host && party.status === 'in') {
+      const play = el('button', { type: 'button', textContent: 'Play' });
+      play.addEventListener('click', playParty);
+      actions.append(play);
+    }
+    if (host) {
+      const copy = el('button', { type: 'button', className: 'secondary', textContent: 'Copy link' });
+      copy.addEventListener('click', () => navigator.clipboard.writeText(`${location.origin}/p?c=${party.code}`)
+        .then(() => toast('Link copied. Anyone who opens it lands on your party’s code.'), () => toast(`The code is ${party.code}.`)));
+      actions.append(copy);
+    } else {
+      const leave = el('button', { type: 'button', className: 'secondary', textContent: 'Leave' });
+      leave.addEventListener('click', () => busy(leave, 'Leaving…', async () => {
+        wantPlay = false;
+        await api('/party/leave', {});
+        await loadArcade();
+      }));
+      actions.append(leave);
+    }
+
+    const children = [head];
+    if (host) children.push(el('p', { className: 'hint', textContent: 'You’re hosting this party from your PC. Let people in, kick or close it in Moonshine on that PC.' }));
+    if (!host && party.status === 'pending') children.push(el('p', { className: 'hint', textContent: 'Waiting for the host to let you in…' }));
+    children.push(memberRow(host
+      ? { username: `${(friendsData && friendsData.me && friendsData.me.username) || 'You'} (you)`, picture: friendsData && friendsData.me && friendsData.me.username, avatar: party.host.avatar, status: 'in' }
+      : { username: party.host.user || 'Host', user: party.host.userId, avatar: party.host.avatar, status: 'in' }, host ? 'self' : 'host'));
+    for (const m of [...pending, ...inParty]) children.push(memberRow(m, host ? 'self-view' : ''));
+    if (host || party.status === 'in') {
+      chatBoxEl = chatBoxEl || chatBox();
+      children.push(chatBoxEl);
+    }
+    $('arcadeParty').replaceChildren(...children);
+    paintChat();
+  }
+
+  /** One person in the party. `kind`: 'self' (you, the host), 'host' (the host, seen by a player), 'self-view' (you host: managed on your PC). */
+  function memberRow(m, kind = '') {
+    const row = el('div', { className: 'arcade-row' }, letterAvatar(m.picture || m.username, m.avatar),
+      el('div', { className: 'grow' },
+        el('div', { className: 'name', textContent: m.username }),
+        el('div', { className: 'sub', textContent: m.status === 'pending' ? 'Wants to join' : kind === 'host' || kind === 'self' ? 'Host' : '' })));
+    if (kind === 'self' || kind === 'self-view') return row;
+    const report = el('button', { type: 'button', className: 'secondary', textContent: 'Report' });
+    report.addEventListener('click', () => busy(report, '…', async () => {
+      if (!(await askConfirm(`Report ${m.username} to Moonshine? The party’s recent chat is sent with the report.`, 'Report'))) return;
+      await api('/party/report', { party: party.id, user: Number(m.user), reason: '' });
+      toast('Reported. Thank you.');
+    }));
+    row.append(report);
+    return row;
+  }
+
+  function chatBox() {
+    const log = el('div', { className: 'arcade-log', id: 'arcadeLog' });
+    const input = el('input', { maxLength: 300, placeholder: 'Say something…' });
+    const send = el('button', { type: 'button', textContent: 'Send' });
+    const go = () => {
+      const text = input.value.trim();
+      const s = chat.socket;
+      if (!text || !s || s.readyState !== WebSocket.OPEN) return;
+      s.send(JSON.stringify({ text: text.slice(0, 300) }));
+      input.value = '';
+    };
+    send.addEventListener('click', go);
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    return el('div', { className: 'arcade-chat' }, log, el('div', { className: 'arcade-say' }, input, send));
+  }
+
+  function paintChat() {
+    const log = $('arcadeLog');
+    if (!log) return;
+    log.replaceChildren(...chat.messages.map((m) => (!m.name
+      ? el('div', { className: 'notice', textContent: m.text })
+      : el('div', {}, el('b', { textContent: m.name }), m.host ? el('span', { className: 'host-tag', textContent: 'host' }) : '', `: ${m.text}`))));
+    log.scrollTop = log.scrollHeight;
+  }
+
+  /** The party's chat room: open while you're in a party, closed when you leave. */
+  function connectChat() {
+    const id = party && (party.role === 'host' || party.status === 'in') ? party.id : 0;
+    if (chat.party === id) return;
+    clearTimeout(chat.retry);
+    const old = chat.socket;
+    chat.socket = null;
+    if (old) old.close();
+    chat.party = id;
+    chat.messages = [];
+    if (id) openChat(id, 0);
+  }
+
+  async function openChat(id, attempt) {
+    const again = () => { if (chat.party === id) chat.retry = setTimeout(() => openChat(id, attempt + 1), Math.min(30000, 1000 * 2 ** attempt)); };
+    try {
+      const { ticket } = await api('/hub/ticket', {});
+      if (chat.party !== id) return;
+      const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/party/chat?ticket=${encodeURIComponent(ticket)}`);
+      chat.socket = socket;
+      socket.onopen = () => {
+        attempt = 0;
+        socket.send(JSON.stringify({ hello: true })); // the room delivers its own close reliably only after we've spoken
+      };
+      socket.onmessage = (e) => {
+        let m;
+        try { m = JSON.parse(e.data); } catch { return; }
+        if (m.type === 'history') chat.messages = m.messages || [];
+        else if (m.type === 'message') chat.messages = [...chat.messages, m].slice(-100);
+        else if (m.type === 'slow') return toast('Slow down a little: one message a second.');
+        else if (m.type === 'muted') return toast(m.muted ? 'The host muted you in the chat.' : 'The host unmuted you.');
+        else return;
+        paintChat();
+      };
+      socket.onclose = (e) => {
+        if (chat.socket !== socket) return;
+        chat.socket = null;
+        if (e.code !== 4001) again(); // 4001: removed from the party
+      };
+    } catch {
+      again();
+    }
+  }
+
+  async function joinParty(sel) {
+    const res = await api('/party/join', sel);
+    wantPlay = true;
+    if (res.status !== 'in') toast('Asking the host. You’ll join as soon as they say yes.');
+    partyView = '';
+    selectTab('arcade');
+  }
+
+  function playParty() {
+    if (!party || party.status !== 'in') return;
+    startPlay({ device: party.host.device, label: party.title || `${party.host.user || 'The host'}’s party` });
+  }
+
+  $('partyJoin').onclick = () => {
+    const code = $('partyCode').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code) busy($('partyJoin'), 'Joining…', () => joinParty({ code }));
+  };
+  $('partyCode').onkeydown = (e) => { if (e.key === 'Enter') $('partyJoin').click(); };
+
+  // ---- Settings -------------------------------------------------------------------------------------------------
+  let currentPane = 'streaming';
+
+  function showPane(name) {
+    currentPane = name;
+    document.querySelectorAll('#settingsNav button').forEach((b) => b.classList.toggle('active', b.dataset.pane === name));
+    document.querySelectorAll('#tab-settings .pane').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== name));
+    if (name === 'streaming') setTimeout(() => paintRange($('setRate')), 0);
+    if (name === 'account' && !$('meName').textContent) api('/me').then((d) => { $('meName').textContent = d.username || ''; }).catch(() => {});
+  }
+  document.querySelectorAll('#settingsNav button').forEach((b) => b.addEventListener('click', () => showPane(b.dataset.pane)));
+
+  // Quality. Frame rate, bitrate and mouse follow your account (the same names the PC app uses). The bitrate is kept
+  // here in kbps (0 = automatic), the account's in Mbps.
+  const rateKbps = () => Number(local.get('moonshine-rate')) || 0;
+  function showRate() {
+    const mbps = Math.round(rateKbps() / 1000);
+    $('setRate').value = String(mbps);
+    $('bitrate-label').textContent = mbps ? `${mbps} Mbps` : 'Automatic';
+    paintRange($('setRate'));
+  }
+  function setSelect(id, key, value) {
+    const s = $(id);
+    if (![...s.options].some((o) => o.value === value)) return;
+    s.value = value;
+    local.set(key, value);
+  }
+  const SYNCED = {
+    fps: { get: () => $('setFps').value, set: (v) => setSelect('setFps', 'moonshine-fps', String(v)) },
+    bitrateMbps: { get: () => rateKbps() / 1000, set: (v) => { local.set('moonshine-rate', String(Math.round(Number(v) * 1000) || 0)); showRate(); } },
+    mouse: { get: () => $('setMouse').value, set: (v) => setSelect('setMouse', 'moonshine-mouse', String(v)) },
+  };
+
+  function pushSetting(name) {
+    if (auth && !auth.guest) api('/me/settings', { changes: { [name]: SYNCED[name].get() } }).catch(() => {});
   }
 
   /** Take the account's settings (they win), and start the account off with ours where it has none. */
   async function syncSettings() {
     if (!auth || auth.guest) return;
     let remote;
-    try { remote = (await api('/me/settings')).settings; } catch { return; }
+    try { remote = (await api('/me/settings')).settings || {}; } catch { return; }
     const up = {};
     for (const [name, s] of Object.entries(SYNCED)) {
-      const el = $(s.id);
       const r = remote[name];
-      if (!r) { up[name] = s.out(el.value); continue; }
-      const v = s.back(r.v);
-      if (v && [...el.options].some((o) => o.value === v)) { el.value = v; local.set(s.key, v); }
+      if (r && r.v !== undefined && r.v !== null && r.v !== '') s.set(r.v);
+      else up[name] = s.get();
     }
-    api('/me/settings', { changes: up }).catch(() => {});
+    if (Object.keys(up).length) api('/me/settings', { changes: up }).catch(() => {});
   }
 
   function loadSettings() {
     const pick = (id, key, fallback, name) => {
-      const el = $(id);
+      const s = $(id);
       const saved = local.get(key);
-      el.value = saved && [...el.options].some((o) => o.value === saved) ? saved : fallback;
-      el.onchange = () => { local.set(key, el.value); pushSetting(name, el.value); };
+      s.value = saved && [...s.options].some((o) => o.value === saved) ? saved : fallback;
+      s.onchange = () => { local.set(key, s.value); if (name) pushSetting(name); };
     };
     const big = Math.max(screen.width, screen.height) * (window.devicePixelRatio || 1);
     pick('setRes', 'moonshine-res', big >= 1900 ? '1920x1080' : '1280x720');
     pick('setFps', 'moonshine-fps', '60', 'fps');
-    pick('setRate', 'moonshine-rate', '0', 'bitrateMbps');
     pick('setMouse', 'moonshine-mouse', 'desktop', 'mouse');
+    showRate();
+    $('setRate').oninput = () => { local.set('moonshine-rate', String(Number($('setRate').value) * 1000)); showRate(); };
+    $('setRate').onchange = () => pushSetting('bitrateMbps');
   }
 
   function quality() {
     const [width, height] = (local.get('moonshine-res') || $('setRes').value).split('x').map(Number);
     const fps = Number(local.get('moonshine-fps') || $('setFps').value) || 60;
-    let bitrate = Number(local.get('moonshine-rate') || $('setRate').value) || 0;
+    let bitrate = rateKbps();
     if (!bitrate) {
-      // About what Moonlight picks: more pixels and frames, more bits
+      // About what the PC app picks: more pixels and frames, more bits
       const base = { 1280: 10000, 1920: 20000, 2560: 30000, 3840: 50000 }[width] || 20000;
       bitrate = Math.round(base * (fps <= 30 ? 0.6 : fps >= 120 ? 1.6 : 1));
     }
     return { width, height, fps, bitrate };
   }
-
-  // ---- Joining a party -------------------------------------------------------------------------------------
-  async function joinParty(code) {
-    $('partyError').textContent = '';
-    const clean = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (!clean) return;
-    try {
-      await api('/party/join', { code: clean });
-    } catch (err) {
-      $('partyError').textContent = err.message;
-      show('home');
-      return;
-    }
-    waitFor('Joining the party…', 'Asking the host to let you in.', async () => {
-      try { await api('/party/leave', {}); } catch { /* left anyway */ }
-    });
-    const waitIn = async () => {
-      if (!current || current.kind !== 'party-wait') return;
-      try {
-        const { party } = await api('/party');
-        if (!party) return finish('You’re not in the party', 'The host said no, or the party closed.');
-        if (party.status === 'in') {
-          current = null;
-          return startPlay({ device: party.host.device, label: `${party.host.user || 'The host'}’s party: ${party.title || party.game || ''}`.replace(/: $/, '') });
-        }
-        $('waitText').textContent = 'Waiting for the host to let you in.';
-      } catch (err) {
-        return finish('Couldn’t join the party', err.message);
-      }
-      setTimeout(waitIn, 2500);
-    };
-    current = { kind: 'party-wait', end() {} };
-    waitIn();
-  }
-
-  $('partyJoin').onclick = () => joinParty($('partyCode').value);
-  $('friendAdd').onclick = addFriend;
-  $('myNameSave').onclick = saveName;
-  $('myName').onkeydown = (e) => { if (e.key === 'Enter') saveName(); };
-  $('friendName').onkeydown = (e) => { if (e.key === 'Enter') addFriend(); };
-  $('partyCode').onkeydown = (e) => { if (e.key === 'Enter') joinParty($('partyCode').value); };
 
   // ---- Guests from an invite link ----------------------------------------------------------------------------
   function guestScreen(secret) {
@@ -639,7 +1134,8 @@
     }
     if (!auth || !auth.guest) {
       const back = document.createElement('button');
-      back.textContent = auth ? 'Back to your PCs' : 'Back';
+      back.className = 'secondary';
+      back.textContent = 'Back';
       back.onclick = () => route();
       buttons.push(back);
     }
@@ -657,7 +1153,7 @@
   }
 
   async function startPlay(target) {
-    clearTimeout(listTimer);
+    stopLists();
     if (matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches && !document.fullscreenElement) goFullscreen();
     // Older WebKit browsers (consoles, TVs) only have the prefixed name
     if (!window.RTCPeerConnection) window.RTCPeerConnection = window.webkitRTCPeerConnection || window.mozRTCPeerConnection;
@@ -1374,7 +1870,7 @@
 
   function route() {
     if (hash.has('probe')) return probe();
-    clearTimeout(listTimer);
+    stopLists();
     auth = loadAuth();
     if (auth && auth.guest) {
       // A guest only ever plays the PC that invited them
@@ -1382,14 +1878,16 @@
     }
     if (!auth) return show('signin');
     show('home');
-    loadPcs();
     syncSettings();
-    const party = tab.get('moonshine-party');
-    if (party) {
+    const code = tab.get('moonshine-party');
+    if (code) {
       tab.del('moonshine-party');
-      $('partyCode').value = party;
-      joinParty(party);
+      $('partyCode').value = code;
+      selectTab('arcade');
+      joinParty({ code }).catch((err) => toast(err.message));
+      return;
     }
+    selectTab(currentTab);
   }
 
   // The address after # says what to do; it never reaches a server, and is cleared at once

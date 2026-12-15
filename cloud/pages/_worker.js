@@ -1,7 +1,7 @@
-// moonshine-streaming.pages.dev: the home page and the browser player at a short address. Every request is passed on to the
+// moonshine-stream.pages.dev: the home page and the browser player at a short address. Every request is passed on to the
 // friends service (same page, same sign-in, same WebSocket), so the address bar keeps this name.
-// Upload this folder from the Cloudflare dashboard (Workers & Pages > moonshine-streaming > Create deployment).
-const SERVICE = 'https://moonshine.moonshine-streaming.workers.dev';
+// Upload this folder from the Cloudflare dashboard (Workers & Pages > moonshine-stream > Create deployment).
+const SERVICE = 'https://moonshine.illuminaex.workers.dev';
 
 export default {
   async fetch(request) {

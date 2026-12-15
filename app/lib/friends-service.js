@@ -6,7 +6,7 @@ const os = require('os');
 const { shell } = require('electron');
 const store = require('./store');
 
-const SERVICE_URL = (process.env.MOONSHINE_SERVICE_URL || 'https://moonshine.moonshine-streaming.workers.dev').replace(/\/$/, '');
+const SERVICE_URL = (process.env.MOONSHINE_SERVICE_URL || 'https://moonshine.illuminaex.workers.dev').replace(/\/$/, '');
 const LOGIN_WAIT_MS = 10 * 60 * 1000;
 const AVATAR_MAX_BYTES = 512 * 1024;
 
