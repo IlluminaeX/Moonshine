@@ -2,6 +2,18 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.7.6",
+      "new": [
+        "On the phone, the quick menu now has the advanced buttons on the same screen, and you can drag any sheet down to close it.",
+        "On the phone, pull the Friends list down to look for your PCs and friends again.",
+        "On the phone, friend requests are one card at the top, above My PCs.",
+        "On the phone, the three-dot menu sits next to the PC’s name when the PC is offline."
+      ],
+      "fixes": [
+        "You can now send files from your PC to your own phone or TV even when it is your only PC: it gets its own card on the Friends tab."
+      ]
+    },
+    {
       "version": "0.9.7.5",
       "new": [
         "A Requests button next to Refresh on the Friends tab holds your friend requests, with a number when someone is waiting for your answer.",

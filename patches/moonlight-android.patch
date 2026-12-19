@@ -8769,7 +8769,7 @@ index 23704cf9..bea44ef6 100755
              getClipboard(-1);
          }
 diff --git a/app/src/main/java/com/limelight/GameMenu.java b/app/src/main/java/com/limelight/GameMenu.java
-index 116894b9..70a81983 100755
+index 116894b9..b30d229f 100755
 --- a/app/src/main/java/com/limelight/GameMenu.java
 +++ b/app/src/main/java/com/limelight/GameMenu.java
 @@ -43,6 +43,8 @@ public class GameMenu implements Game.GameMenuCallbacks {
@@ -8897,7 +8897,7 @@ index 116894b9..70a81983 100755
  
              options.add(new MenuOption(getString(R.string.game_menu_send_keys_f11),
                      () -> sendKeys(new short[]{KeyboardTranslator.VK_F11})));
-@@ -238,37 +243,37 @@ public class GameMenu implements Game.GameMenuCallbacks {
+@@ -238,37 +243,34 @@ public class GameMenu implements Game.GameMenuCallbacks {
          }
          options.add(new MenuOption(getString(R.string.game_menu_cancel), null));
  
@@ -8905,9 +8905,11 @@ index 116894b9..70a81983 100755
 +        showMenuDialog(getString(R.string.game_menu_send_keys), options.toArray(new MenuOption[options.size()]), R.drawable.ic_keyboard, null);
      }
  
-     private void showAdvancedMenu(GameInputDevice device) {
-         List<MenuOption> options = new ArrayList<>();
- 
+-    private void showAdvancedMenu(GameInputDevice device) {
+-        List<MenuOption> options = new ArrayList<>();
+-
++    /** Moonshine: the advanced buttons share the one quick menu screen instead of a screen of their own. */
++    private void addAdvancedOptions(List<MenuOption> options, GameInputDevice device) {
          if (game.allowChangeMouseMode) {
 -            options.add(new MenuOption(getString(R.string.game_menu_select_mouse_mode), true, () -> game.selectMouseMode(dialogScreenContext)));
 +            options.add(new MenuOption(getString(R.string.game_menu_select_mouse_mode), true, () -> game.selectMouseMode(dialogScreenContext)).icon(R.drawable.ic_tune));
@@ -8939,13 +8941,12 @@ index 116894b9..70a81983 100755
          if (device != null) {
              options.addAll(device.getGameMenuOptions());
          }
-         options.add(new MenuOption(getString(R.string.game_menu_cancel), null));
+-        options.add(new MenuOption(getString(R.string.game_menu_cancel), null));
 -        showMenuDialog(getString(R.string.game_menu_advanced), options.toArray(new MenuOption[options.size()]));
-+        showMenuDialog(getString(R.string.game_menu_advanced), options.toArray(new MenuOption[options.size()]), R.drawable.ic_tune, null, true);
      }
  
      private void showServerCmd(ArrayList<String> serverCmds) {
-@@ -282,55 +287,130 @@ public class GameMenu implements Game.GameMenuCallbacks {
+@@ -282,55 +284,129 @@ public class GameMenu implements Game.GameMenuCallbacks {
  
          options.add(new MenuOption(getString(R.string.game_menu_cancel), null));
  
@@ -9025,11 +9026,11 @@ index 116894b9..70a81983 100755
  
 -        options.add(new MenuOption(getString(R.string.game_menu_disconnect), game::disconnect));
 +        options.add(new MenuOption(getString(R.string.game_menu_disconnect), false, game::disconnect).icon(R.drawable.ic_exit));
-+
-+        // Moonshine: voice calls without leaving the game (not on a TV: no calls there)
-+        if (!com.moonshine.Tv.is(game)) addCallOptions(options);
  
 -        options.add(new MenuOption(getString(R.string.game_menu_quit_session), game::quit));
++        // Moonshine: voice calls without leaving the game (not on a TV: no calls there)
++        if (!com.moonshine.Tv.is(game)) addCallOptions(options);
++
 +        // Moonshine: in an Arcade party, the chat is one tap away without leaving the game
 +        final com.moonshine.Arcade arcade = com.moonshine.Moonshine.get(game).arcade;
 +        if (arcade.inParty()) {
@@ -9083,9 +9084,9 @@ index 116894b9..70a81983 100755
 +                    game::rotateScreen).icon(R.drawable.ic_refresh));
          }
  
-         options.add(new MenuOption(getString(R.string.game_menu_advanced), true,
+-        options.add(new MenuOption(getString(R.string.game_menu_advanced), true,
 -                () -> showAdvancedMenu(device)));
-+                () -> showAdvancedMenu(device)).icon(R.drawable.ic_tune));
++        addAdvancedOptions(options, device);
  
          options.add(new MenuOption(getString(R.string.game_menu_cancel), null));
  
@@ -16189,10 +16190,10 @@ index 00000000..17e7ce8f
 +}
 diff --git a/app/src/main/java/com/moonshine/FriendsActivity.java b/app/src/main/java/com/moonshine/FriendsActivity.java
 new file mode 100644
-index 00000000..5e4d6105
+index 00000000..f2fef2e4
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/FriendsActivity.java
-@@ -0,0 +1,1906 @@
+@@ -0,0 +1,1995 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -16309,7 +16310,7 @@ index 00000000..5e4d6105
 +    protected void onCreate(Bundle savedInstanceState) {
 +        super.onCreate(savedInstanceState);
 +        m = Moonshine.get(this);
-+        ScrollView scroll = new ScrollView(this);
++        PullScroll scroll = new PullScroll();
 +        scroll.setBackgroundColor(0); // the sky behind shows through
 +        scroll.setFillViewport(true);
 +        content = new LinearLayout(this);
@@ -16318,6 +16319,9 @@ index 00000000..5e4d6105
 +        FrameLayout root = new FrameLayout(this);
 +        root.setBackgroundResource(R.drawable.moonshine_sky);
 +        root.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        pullHint = text("", 13, MUTED, true);
++        pullHint.setAlpha(0f);
++        root.addView(pullHint, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
 +        // The bottom bar floats over the list, like glass: rounded, outlined, a little see-through
 +        nav = MainNav.create(this);
 +        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
@@ -16358,6 +16362,66 @@ index 00000000..5e4d6105
 +        }
 +        bindService(new Intent(this, ComputerManagerService.class), serviceConnection, Context.BIND_AUTO_CREATE);
 +        handleIntent(getIntent());
++    }
++
++    private TextView pullHint;
++
++    /** Moonshine: pull the list down from its top to look for your PCs and friends again (the Refresh button of the PC app). */
++    private final class PullScroll extends ScrollView {
++        private final int slop = android.view.ViewConfiguration.get(FriendsActivity.this).getScaledTouchSlop();
++        private final int trigger = dp(80);
++        private float downY, pull;
++        private boolean pulling;
++
++        PullScroll() {
++            super(FriendsActivity.this);
++        }
++
++        @Override
++        public boolean onInterceptTouchEvent(android.view.MotionEvent e) {
++            int a = e.getActionMasked();
++            if (a == android.view.MotionEvent.ACTION_DOWN) {
++                downY = e.getY();
++                pulling = false;
++            } else if (a == android.view.MotionEvent.ACTION_MOVE && !pulling && getScrollY() == 0 && e.getY() - downY > slop && m.signedIn()) {
++                pulling = true;
++                downY = e.getY();
++                return true;
++            }
++            return super.onInterceptTouchEvent(e);
++        }
++
++        @Override
++        public boolean onTouchEvent(android.view.MotionEvent e) {
++            if (!pulling) return super.onTouchEvent(e);
++            View body = getChildAt(0);
++            switch (e.getActionMasked()) {
++                case android.view.MotionEvent.ACTION_MOVE:
++                    pull = Math.min(trigger * 1.6f, Math.max(0, (e.getY() - downY) * 0.5f));
++                    body.setTranslationY(pull);
++                    pullHint.setTranslationY(insetTop + dp(12));
++                    pullHint.setText(pull >= trigger ? "Release to refresh" : "Pull to refresh");
++                    pullHint.setAlpha(Math.min(1f, pull / trigger));
++                    break;
++                case android.view.MotionEvent.ACTION_UP:
++                case android.view.MotionEvent.ACTION_CANCEL:
++                    pulling = false;
++                    if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP && pull >= trigger) {
++                        pullHint.setText("Refreshing…");
++                        if (tab == 1) m.run(m.arcade::refresh);
++                        else m.checkFriends();
++                        pullHint.animate().alpha(0f).setStartDelay(900).setDuration(250).start();
++                    } else {
++                        pullHint.animate().alpha(0f).setStartDelay(0).setDuration(150).start();
++                    }
++                    body.animate().translationY(0).setDuration(200).start();
++                    pull = 0;
++                    break;
++                default:
++                    break;
++            }
++            return true;
++        }
 +    }
 +
 +    @Override
@@ -16969,11 +17033,33 @@ index 00000000..5e4d6105
 +        LinearLayout r = new LinearLayout(this);
 +        r.setOrientation(LinearLayout.VERTICAL);
 +        r.setGravity(Gravity.CENTER_HORIZONTAL);
++        View more = Ui.iconButton(this, R.drawable.ic_more, false, 38, v -> PcSheets.pc(this, m, uuid, defaultName, live, new PcSheets.PcActions() {
++            @Override
++            public void sendFiles() {
++                pickFiles(pc);
++            }
++
++            @Override
++            public void changed() {
++                render();
++            }
++        }));
++        more.setContentDescription("More for " + pcName);
 +        TextView nameView = text(pcName, nameSp, TEXT, true);
 +        nameView.setSingleLine(true);
 +        nameView.setEllipsize(TextUtils.TruncateAt.END);
 +        nameView.setGravity(Gravity.CENTER);
-+        r.addView(nameView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++        if (live) {
++            r.addView(nameView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++        } else {
++            // Moonshine: with no play buttons the 3-dot menu sits to the right of the name (a same-size gap on the left keeps the name centred)
++            LinearLayout nameRow = row();
++            nameRow.setGravity(Gravity.CENTER_VERTICAL);
++            nameRow.addView(gap(38));
++            nameRow.addView(nameView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++            nameRow.addView(more);
++            r.addView(nameRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++        }
 +        String state = !online ? "Offline" : !hosting ? (pc.optBoolean("dnd") ? "Do not disturb" : "Not hosting") : !game.isEmpty() ? (game.equalsIgnoreCase("desktop") ? "Streaming" : "Playing " + game)
 +                : guests > 0 ? (guests == 1 ? "1 person watching" : guests + " people watching") : pc.optBoolean("busy") ? "In use" : "Ready";
 +        LinearLayout stateLine = row();
@@ -16986,7 +17072,7 @@ index 00000000..5e4d6105
 +        buttons.setGravity(Gravity.CENTER);
 +        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 +        bl.topMargin = dp(12);
-+        r.addView(buttons, bl);
++        if (live) r.addView(buttons, bl);
 +        if (live) {
 +            probeConn(pc);
 +            if (!m.isMyPc(uuid)) prepair(pc, uuid, pcName);
@@ -17004,21 +17090,9 @@ index 00000000..5e4d6105
 +            play.setContentDescription("Stream " + pcName + "\u2019s whole screen now");
 +            if (noApps) play.setTag("live");
 +            buttons.addView(play);
++            buttons.addView(gap(6));
++            buttons.addView(more);
 +        }
-+        buttons.addView(gap(6));
-+        View more = Ui.iconButton(this, R.drawable.ic_more, false, 38, v -> PcSheets.pc(this, m, uuid, defaultName, live, new PcSheets.PcActions() {
-+            @Override
-+            public void sendFiles() {
-+                pickFiles(pc);
-+            }
-+
-+            @Override
-+            public void changed() {
-+                render();
-+            }
-+        }));
-+        more.setContentDescription("More for " + pcName);
-+        buttons.addView(more);
 +        return r;
 +    }
 +
@@ -17105,6 +17179,7 @@ index 00000000..5e4d6105
 +        }
 +        String err = m.lastError();
 +        if (!err.isEmpty()) addSpaced(content, text(err, 14, ACCENT, false), 8);
++        renderRequests();
 +        renderMyPcs();
 +        renderAddFriend();
 +        JSONObject f = m.friends();
@@ -17113,18 +17188,10 @@ index 00000000..5e4d6105
 +        int accepted = 0;
 +        for (int i = 0; list != null && i < list.length(); i++) {
 +            JSONObject friend = list.optJSONObject(i);
-+            if (friend != null && "incoming".equals(friend.optString("status"))) renderIncoming(friend);
-+        }
-+        for (int i = 0; list != null && i < list.length(); i++) {
-+            JSONObject friend = list.optJSONObject(i);
 +            if (friend != null && "accepted".equals(friend.optString("status"))) {
 +                renderFriend(friend);
 +                accepted++;
 +            }
-+        }
-+        for (int i = 0; list != null && i < list.length(); i++) {
-+            JSONObject friend = list.optJSONObject(i);
-+            if (friend != null && "outgoing".equals(friend.optString("status"))) renderOutgoing(friend);
 +        }
 +        if (accepted == 0) {
 +            addSpaced(content, text("No friends yet. Add one by their Moonshine username above.", 14, MUTED, false), 12);
@@ -17243,10 +17310,35 @@ index 00000000..5e4d6105
 +        addSpaced(c, r, 10);
 +    }
 +
-+    private void renderIncoming(JSONObject friend) {
-+        String u = friend.optString("username");
++    /** Moonshine: one card at the top, above My PCs, with the requests people sent you and the ones you sent (the PC app's Requests button). */
++    private void renderRequests() {
++        JSONObject f = m.friends();
++        JSONArray list = f == null ? null : f.optJSONArray("friends");
++        int count = 0;
++        for (int i = 0; list != null && i < list.length(); i++) {
++            JSONObject friend = list.optJSONObject(i);
++            String s = friend == null ? "" : friend.optString("status");
++            if ("incoming".equals(s) || "outgoing".equals(s)) count++;
++        }
++        if (count == 0) return;
++        addSpaced(content, label("Friend requests (" + count + ")"), 22);
 +        LinearLayout c = card();
-+        addSpaced(content, c, 10);
++        addSpaced(content, c, 8);
++        for (String status : new String[] { "incoming", "outgoing" }) {
++            for (int i = 0; i < list.length(); i++) {
++                JSONObject friend = list.optJSONObject(i);
++                if (friend == null || !status.equals(friend.optString("status"))) continue;
++                if (status.equals("incoming")) renderIncoming(c, friend);
++                else renderOutgoing(c, friend);
++            }
++        }
++    }
++
++    private void renderIncoming(LinearLayout c, JSONObject friend) {
++        String u = friend.optString("username");
++        LinearLayout item = new LinearLayout(this);
++        item.setOrientation(LinearLayout.VERTICAL);
++        addSpaced(c, item, c.getChildCount() == 0 ? 0 : 16);
 +        LinearLayout head = row();
 +        head.addView(avatar(u, 40));
 +        head.addView(gap(12));
@@ -17255,18 +17347,16 @@ index 00000000..5e4d6105
 +        t.addView(text(u, 16, TEXT, true));
 +        t.addView(text("Wants to be friends", 13, MUTED, false));
 +        head.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-+        c.addView(head);
++        item.addView(head);
 +        LinearLayout r = row();
 +        r.addView(button("Accept", true, v -> friendAction("/friends/respond", body("username", u, "accept", true), null)));
 +        r.addView(gap(8));
 +        r.addView(button("Decline", false, v -> friendAction("/friends/respond", body("username", u, "accept", false), null)));
-+        addSpaced(c, r, 12);
++        addSpaced(item, r, 12);
 +    }
 +
-+    private void renderOutgoing(JSONObject friend) {
++    private void renderOutgoing(LinearLayout c, JSONObject friend) {
 +        String u = friend.optString("username");
-+        LinearLayout c = card();
-+        addSpaced(content, c, 10);
 +        LinearLayout r = row();
 +        r.addView(avatar(u, 36));
 +        r.addView(gap(12));
@@ -17276,7 +17366,7 @@ index 00000000..5e4d6105
 +        t.addView(text("Waiting for them to accept", 13, MUTED, false));
 +        r.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 +        r.addView(button("Cancel", false, v -> friendAction("/friends/remove", body("username", u), null)));
-+        c.addView(r);
++        addSpaced(c, r, c.getChildCount() == 0 ? 0 : 16);
 +    }
 +
 +    private void renderFriend(JSONObject friend) {
@@ -21195,10 +21285,10 @@ index 00000000..59fc01f7
 +}
 diff --git a/app/src/main/java/com/moonshine/Sheet.java b/app/src/main/java/com/moonshine/Sheet.java
 new file mode 100644
-index 00000000..ab7bdc92
+index 00000000..c67bb058
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Sheet.java
-@@ -0,0 +1,303 @@
+@@ -0,0 +1,400 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -21245,7 +21335,7 @@ index 00000000..ab7bdc92
 +    public static Sheet open(Context a, String title, String subtitle, boolean blur) {
 +        final Dialog d = new Dialog(a);
 +        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-+        LinearLayout panel = new LinearLayout(a);
++        final Drag panel = new Drag(a, d);
 +        panel.setOrientation(LinearLayout.VERTICAL);
 +        GradientDrawable bg = new GradientDrawable();
 +        bg.setColor(blur ? Ui.GLASS : 0xFF1A1421);
@@ -21284,6 +21374,7 @@ index 00000000..ab7bdc92
 +            }
 +        };
 +        scroll.addView(list);
++        panel.scroll = scroll;
 +        panel.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 +        d.setContentView(panel);
 +
@@ -21292,6 +21383,7 @@ index 00000000..ab7bdc92
 +            Ui.glassWindow(d, blur);
 +            w.setGravity(Gravity.BOTTOM);
 +            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
++            w.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS); // so the sheet can be dragged down off the screen
 +            WindowManager.LayoutParams lp = w.getAttributes();
 +            lp.horizontalMargin = 0;
 +            w.setAttributes(lp);
@@ -21305,6 +21397,101 @@ index 00000000..ab7bdc92
 +            return insets;
 +        });
 +        return new Sheet(a, d, list);
++    }
++
++    /** Moonshine: the sheet follows a finger dragged down (from the handle and title, or from the list when it is at its top) and closes when let go far enough or flicked. */
++    private static final class Drag extends LinearLayout {
++        private final Dialog dialog;
++        private final int slop;
++        ScrollView scroll;
++        private float downY;
++        private boolean onHeader, dragging;
++        private android.view.VelocityTracker velocity;
++
++        Drag(Context c, Dialog d) {
++            super(c);
++            dialog = d;
++            slop = android.view.ViewConfiguration.get(c).getScaledTouchSlop();
++        }
++
++        private void offset(int down) {
++            Window w = dialog.getWindow();
++            if (w == null) return;
++            WindowManager.LayoutParams lp = w.getAttributes();
++            lp.y = -down; // the sheet sits at the bottom, so a negative offset moves it down
++            w.setAttributes(lp);
++        }
++
++        private int offset() {
++            Window w = dialog.getWindow();
++            return w == null ? 0 : -w.getAttributes().y;
++        }
++
++        @Override
++        public boolean onInterceptTouchEvent(android.view.MotionEvent e) {
++            switch (e.getActionMasked()) {
++                case android.view.MotionEvent.ACTION_DOWN:
++                    downY = e.getRawY();
++                    onHeader = scroll != null && e.getY() < scroll.getTop();
++                    dragging = false;
++                    break;
++                case android.view.MotionEvent.ACTION_MOVE:
++                    if (!dragging && e.getRawY() - downY > slop && (onHeader || (scroll != null && scroll.getScrollY() == 0))) {
++                        dragging = true;
++                        downY = e.getRawY() - offset();
++                        velocity = android.view.VelocityTracker.obtain();
++                        return true;
++                    }
++                    break;
++                default:
++                    break;
++            }
++            return false;
++        }
++
++        @Override
++        public boolean onTouchEvent(android.view.MotionEvent e) {
++            if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
++                downY = e.getRawY();
++                onHeader = scroll != null && e.getY() < scroll.getTop();
++                return onHeader; // the handle and title are not clickable: take the touch so a drag from there works
++            }
++            if (!dragging) {
++                if (onHeader && e.getActionMasked() == android.view.MotionEvent.ACTION_MOVE && e.getRawY() - downY > slop) {
++                    dragging = true;
++                    downY = e.getRawY();
++                    velocity = android.view.VelocityTracker.obtain();
++                } else {
++                    return onHeader;
++                }
++            }
++            velocity.addMovement(e);
++            switch (e.getActionMasked()) {
++                case android.view.MotionEvent.ACTION_MOVE:
++                    offset(Math.max(0, (int) (e.getRawY() - downY)));
++                    break;
++                case android.view.MotionEvent.ACTION_UP:
++                case android.view.MotionEvent.ACTION_CANCEL:
++                    velocity.computeCurrentVelocity(1000);
++                    boolean close = e.getActionMasked() == android.view.MotionEvent.ACTION_UP
++                            && (velocity.getYVelocity() > 1200 || offset() > getHeight() / 4);
++                    velocity.recycle();
++                    velocity = null;
++                    dragging = false;
++                    if (close) {
++                        dialog.cancel();
++                    } else {
++                        android.animation.ValueAnimator back = android.animation.ValueAnimator.ofInt(offset(), 0);
++                        back.setDuration(160);
++                        back.addUpdateListener(v -> offset((int) v.getAnimatedValue()));
++                        back.start();
++                    }
++                    break;
++                default:
++                    break;
++            }
++            return true;
++        }
 +    }
 +
 +    public Dialog dialog() {

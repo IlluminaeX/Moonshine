@@ -1867,7 +1867,8 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
   if (view === friendsView && box.children.length) return;
   friendsView = view;
   const shownBefore = new Set([...box.querySelectorAll('.friend[data-key]')].map((n) => n.dataset.key));
-  if (!pcs.length && !(service && service.friends.length)) {
+  const myPhones = (service && service.myPhones) || [];
+  if (!pcs.length && !myPhones.length && !(service && service.friends.length)) {
     box.replaceChildren(el('div', { className: 'empty', textContent: service && service.signedIn && service.username
       ? 'No friends yet. Add someone by their username above.'
       : 'Sign in to Moonshine to see your friends here.' }));
@@ -1881,16 +1882,19 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(pc);
   }
+  // Your own phone or TV gets its card (to send it files) even when this is your only PC
+  if (myPhones.length && !groups.has('me')) groups.set('me', []);
   const rank = (key, list) => (key === 'invite' ? -1 : key === 'me' ? 2 : key === 'other' ? 3 : list.some((p) => p.online) || (service && service.friends || []).some((f) => f.username === key && f.online) ? 0 : 1);
   const ordered = [...groups].sort(([a, la], [b, lb]) => (rank(a, la) - rank(b, lb)) || a.localeCompare(b));
   box.replaceChildren(...ordered.map(([key, list]) => {
     list.sort((a, b) => (b.online - a.online) || (a.name || '').localeCompare(b.name || ''));
     const account = (service && service.friends || []).find((f) => f.username === key);
     const isAccount = Boolean(account);
-    const title = key === 'invite' ? 'Invited' : key === 'me' ? 'Your PCs' : key === 'other' ? 'Other PCs' : (account && account.nickname) || personName(key);
+    const title = key === 'invite' ? 'Invited' : key === 'me' ? (list.length ? 'Your PCs' : 'Your devices') : key === 'other' ? 'Other PCs' : (account && account.nickname) || personName(key);
     const online = list.some((p) => p.online);
     const playing = list.find((p) => p.online && p.game);
-    const summary = key === 'invite' ? 'You’re a guest on this PC' : key === 'me' || key === 'other'
+    const summary = key === 'invite' ? 'You’re a guest on this PC' : key === 'me' && !list.length ? 'Your phone or TV: drop files here to send them'
+      : key === 'me' || key === 'other'
       ? `${list.filter((p) => p.online).length} of ${list.length} online`
       : !online ? (account && account.online ? notHostingLabel(account) : 'Offline')
       : playing ? `Playing ${gameLabel(playing.game)}`
