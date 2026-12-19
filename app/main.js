@@ -1043,11 +1043,13 @@ const noticeSound = () => (isDnd() || store.get('joinSoundOn') === false ? 'none
 /** Someone stopped streaming from this PC: the same notice and chime as a join, the other way round. */
 async function noticeLeave(uuid) {
   if (store.get('joinNotice') === false) return;
-  const who = (store.get('pairedDevices')[uuid] || {}).user;
+  const who = ((store.get('pairedDevices')[uuid] || {}).user || '').replace(/@.*$/, '');
+  const name = guestNames.get(uuid);
+  const device = (who && renamedGuestPc(who, name)) || name; // nicknames everywhere: the name you gave their PC, and the friend's nickname
   await prompts.ask({
     key: `left:${uuid}:${Date.now()}`,
-    title: `${guestNames.get(uuid) || 'A device'} left your stream`,
-    details: [who ? `${who.replace(/@.*$/, '')}’s device` : ''],
+    title: `${device || 'A device'} left your stream`,
+    details: [who ? `${friendLabel(who)}’s device` : ''],
     accept: 'Dismiss',
     sound: noticeSound(),
     reverseSound: true,
@@ -2327,6 +2329,7 @@ async function startStream(host, appName, { resumed = false } = {}) {
     updateDiscord();
     for (const ms of [4000, 10000]) setTimeout(() => { friendsCache = { ...friendsCache, at: 0 }; }, ms);
     const dropped = /MOONSHINE_DROPPED/.test(errorOutput);
+    if (dropped) service.checkFriends().catch(() => {}); // lost the stream by itself: is that PC still there?
     // The player crashed (Windows crash code, or its own crash handler's line): the game is still running on the
     // host, so it's picked up again the same way
     const crashed = !dropped && ((Number(code) >>> 0) >= 0xC0000000 || /Unhandled exception!/.test(errorOutput));
@@ -2456,6 +2459,7 @@ async function friendsStatus(full, manual = false) {
 
   // The service list: pushed changes keep it current while the live link is up, so only the Refresh
   // button (or a search without the link) asks the service again
+  if (manual) await service.checkFriends().catch(() => {}); // the Refresh button: friends that don't answer show offline
   const account = await accountFriends(manual || (full && !hub.isConnected()));
   // A PC that's both a Moonshine friend's and on Tailscale is listed once, under the friend
   const accountUuids = new Set(account.pcs.map((p) => p.uuid));
@@ -2750,6 +2754,7 @@ async function presenceOnce() {
         version: app.getVersion(),
         game: currentGame(),
         dnd: isDnd(),
+        live: hub.isConnected(),
       });
       // With the live link up, a change to friends arrives as a notice; without it, check now
       await serviceFriends(!hub.isConnected());
@@ -2949,7 +2954,7 @@ async function onPlayInvite(msg) {
   if (playInvitesSeen.size > 200) playInvitesSeen.delete(playInvitesSeen.values().next().value);
   const app = String(msg.app || 'a game').slice(0, 80);
   const game = String(msg.game || '').slice(0, 80); // what they're playing, when their helper said so; `app` is what we stream
-  const host = String(msg.host || 'their PC').slice(0, 60);
+  const host = (store.get('pcNames')[String(msg.hostUuid || '')] || String(msg.host || 'their PC')).slice(0, 60); // the name you gave that PC, when you did
   const answer = (status) => service.answerPlayInvite({ device: from.device, id, status }).catch(() => {});
   if (isDnd()) {
     answer('declined');
@@ -3867,6 +3872,7 @@ app.whenReady().then(() => {
   hub.events.on('up', () => {
     syncInvites().catch(() => {});
     friendsCache.at = 0;
+    service.forgetPresence();
     presenceOnce().then(() => notifyRenderer('friends:changed'));
   });
   hub.events.on('message', (msg) => {

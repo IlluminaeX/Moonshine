@@ -64,6 +64,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import WEB_PAGE from './web.html';
 import HOME_PAGE from './home.html';
+import OG_HOME from './og-home.png';
+import OG_WEB from './og-web.png';
 // The browser page looks exactly like the PC app: it borrows the app's own style sheet, dropdowns, tooltips and logo
 import APP_CSS from '../../app/renderer/style.css';
 import APP_SELECT from '../../app/renderer/select.js';
@@ -74,6 +76,13 @@ import APP_LOGO from '../../app/assets/moonshine.svg';
 // something changes. Missing reports for this long counts as offline even if no "bye" came.
 const ONLINE_MS = 6 * 60 * 1000;
 const PRESENCE_WRITE_MS = 3 * 60 * 1000; // an unchanged presence report is written at most this often
+// A device whose live link is up has no check-ins: its last_seen is set far ahead (so it counts as online) and the
+// link closing, or a failed "are you there?", sets it back (markOffline). Only apps that send live:true get this.
+const LINKED_SEEN = 4102444800000; // 2100-01-01
+const LINKED_FLOOR = 4000000000000;
+const ASK_EVERY_MS = 10 * 60 * 1000; // a device is asked "are you there?" at most this often (an answer counts for as long)
+const ASK_WAIT_MS = 5000;
+const ASK_MAX = 24;
 const OFFLINE_GRACE_MS = 20 * 1000; // a link that drops without "bye" may just be reconnecting
 const MESSAGE_MAX = 200;
 const MESSAGES_PER_MINUTE = 20;
@@ -328,6 +337,7 @@ async function presence(env, ctx, me, body, request) {
   const publicIp = request.headers.get('CF-Connecting-IP') || '';
   const now = Date.now();
   const kind = body.kind === 'tv' ? 'tv' : body.kind === 'phone' ? 'phone' : '';
+  const live = body.live === true; // the app's live link is up: no check-ins until it drops
   const phone = kind !== ''; // Moonshine for Android (a phone or a TV): it only watches, so it never hosts
   const cols = 'name, host_uuid, port, addrs, public_ip, hosting, busy, guests, tunnel, version, game, kind, dnd, last_seen';
   const before = await env.DB.prepare(`SELECT ${cols} FROM devices WHERE id = ?`).bind(me.device_id).first();
@@ -349,7 +359,8 @@ async function presence(env, ctx, me, body, request) {
   // Nothing changed and the last write is recent: a report like that is only "still here". Writing it every
   // minute is what uses up the database's write budget, so it is written every few minutes instead (a device
   // counts as online for ONLINE_MS, much longer than PRESENCE_WRITE_MS plus the time between reports).
-  if (before && now - before.last_seen < PRESENCE_WRITE_MS && Object.keys(next).every((k) => before[k] === next[k])) {
+  const linked = before && before.last_seen >= LINKED_FLOOR;
+  if (before && (live ? linked : !linked && now - before.last_seen < PRESENCE_WRITE_MS) && Object.keys(next).every((k) => before[k] === next[k])) {
     return json({ ok: true, publicIp });
   }
   const after = await env.DB.prepare(
@@ -357,7 +368,7 @@ async function presence(env, ctx, me, body, request) {
      WHERE id = ? RETURNING ${cols}`,
   ).bind(
     next.name, next.host_uuid, next.port, next.addrs, next.public_ip, next.hosting, next.busy, next.guests, next.tunnel,
-    next.version, next.game, next.kind, next.dnd, now, me.device_id,
+    next.version, next.game, next.kind, next.dnd, live ? LINKED_SEEN : now, me.device_id,
   ).first();
   if (!before || !after || deviceView(before, now) !== deviceView(after, now)) ctx.waitUntil(notifyFriends(env, me.user_id));
   if (next.game && (!before || before.game !== next.game)) ctx.waitUntil(rememberGame(env, me.user_id, next.game, now));
@@ -990,10 +1001,37 @@ async function notifyFriends(env, userId) {
   await notifyUsers(env, results.map((r) => r.other));
 }
 
+/**
+ * "Are you there?" for friends' (and your own) devices that show online only because their live link is up: asked
+ * over the link, and any that don't answer show offline. Run by the refresh buttons and after a stream drops by
+ * itself. Each device is asked at most every ASK_EVERY_MS (see Hub /ask), so repeated refreshes cost nothing more.
+ */
+async function checkFriends(env, me, body) {
+  const { results: rows } = await env.DB.prepare(
+    "SELECT CASE WHEN a = ?1 THEN b ELSE a END AS other FROM friends WHERE status = 'accepted' AND (a = ?1 OR b = ?1)",
+  ).bind(me.user_id).all();
+  if (me.guest) return json({ asked: 0, offline: 0 });
+  const owners = [...rows.map((r) => r.other), me.user_id];
+  const only = Number(body.device) || 0;
+  const { results: devices } = await env.DB.prepare(
+    `SELECT id, user_id FROM devices WHERE user_id IN (${owners.map(() => '?').join(',')}) AND last_seen >= ? AND id != ?${only ? ' AND id = ?' : ''} LIMIT ${ASK_MAX}`,
+  ).bind(...owners, LINKED_FLOOR, me.device_id, ...(only ? [only] : [])).all();
+  let offline = 0;
+  await Promise.all(devices.map(async (d) => {
+    try {
+      const res = await env.HUB.get(env.HUB.idFromName(String(d.user_id))).fetch('https://hub/ask', { method: 'POST', body: JSON.stringify({ device: d.id }) });
+      if ((await res.json()).alive) return;
+      offline++;
+      await markOffline(env, d.id, d.user_id, Date.now());
+    } catch { /* unreachable for now: left as it is */ }
+  }));
+  return json({ asked: devices.length, offline });
+}
+
 /** Show a PC offline now (unless it reported after `since`), and tell its friends. */
 async function markOffline(env, deviceId, userId, since) {
-  const res = await env.DB.prepare('UPDATE devices SET last_seen = ?, tunnel = 0 WHERE id = ? AND last_seen <= ?')
-    .bind(Date.now() - ONLINE_MS, deviceId, since).run();
+  const res = await env.DB.prepare('UPDATE devices SET last_seen = ?, tunnel = 0 WHERE id = ? AND (last_seen <= ? OR last_seen >= ?)')
+    .bind(Date.now() - ONLINE_MS, deviceId, since, LINKED_FLOOR).run();
   if (res.meta.changes) await notifyFriends(env, userId);
 }
 
@@ -1127,6 +1165,7 @@ export class Hub extends DurableObject {
     super(ctx, env);
     // Keep-alive pings are answered without waking this object
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+    this.asking = new Map(); // device -> resolves its pending "are you there?" (kept in memory: the object stays awake while it waits)
   }
 
   async fetch(request) {
@@ -1151,6 +1190,7 @@ export class Hub extends DurableObject {
       this.ctx.acceptWebSocket(pair[1], [device]);
       pair[1].serializeAttachment({ device: Number(device), user: Number(user) });
       await this.ctx.storage.delete([`offline:${device}`, `bye:${device}`]); // back before its grace period ran out
+      await this.ctx.storage.put(`heard:${device}`, Date.now());
       // Messages that came in while nobody was connected (taken from the list as they're sent, so two PCs never both get them)
       const { results: held } = await this.env.DB.prepare('DELETE FROM pending_messages WHERE recipient = ? RETURNING sender, text, at').bind(Number(user)).all();
       for (const m of held.sort((a, b) => a.at - b.at)) pair[1].send(JSON.stringify({ type: 'message', from: m.sender, text: m.text, at: m.at }));
@@ -1167,6 +1207,21 @@ export class Hub extends DurableObject {
       }
       return Response.json({ sent });
     }
+    if (url.pathname === '/ask' && request.method === 'POST') { // "are you there?": answered over the link within a few seconds
+      const { device } = await request.json();
+      const key = `heard:${device}`;
+      if (Date.now() - ((await this.ctx.storage.get(key)) || 0) < ASK_EVERY_MS) return Response.json({ alive: true, skipped: true });
+      const sockets = this.ctx.getWebSockets(String(device));
+      if (!sockets.length) return Response.json({ alive: false });
+      const answered = new Promise((resolve) => { this.asking.set(String(device), resolve); setTimeout(() => resolve(false), ASK_WAIT_MS); });
+      for (const ws of sockets) { try { ws.send('{"type":"are-you-there"}'); } catch { /* closing */ } }
+      const alive = await answered;
+      this.asking.delete(String(device));
+      if (alive) await this.ctx.storage.put(key, Date.now());
+      // No answer: cut the link, so a device that was only slow reconnects and reports itself online again
+      else for (const ws of sockets) { try { ws.close(4002, 'no answer'); } catch { /* closed */ } }
+      return Response.json({ alive });
+    }
     if (url.pathname === '/broadcast' && request.method === 'POST') {
       const text = await request.text();
       let sent = 0;
@@ -1180,6 +1235,12 @@ export class Hub extends DurableObject {
 
   // Keep-alive pings are answered automatically; the only other message is "bye" when Moonshine quits
   async webSocketMessage(ws, message) {
+    if (message === 'here') { // the answer to "are you there?"
+      const who = ws.deserializeAttachment();
+      const answer = who && this.asking.get(String(who.device));
+      if (answer) answer(true);
+      return;
+    }
     if (message !== 'bye') return;
     const who = ws.deserializeAttachment();
     try { ws.close(1000, 'bye'); } catch { /* closing */ }
@@ -2284,6 +2345,9 @@ export default {
     try {
       switch (route) {
         case 'GET /': return new Response(HOME_PAGE, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+        case 'GET /og-home.png': return new Response(OG_HOME, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } });
+        case 'GET /og-web.png': return new Response(OG_WEB, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } });
+        case 'GET /icon.svg': return new Response(APP_LOGO, { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' } });
         case 'GET /auth/discord/start': return await startLogin(env, url);
         case 'GET /auth/discord/callback': return await discordCallback(env, url);
         case 'GET /auth/dev': return await devLogin(env, url);
@@ -2319,6 +2383,7 @@ export default {
         case 'POST /me/username': return await setUsername(env, ctx, me, body);
         case 'POST /presence': return await presence(env, ctx, me, body, request);
         case 'GET /friends': return await listFriends(env, me, request);
+        case 'POST /friends/check': return await checkFriends(env, me, body);
         case 'GET /friends/profile': return await friendProfile(env, me, url);
         case 'POST /report-problem': return await reportProblem(env, ctx, me, body);
         case 'POST /pcnames': return await setPcName(env, me, body);

@@ -2,6 +2,23 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.7.5",
+      "new": [
+        "A Requests button next to Refresh on the Friends tab holds your friend requests, with a number when someone is waiting for your answer.",
+        "Moonshine’s icon is now the same moon everywhere: the app, the player, the phone and TV, and the web pages.",
+        "The Moonshine web pages show a proper preview picture when you share the link on Discord and other sites.",
+        "A TV that has never been set up starts at its own screen size (1080p if it can’t tell)."
+      ],
+      "fixes": [
+        "On mobile data the phone no longer says it starts at the Wi-Fi bitrate: it now uses, shows and remembers your mobile data bitrate.",
+        "The phone’s link to Moonshine’s service reconnects at once when you tap Connect or switch networks, and tells you less often that it can’t reach the service.",
+        "Friends show online or offline from their live link, so a PC that is open no longer shows as closed.",
+        "Sharing one app: the capture helper is fixed.",
+        "A mouse that stopped moving for a streaming guest recovers by itself.",
+        "The cursor of a guest without mouse permission fades again, and leaving or invite nicknames show correctly."
+      ]
+    },
+    {
       "version": "0.9.7.4",
       "new": [
         "View apps is now a grid icon button, on the PC, phone and TV.",

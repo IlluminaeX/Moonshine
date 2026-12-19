@@ -1679,7 +1679,7 @@ function renderAccount(service) {
   const requests = $('#friend-requests');
   box.classList.toggle('hidden', !service || !service.configured);
   if (!service || !service.configured) {
-    requests.classList.add('hidden');
+    renderRequests(requests, { requests: [] });
     accountView = requestsView = '';
     return;
   }
@@ -1767,7 +1767,12 @@ function renderRequests(requests, service) {
   if (view === requestsView) return;
   const shown = new Set(requestsView ? JSON.parse(requestsView).map((r) => r.join('|')) : []);
   requestsView = view;
-  requests.classList.toggle('hidden', !list.length);
+  // The Requests button on the Friends tab shows how many wait for an answer; the list is in its dialog
+  const incoming = list.filter((r) => r.status === 'incoming').length;
+  $('#requests-btn').classList.toggle('hidden', !list.length);
+  $('#requests-count').textContent = incoming || '';
+  $('#requests-count').classList.toggle('hidden', !incoming);
+  if (!list.length) $('#requests-dialog').classList.add('hidden');
   if (list.length) {
     requests.replaceChildren(...list.map((r) => {
       const row = el('div', { className: 'friend-request' }, avatarFor(r.username, r.username),
@@ -3261,6 +3266,9 @@ async function askToUpdate() {
     updateAsking = false;
   }
 }
+$('#requests-btn').addEventListener('click', () => $('#requests-dialog').classList.remove('hidden'));
+$('#requests-close').addEventListener('click', () => $('#requests-dialog').classList.add('hidden'));
+$('#requests-dialog').addEventListener('click', (e) => { if (e.target.id === 'requests-dialog') $('#requests-dialog').classList.add('hidden'); });
 function closeUpdateDialog() {
   $('#update-dialog').classList.add('hidden');
 }

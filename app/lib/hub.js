@@ -88,6 +88,10 @@ function createLink(getTicket, ready) {
       } catch {
         return;
       }
+      if (msg && msg.type === 'are-you-there') { // the service checking that this PC is still here
+        try { socket.send('here'); } catch { /* closing */ }
+        return;
+      }
       if (msg && typeof msg.type === 'string') events.emit('message', msg);
     };
     socket.onclose = () => {

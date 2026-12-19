@@ -24,6 +24,12 @@ type = "Text"
 globs = ["**/*.css", "**/*.svg", "**/renderer/select.js", "**/renderer/tooltip.js"]
 fallthrough = true
 
+# The link-preview pictures (src/og-*.png), served as they are
+[[rules]]
+type = "Data"
+globs = ["**/og-*.png"]
+fallthrough = true
+
 [vars]
 DISCORD_CLIENT_ID = "1573416935054385273"
 

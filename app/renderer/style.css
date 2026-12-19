@@ -526,7 +526,7 @@ button.icon { padding: 7px 13px; font-size: 16px; }
   box-shadow: 0 30px 80px -20px rgb(0 0 0 / 0.9), 0 0 0 1px rgb(214 64 95 / 0.08);
   animation: pop-in 0.28s var(--ease);
 }
-.dialog input:not(.switch):not([type="checkbox"]):not([type="radio"]) { width: 100%; }
+.dialog input:not(.switch):not([type="checkbox"]):not([type="radio"]), .dialog select { width: 100%; box-sizing: border-box; }
 .actions.end { justify-content: flex-end; }
 .pin {
   font-size: 46px;
@@ -971,7 +971,7 @@ body.prompt.compact .actions button { padding: 5px 12px; font-size: 12px; }
 
 /* Friends: Moonshine account and requests */
 .friend-account { display: flex; align-items: center; gap: 18px; justify-content: space-between; flex-wrap: wrap; margin-bottom: 16px; }
-.friend-account.hidden, .friend-requests.hidden { display: none; }
+.friend-account.hidden { display: none; }
 .friend-account > .avatar { width: 42px; height: 42px; border-radius: 28%; display: grid; place-items: center; font-size: 18px; font-weight: 750; color: #fff; flex-shrink: 0; box-shadow: 0 0 0 2px rgb(255 255 255 / 0.12); }
 .account-text { min-width: 220px; flex: 1; }
 .account-title { font-size: 16px; font-weight: 700; }
@@ -979,7 +979,11 @@ body.prompt.compact .actions button { padding: 5px 12px; font-size: 12px; }
 .account-hint { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
 .account-row { display: flex; align-items: center; gap: 10px; }
 .account-input { width: 210px; }
-.friend-requests { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.friend-requests { display: flex; flex-direction: column; gap: 8px; }
+.requests-dialog { width: min(460px, 100%); }
+.requests-dialog h2 { margin: 0 0 14px; }
+.requests-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 4px; padding: 0 5px; border-radius: 999px; background: var(--button); color: #fff; font-size: 11px; font-weight: 750; }
+.requests-count.hidden { display: none; }
 .friend-request { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); animation: pop-in 0.25s var(--ease); }
 .friend-request .avatar { width: 34px; height: 34px; border-radius: 28%; display: grid; place-items: center; font-weight: 750; color: #fff; flex-shrink: 0; }
 .friend-request-text { flex: 1; }

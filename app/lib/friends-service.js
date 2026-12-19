@@ -117,9 +117,20 @@ function localAddresses() {
   return addrs;
 }
 
+// With the live link up there are no check-ins: the service counts this PC online while the link lives, so a report
+// is only sent when something about it changed (or after the link came back: forgetPresence).
+let lastLiveReport = '';
+const forgetPresence = () => { lastLiveReport = ''; };
 async function reportPresence(state) {
-  return call('POST', '/presence', { ...state, addrs: [...new Set([...(state.addrs || []), ...localAddresses()])] });
+  const body = { ...state, addrs: [...new Set([...(state.addrs || []), ...localAddresses()])], live: Boolean(state.live) };
+  const key = JSON.stringify(body);
+  if (body.live && key === lastLiveReport) return { ok: true };
+  const res = await call('POST', '/presence', body);
+  lastLiveReport = body.live ? key : '';
+  return res;
 }
+/** "Are you there?" for friends' devices that show online because their link is up (service: POST /friends/check). */
+const checkFriends = (device) => call('POST', '/friends/check', device ? { device } : {});
 
 async function friends() {
   const res = await call('GET', '/friends');
@@ -195,7 +206,7 @@ async function avatar(username) {
 }
 
 module.exports = {
-  configured, signedIn, signIn, cancelSignIn, signOut, setUsername, reportPresence, setPcName, setPcVolume, getSettings, saveSettings, friends, request, respond, remove,
+  configured, signedIn, signIn, cancelSignIn, signOut, setUsername, reportPresence, forgetPresence, checkFriends, setPcName, setPcVolume, getSettings, saveSettings, friends, request, respond, remove,
   setNickname, reportProblem, profile, sendMessage, sendPlayInvite, answerPlayInvite, sendFileOffer, answerFileOffer, avatar,
   hubTicket, tunnelOffer, tunnelAnswer, tunnelRelay, turnCredentials, SERVICE_URL,
   createInvite, listInvites, revokeInvite, endInvite, redeemInvite,

@@ -62,6 +62,7 @@
         <header>
           <h1>Friends</h1>
           <div class="actions">
+            <button id="requests-btn" class="secondary hidden" aria-haspopup="dialog">Requests <span id="requests-count" class="requests-count"></span></button>
             <button id="refresh-friends" class="secondary">Refresh</button>
           </div>
         </header>
@@ -92,7 +93,6 @@
 
         <div id="friend-account" class="panel friend-account hidden"></div>
         <div id="invite-links" class="panel invite-links hidden"></div>
-        <div id="friend-requests" class="friend-requests hidden"></div>
         <div id="friends" class="friends"></div>
       </div>
 
@@ -679,6 +679,15 @@
         <button type="submit" id="problem-send">Send</button>
       </div>
     </form>
+  </div>
+
+  <!-- Friend requests (the Requests button on the Friends tab) -->
+  <div id="requests-dialog" class="overlay hidden">
+    <div class="dialog requests-dialog">
+      <button type="button" id="requests-close" class="dialog-x" aria-label="Close">✕</button>
+      <h2>Friend requests</h2>
+      <div id="friend-requests" class="friend-requests"></div>
+    </div>
   </div>
 
   <!-- A friend's profile -->

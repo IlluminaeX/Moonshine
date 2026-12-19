@@ -4512,7 +4512,7 @@ index 490f10bf..35b33b6f 100644
 +  }
 +}  // namespace platf
 diff --git a/src/platform/windows/input.cpp b/src/platform/windows/input.cpp
-index 9d182c7f..e5dc992d 100644
+index 9d182c7f..3fbdaf26 100644
 --- a/src/platform/windows/input.cpp
 +++ b/src/platform/windows/input.cpp
 @@ -8,7 +8,10 @@
@@ -4536,7 +4536,7 @@ index 9d182c7f..e5dc992d 100644
  DECLARE_HANDLE(HSYNTHETICPOINTERDEVICE);
  WINUSERAPI HSYNTHETICPOINTERDEVICE WINAPI CreateSyntheticPointerDevice(POINTER_INPUT_TYPE pointerType, ULONG maxCount, POINTER_FEEDBACK_MODE mode);
  WINUSERAPI BOOL WINAPI InjectSyntheticPointerInput(HSYNTHETICPOINTERDEVICE device, CONST POINTER_TYPE_INFO *pointerInfo, UINT32 count);
-@@ -470,6 +474,92 @@ namespace platf {
+@@ -470,6 +474,100 @@ namespace platf {
      return result;
    }
  
@@ -4621,7 +4621,15 @@ index 9d182c7f..e5dc992d 100644
 +      }).detach();
 +    });
 +    if (physical_buttons_down > 0) {
-+      return std::chrono::steady_clock::now();  // a held button is use
++      // Moonshine: a missed button-up (screen locked, hook timed out) left the count above zero for good, and the PC then
++      // looked "in use" forever, so every viewer's mouse was dropped. Trust the real button state instead.
++      if (!((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) | GetAsyncKeyState(VK_MBUTTON) |
++             GetAsyncKeyState(VK_XBUTTON1) | GetAsyncKeyState(VK_XBUTTON2)) & 0x8000)) {
++        physical_buttons_down = 0;
++      }
++      else {
++        return std::chrono::steady_clock::now();  // a held button is use
++      }
 +    }
 +    return std::chrono::steady_clock::time_point {std::chrono::steady_clock::duration {physical_mouse_last.load()}};
 +  }
@@ -5905,10 +5913,10 @@ index 12928a9a..0263a0ab 100644
 +target_link_options(moonshine-capture PRIVATE -mwindows)
 diff --git a/tools/moonshine_capture.cpp b/tools/moonshine_capture.cpp
 new file mode 100644
-index 00000000..e43cf8cb
+index 00000000..55dd332b
 --- /dev/null
 +++ b/tools/moonshine_capture.cpp
-@@ -0,0 +1,267 @@
+@@ -0,0 +1,283 @@
 +/**
 + * @file tools/moonshine_capture.cpp
 + * @brief Moonshine: captures one window with Windows Graphics Capture for the host.
@@ -5973,6 +5981,7 @@ index 00000000..e43cf8cb
 +  ID3D11Device *device = nullptr;
 +  ID3D11DeviceContext *ctx = nullptr;
 +  ID3D11Texture2D *shared = nullptr;
++  ID3D11Texture2D *latest = nullptr;  // the newest picture of the window, kept here until the host takes it
 +  IDXGIKeyedMutex *handover = nullptr;
 +  std::mutex draw_lock;
 +  moonshine_share::scaler_t scaler;
@@ -5990,20 +5999,30 @@ index 00000000..e43cf8cb
 +    return nullptr;
 +  }
 +
-+  /** The frame the host gets: black until the window's first picture. */
-+  void send_black() {
++  /** The newest picture goes to the host when it is free. Called again and again, so a window that isn't changing
++   *  (or one the host was too busy for) still reaches everyone, including people who join later. */
++  void push_latest() {
 +    std::lock_guard lock(draw_lock);
-+    if (handover->AcquireSync(0, 1000) != S_OK) {
-+      return;
++    if (handover->AcquireSync(0, 0) != S_OK) {
++      return;  // the host still holds the last one: try again at the next tick
 +    }
-+    ID3D11RenderTargetView *view = nullptr;
-+    if (SUCCEEDED(device->CreateRenderTargetView(shared, nullptr, &view))) {
-+      const FLOAT black[4] {0, 0, 0, 1};
-+      ctx->ClearRenderTargetView(view, black);
-+      view->Release();
-+    }
++    ctx->CopyResource(shared, latest);
 +    ctx->Flush();
 +    handover->ReleaseSync(1);
++  }
++
++  /** Black until the window's first picture. */
++  void send_black() {
++    {
++      std::lock_guard lock(draw_lock);
++      ID3D11RenderTargetView *view = nullptr;
++      if (SUCCEEDED(device->CreateRenderTargetView(latest, nullptr, &view))) {
++        const FLOAT black[4] {0, 0, 0, 1};
++        ctx->ClearRenderTargetView(view, black);
++        view->Release();
++      }
++    }
++    push_latest();
 +  }
 +
 +  void on_frame(winrt::Direct3D11CaptureFramePool const &sender, winrt::IInspectable const &) {
@@ -6019,23 +6038,20 @@ index 00000000..e43cf8cb
 +    auto content = frame.ContentSize();
 +    {
 +      std::lock_guard lock(draw_lock);
-+      // Still holding the last one: the host hasn't taken it yet, so this one is skipped (the next comes soon)
-+      if (handover->AcquireSync(0, 0) == S_OK) {
-+        ID3D11Texture2D *tex = nullptr;
-+        auto access = frame.Surface().as<winrt::IDirect3DDxgiInterfaceAccess>();
-+        if (access && SUCCEEDED(access->GetInterface(IID_ID3D11Texture2D, (void **) &tex)) && tex) {
-+          D3D11_TEXTURE2D_DESC d;
-+          tex->GetDesc(&d);
-+          LONG w = std::min<LONG>(content.Width > 0 ? content.Width : d.Width, d.Width);
-+          LONG h = std::min<LONG>(content.Height > 0 ? content.Height : d.Height, d.Height);
-+          scaler.draw(ctx, tex, RECT {0, 0, w, h}, shared);
-+          tex->Release();
-+          ctx->Flush();
-+        }
-+        handover->ReleaseSync(1);
++      // Always keep the newest picture; it is handed over below (or at the next tick if the host is busy)
++      ID3D11Texture2D *tex = nullptr;
++      auto access = frame.Surface().as<winrt::IDirect3DDxgiInterfaceAccess>();
++      if (access && SUCCEEDED(access->GetInterface(IID_ID3D11Texture2D, (void **) &tex)) && tex) {
++        D3D11_TEXTURE2D_DESC d;
++        tex->GetDesc(&d);
++        LONG w = std::min<LONG>(content.Width > 0 ? content.Width : d.Width, d.Width);
++        LONG h = std::min<LONG>(content.Height > 0 ? content.Height : d.Height, d.Height);
++        scaler.draw(ctx, tex, RECT {0, 0, w, h}, latest);
++        tex->Release();
 +      }
 +    }
 +    frame.Close();
++    push_latest();
 +    // The window changed size: later frames come at the new size
 +    if (content.Width > 0 && content.Height > 0 && (content.Width != pool_size.Width || content.Height != pool_size.Height)) {
 +      try {
@@ -6114,6 +6130,12 @@ index 00000000..e43cf8cb
 +    std::fprintf(stderr, "moonshine-capture: can't make the shared picture\n");
 +    return 6;
 +  }
++  D3D11_TEXTURE2D_DESC own = t;
++  own.MiscFlags = 0;
++  if (FAILED(device->CreateTexture2D(&own, nullptr, &latest))) {
++    std::fprintf(stderr, "moonshine-capture: can't make the working picture\n");
++    return 6;
++  }
 +  SECURITY_ATTRIBUTES sa {sizeof(sa), nullptr, FALSE};
 +  ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;;GA;;;SY)(A;;GA;;;OW)(A;;GA;;;IU)", SDDL_REVISION_1, &sa.lpSecurityDescriptor, nullptr);
 +  IDXGIResource1 *res = nullptr;
@@ -6165,7 +6187,9 @@ index 00000000..e43cf8cb
 +    std::fflush(stdout);
 +
 +    // Until the window closes or the host stops
-+    while (!closed && IsWindow(hwnd) && WaitForSingleObject(parent, 250) == WAIT_TIMEOUT) {
++    // (every tenth of a second the newest picture is offered again, so a still window never looks frozen)
++    while (!closed && IsWindow(hwnd) && WaitForSingleObject(parent, 100) == WAIT_TIMEOUT) {
++      push_latest();
 +    }
 +    session.Close();
 +    pool.Close();
