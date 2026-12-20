@@ -1470,3 +1470,5 @@ body:has(.stream-banner:not(.hidden)) main { padding-top: 76px; }
 #pane-help .logs { flex: none; height: 320px; }
 .diagnostics-row:first-child { border-top: 0; }
 .bandwidth-row { flex-basis: 100%; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+
+.arcade-share { width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

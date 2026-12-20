@@ -117,7 +117,7 @@ async function open(opts) {
   opening = true;
   try {
     res = await service.openParty({
-      title: String(opts.title || '').trim() || name, game: name, maxPlayers: Number(opts.maxPlayers) || 3,
+      title: String(opts.title || '').trim() || `${service.username() || 'My'}’s Party`, game: name, maxPlayers: Number(opts.maxPlayers) || 3,
       visibility: opts.visibility === 'private' ? 'private' : 'public', askFirst: Boolean(opts.askFirst),
     });
   } catch (err) {
@@ -214,13 +214,10 @@ async function changeWindow(hwnd) {
   const win = ((await deps.apollo.windows().catch(() => ({}))).windows || []).find((w) => w.hwnd === Number(hwnd));
   if (!win) throw new Error('That window closed. Choose another.');
   await deps.apollo.setWindowShare(win.hwnd);
-  const oldName = hosted.appName;
   hosted.hwnd = win.hwnd;
   hosted.appName = win.title;
   watchWindow();
-  // The list shows the window's name; a title the host typed themselves stays
-  const keepTitle = mine && mine.title !== oldName;
-  await service.updateParty(keepTitle ? { game: win.title } : { game: win.title, title: win.title }).catch(() => {});
+  await service.updateParty({ game: win.title }).catch(() => {}); // the party's name stays; the list shows the new window
   await refresh();
   return state();
 }

@@ -394,49 +394,43 @@ const pickInviteWindow = (name) => pickWindow({
   whole: 'Share my whole PC',
 });
 
-// Opening a party
-async function showArcadeCreate() {
-  const apps = ((await window.moonshine.apollo.getApps().catch(() => ({ apps: [] }))) || {}).apps || [];
-  arcadeWindow = null;
-  // Whole PC first and chosen, like a normal stream; the Desktop entry is what streams it
-  const desktop = apps.find((a) => a.name === 'Desktop');
-  const others = apps.filter((a) => a !== desktop);
-  const groups = [...(desktop ? [el('option', { value: desktop.uuid, textContent: 'My whole PC' })] : []),
-    ...(others.length ? [el('optgroup', { label: 'Games and apps' }, ...others.map((a) => el('option', { value: a.uuid, textContent: a.name })))] : [])];
-  groups.push(el('option', { value: 'window', textContent: 'Just one window… (everyone who joins sees only it)' }));
-  $('#arcade-app').replaceChildren(...groups);
-  $('#arcade-app').selectedIndex = 0;
+// Opening a party. What to share is chosen in the window picker: one window, or the whole PC.
+let arcadeShare = null; // { hwnd } for one window, { hwnd: 0 } for the whole PC
+const SHARE_LABEL = 'Select which app to share';
+function showArcadeCreate() {
+  arcadeShare = null;
+  $('#arcade-app').textContent = SHARE_LABEL;
+  $('#arcade-title').placeholder = `${arcadeState.username || 'My'}’s Party`;
   const players = $('#arcade-players');
   players.replaceChildren(...[2, 3, 4, 5, 6, 7, 8].map((n) => el('option', { value: String(n), textContent: String(n) })));
   players.value = '4';
   $('#arcade-players-warning').classList.add('hidden');
   $('#arcade-create').classList.remove('hidden');
 }
-// Choosing "Just one window" opens the picker right away; the choice is kept in arcadeWindow
-let arcadeWindow = null;
-$('#arcade-app').addEventListener('change', async () => {
-  const select = $('#arcade-app');
-  if (select.value !== 'window') return;
-  const hwnd = await pickWindow({ title: 'Share one window', hint: 'Everyone who joins sees only this window and gets a controller.' });
-  const option = select.querySelector('option[value="window"]');
-  if (hwnd) {
-    arcadeWindow = hwnd;
-    option.textContent = `One window: ${pickedWindowTitle.slice(0, 50)}`;
-  } else {
-    select.selectedIndex = 0;
-  }
+$('#arcade-app').addEventListener('click', async () => {
+  const hwnd = await pickWindow({
+    title: SHARE_LABEL,
+    hint: 'Everyone who joins sees only that app and gets a controller.',
+    whole: 'Share entire PC',
+  });
+  if (hwnd === null) return;
+  arcadeShare = { hwnd };
+  $('#arcade-app').textContent = hwnd ? pickedWindowTitle.slice(0, 60) : 'Your entire PC';
 });
-$('#arcade-new').addEventListener('click', () => showArcadeCreate().catch((err) => toast(errorText(err))));
+$('#arcade-new').addEventListener('click', () => showArcadeCreate());
 $('#arcade-create-cancel').addEventListener('click', () => $('#arcade-create').classList.add('hidden'));
 $('#arcade-players').addEventListener('change', () => $('#arcade-players-warning').classList.toggle('hidden', Number($('#arcade-players').value) <= 4));
 $('#arcade-open').addEventListener('click', (e) => busy(e.currentTarget, 'Opening…', async () => {
-  const picked = $('#arcade-app').value;
-  const hwnd = picked === 'window' ? arcadeWindow || 0 : 0;
-  const appUuid = picked === 'window' ? '' : picked;
-  if (picked === 'window' && !hwnd) throw new Error('Choose the window to share.');
-  if (!appUuid && !hwnd) throw new Error('Choose the game or app to play. Add one in Settings → Applications first.');
+  if (!arcadeShare) throw new Error('Select which app to share first.');
+  let appUuid = '';
+  if (!arcadeShare.hwnd) {
+    const apps = ((await window.moonshine.apollo.getApps().catch(() => ({ apps: [] }))) || {}).apps || [];
+    const desktop = apps.find((a) => a.name === 'Desktop');
+    if (!desktop) throw new Error('This PC has no Desktop entry to share. Reinstall or repair Moonshine from Settings.');
+    appUuid = desktop.uuid;
+  }
   arcadeState = await arcade.open({
-    appUuid, hwnd, title: $('#arcade-title').value, maxPlayers: Number($('#arcade-players').value) - 1,
+    appUuid, hwnd: arcadeShare.hwnd, title: $('#arcade-title').value, maxPlayers: Number($('#arcade-players').value) - 1,
     visibility: $('#arcade-visibility').value, askFirst: $('#arcade-ask').value === '1',
   });
   $('#arcade-create').classList.add('hidden');

@@ -25,6 +25,7 @@ const streamSettings = require('./lib/stream-settings');
 const tailscale = require('./lib/tailscale');
 const invite = require('./lib/invite');
 const prompts = require('./lib/prompts');
+const trayMenu = require('./lib/traymenu');
 const partyBar = require('./lib/partybar');
 const streamButton = require('./lib/streambutton');
 const localApi = require('./lib/local-api');
@@ -137,7 +138,7 @@ async function refreshTray() {
       { label: 'Until I turn it off', click: () => setDnd(-1) },
     ],
   };
-  tray.setContextMenu(Menu.buildFromTemplate([
+  trayMenu.setItems([
     { label: 'Open Moonshine', click: showWindow },
     ...(['available', 'downloading', 'ready'].includes(update.status) ? [{
       label: update.status === 'downloading' ? `Downloading Moonshine ${update.version}…` : `Update to Moonshine ${update.version}`,
@@ -152,7 +153,7 @@ async function refreshTray() {
     }] : []),
     { type: 'separator' },
     { label: 'Quit', click: () => { quitting = true; app.quit(); } },
-  ]));
+  ]);
 }
 
 // ---- Host: pairing and stream requests ----------------------------------------------
@@ -3014,8 +3015,7 @@ function onPlayAnswer(msg) {
 // While a window is shared everyone who connects sees only that window (the host program masks the rest, and keeps
 // their mouse and keyboard on it). Invited friends' devices are also limited to the Desktop entry (controller only)
 // for the share, and get their old settings back after.
-let invShare = null; // { hwnd, appUuid, users: Set, saved: Map(uuid -> { perm, only_app }), started, hadGuest, idleSince }
-const INVITE_SHARE_IDLE_MS = 20 * 1000;
+let invShare = null; // { hwnd, appUuid, users: Set, saved: Map(uuid -> { perm, only_app }), started, hadGuest }
 
 const windowShareBusy = () => Boolean(invShare);
 
@@ -3057,10 +3057,9 @@ async function inviteShareTick(clients, guests) {
     return who && invShare.users.has(who);
   });
   const now = Date.now();
-  if (mine.length) { invShare.hadGuest = true; invShare.idleSince = 0; return; }
+  if (mine.length) { invShare.hadGuest = true; return; }
   if (invShare.hadGuest) {
-    if (!invShare.idleSince) invShare.idleSince = now;
-    else if (now - invShare.idleSince > INVITE_SHARE_IDLE_MS) await endInviteShare('Your friend left, so window sharing stopped.');
+    await endInviteShare('Your friend left, so you’re sharing your whole PC again.'); // right away: nobody is left in the stream
   } else if (now - invShare.started > INVITE_VALID_MS + 60 * 1000) {
     await endInviteShare('Nobody joined, so window sharing stopped.');
   }
@@ -3095,7 +3094,7 @@ async function startInviteShare(hwnd, user) {
   if (!win) throw new Error('That window closed. Choose another.');
   if (apps.current_app !== desktop.uuid) await apollo.launchApp(desktop.uuid);
   await apollo.setWindowShare(win.hwnd);
-  if (!invShare) invShare = { hwnd: win.hwnd, title: win.title, appUuid: desktop.uuid, users: new Set(), saved: new Map(), started: Date.now(), hadGuest: false, idleSince: 0 };
+  if (!invShare) invShare = { hwnd: win.hwnd, title: win.title, appUuid: desktop.uuid, users: new Set(), saved: new Map(), started: Date.now(), hadGuest: false };
   invShare.users.add(user);
   invShare.started = Date.now();
   return win.title;
@@ -3802,6 +3801,7 @@ app.whenReady().then(() => {
   tray = new Tray(icon);
   tray.setToolTip('Moonshine');
   tray.on('click', showWindow);
+  tray.on('right-click', (_e, bounds) => trayMenu.show(bounds)); // the themed menu (lib/traymenu.js), not a native one
   tray.on('balloon-click', () => {
     showWindow();
     if (balloonTab) notifyRenderer('app:selectTab', balloonTab);

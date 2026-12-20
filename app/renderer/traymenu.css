@@ -1,0 +1,13 @@
+body.traymenu { display: block; height: auto; margin: 0; padding: 0; background: var(--surface-solid); overflow: hidden; }
+body.traymenu::before { display: none; }
+.tray-menu { box-sizing: border-box; padding: 6px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-solid); }
+.tray-item { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 8px 12px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--text); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; box-shadow: none; }
+.tray-item:hover:not(:disabled), .tray-item:focus-visible { background: var(--surface-3); outline: none; }
+.tray-item:disabled { color: var(--muted); cursor: default; }
+.tray-item.primary { color: var(--accent-bright); font-weight: 600; }
+.tray-item .arrow { color: var(--muted); font-size: 11px; margin-left: 10px; }
+.tray-sub { padding-left: 10px; }
+.tray-sub .tray-item { color: var(--muted); }
+.tray-sub .tray-item:hover:not(:disabled) { color: var(--text); }
+.tray-sep { height: 1px; margin: 5px 4px; background: var(--border); }

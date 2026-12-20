@@ -2,29 +2,24 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
-      "version": "0.9.7.6.2",
+      "version": "0.9.7.7",
       "new": [
         "Choosing a window to share now shows live pictures of every window, like Discord, when you open a party or invite a friend.",
-        "Change window: switch which window a party sees without ending the party."
-      ],
-      "fixes": [
-        "Closing a party now removes everyone first, so nobody can see your whole PC.",
-        "Close party works again after Moonshine restarts, and a leftover party closes by itself.",
-        "If the shared window closes, the party waits 2 minutes for you to pick another before it ends.",
-        "The host now writes which way a shared window is filmed to its log, to track down the freezing when another app is in front."
-      ]
-    },
-    {
-      "version": "0.9.7.6.1",
-      "new": [
-        "Test version: share one window with your own devices (phone, TV, other PCs) and check it keeps showing when something covers it.",
+        "Opening a party is one button, “Select which app to share”, with “Share entire PC” at the bottom. A party is named “<your name>’s Party” unless you type another name.",
+        "Change window: switch which window a party sees without ending the party.",
+        "When a friend you invited to one window leaves, your PC goes back to sharing the whole screen right away.",
+        "The tray icon’s right-click menu now matches Moonshine’s look.",
         "On the phone, TV and the web page, friend requests are now behind a Requests button with a red number, like on the PC. The TV also has a Refresh button.",
         "Your own card on the Friends tab has no buttons and always shows a dashed outline."
       ],
       "fixes": [
+        "A shared window keeps drawing when another app is in front of it, and no longer goes blurry when you move it.",
+        "The PC’s mouse pointer shows on the phone and TV when you share one window.",
+        "Closing a party now removes everyone first, so nobody can see your whole PC.",
+        "Close party works again after Moonshine restarts, and a leftover party closes by itself.",
+        "If the shared window closes, the party waits 2 minutes for you to pick another before it ends.",
         "Pull down to refresh on the phone now works whenever you are at the top of the list, and no scrollbars show any more.",
         "The Moonshine button over a stream is clickable again on the PC.",
-        "A shared window that starts out black now asks Windows for a picture, and starts again if it goes quiet.",
         "The same phone or TV no longer shows up twice after you reinstall Moonshine on it.",
         "In a party, the Play button is now Join, and it goes straight into the shared screen instead of opening the app list.",
         "Joining party voice on the phone no longer closes the app if Android refuses the microphone service."
