@@ -32,14 +32,14 @@ async function callFriend(username) {
   if (res && res.ok === false) { callError = res.message || 'The call didn’t start.'; paint(); }
 }
 
-// The window covers a big empty area, so clicks pass through it except over the moon and the panel
-let over = false;
-let holding = false;
-document.addEventListener('mousemove', (e) => {
-  const t = document.elementFromPoint(e.clientX, e.clientY);
-  const now = holding || Boolean(t && t.closest('#sb-orb, #sb-panel'));
-  if (now !== over) { over = now; api.interactive(now); }
-});
+// The window covers a big empty area, so only the moon and the open panel take clicks (the window's shape is cut to them)
+function reportShape() {
+  const pad = 8;
+  api.shape((state && state.expanded ? ['#sb-orb', '#sb-panel'] : ['#sb-orb']).map((sel) => {
+    const r = $(sel).getBoundingClientRect();
+    return { x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 };
+  }));
+}
 
 function awake() {
   document.body.classList.add('sb-awake');
@@ -166,12 +166,12 @@ function paint() {
   });
 }
 
-api.onState((s) => { state = s; paint(); });
+api.onState((s) => { state = s; paint(); requestAnimationFrame(reportShape); });
+new ResizeObserver(reportShape).observe($('#sb-panel')); // the panel grows and shrinks with what it shows
 // The moon opens the panel on a click and moves when dragged (a few pixels of wobble still count as a click)
 let press = null;
 $('#sb-orb').addEventListener('pointerdown', (e) => {
   press = { x: e.screenX, y: e.screenY, moved: false };
-  holding = true;
   $('#sb-orb').setPointerCapture(e.pointerId);
 });
 $('#sb-orb').addEventListener('pointermove', (e) => {
@@ -185,7 +185,6 @@ $('#sb-orb').addEventListener('pointermove', (e) => {
 $('#sb-orb').addEventListener('pointerup', () => {
   const dragged = press && press.moved;
   press = null;
-  holding = false;
   if (dragged) { api.dragEnd(); return; }
   awake(); height = 0; picking = false; api.expand(!state.expanded, 200);
 });

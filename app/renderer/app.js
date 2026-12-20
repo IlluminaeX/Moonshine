@@ -226,7 +226,7 @@ function renderParty(party) {
     el('div', { className: 'actions' }));
   const actions = head.querySelector('.actions');
   if (!host && party.status === 'in') {
-    const play = el('button', { textContent: 'Play' });
+    const play = el('button', { textContent: 'Join' });
     play.addEventListener('click', () => busy(play, 'Connecting…', () => arcade.play()));
     actions.append(play);
   }
@@ -1911,10 +1911,6 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
         name,
         el('div', { className: 'friend-summary', textContent: list.length || !isAccount ? summary : (account.online ? notHostingLabel(account) : 'Offline'), title: key.includes('@') ? key : '' })));
     const actions = el('div', { className: 'friend-actions' });
-    if (key === 'me') {
-      head.append(el('div', { className: 'friend-head-buttons' },
-        iconButton('gear', 'Your devices, and any device that isn’t tied to anyone yet', () => openClientsDialog('me', 'Your devices', list))));
-    }
     if (isAccount) {
       // Call and Message are small buttons beside the name; the rest wrap on their own row below
       const message = iconButton('message', `Send ${title} a quick message`, () => openChat(key));
@@ -1952,7 +1948,7 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
     const phoneTarget = phoneTargets[0] || null;
     // Every device the person has shows in one list: PCs first, then phones and TVs
     const rows = [...list.map(friendPcRow), ...phoneTargets.map(friendDeviceRow)];
-    const card = el('div', { className: `friend${online || (account && account.online) ? '' : ' away'}` },
+    const card = el('div', { className: `friend${online || (account && account.online) ? '' : ' away'}${key === 'me' ? ' mine' : ''}` },
       head,
       ...(actions.children.length ? [actions] : []),
       rows.length

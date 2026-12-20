@@ -81,7 +81,9 @@ function create() {
     title: 'Moonshine button',
     webPreferences: { preload: path.join(__dirname, '..', 'streambutton-preload.js'), backgroundThrottling: false },
   });
-  win.setIgnoreMouseEvents(true, { forward: true }); // only the moon and its panel take clicks (the page says when the mouse is over them)
+  // Only the moon and its panel take clicks: the window's shape is just those (the page sends the panel's), so the rest of it
+  // lets the stream underneath get every click. (Passing clicks through by watching the mouse did not work while the player held the mouse.)
+  win.setShape([{ x: WIN_W / 2 - SIZE / 2, y: WIN_H / 2 - SIZE / 2, width: SIZE, height: SIZE }]);
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   win.on('closed', () => { win = null; lastSent = ''; });
@@ -130,7 +132,7 @@ function tick() {
   if (win && !win.isDestroyed()) {
     if (!on) expanded = false;
     if (!on) {
-      if (win.isVisible()) { win.hide(); win.setIgnoreMouseEvents(true, { forward: true }); }
+      if (win.isVisible()) win.hide();
     } else {
       if (!dragFrom) win.setBounds(bounds()); // (while it is dragged the drag decides where it is)
       win.setAlwaysOnTop(true, 'screen-saver'); // a full-screen stream can pull itself back to the front (moveTop() could minimise it)
@@ -156,7 +158,12 @@ ipcMain.handle('streambutton:expand', (event, on, height) => {
   tick();
 });
 // Dragging the moon: the page sends how far the mouse has moved since the press (screen pixels)
-ipcMain.handle('streambutton:interactive', (event, on) => { if (mine(event)) win.setIgnoreMouseEvents(!on, { forward: true }); });
+ipcMain.handle('streambutton:shape', (event, rects) => {
+  if (!mine(event) || !Array.isArray(rects)) return;
+  const clean = rects.slice(0, 4).map((r) => ({ x: Math.round(Number(r.x)), y: Math.round(Number(r.y)), width: Math.round(Number(r.width)), height: Math.round(Number(r.height)) }))
+    .filter((r) => [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width > 0 && r.height > 0);
+  if (clean.length) win.setShape(clean);
+});
 ipcMain.handle('streambutton:drag', (event, dx, dy) => {
   if (!mine(event)) return;
   dragFrom = dragFrom || { ...currentSpot() };

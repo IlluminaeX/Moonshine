@@ -5913,10 +5913,10 @@ index 12928a9a..0263a0ab 100644
 +target_link_options(moonshine-capture PRIVATE -mwindows)
 diff --git a/tools/moonshine_capture.cpp b/tools/moonshine_capture.cpp
 new file mode 100644
-index 00000000..55dd332b
+index 00000000..70abacf4
 --- /dev/null
 +++ b/tools/moonshine_capture.cpp
-@@ -0,0 +1,283 @@
+@@ -0,0 +1,316 @@
 +/**
 + * @file tools/moonshine_capture.cpp
 + * @brief Moonshine: captures one window with Windows Graphics Capture for the host.
@@ -5986,6 +5986,7 @@ index 00000000..55dd332b
 +  std::mutex draw_lock;
 +  moonshine_share::scaler_t scaler;
 +  std::atomic<bool> closed {false};
++  std::atomic<ULONGLONG> last_frame_tick {0};  // Moonshine: when Windows last sent a picture of the window (0 = none yet)
 +  winrt::Direct3D11CaptureFramePool pool {nullptr};
 +  winrt::IDirect3DDevice uwp_device {nullptr};
 +  winrt::Windows::Graphics::SizeInt32 pool_size {0, 0};
@@ -6035,6 +6036,7 @@ index 00000000..55dd332b
 +    if (!frame) {
 +      return;
 +    }
++    last_frame_tick = GetTickCount64();
 +    auto content = frame.ContentSize();
 +    {
 +      std::lock_guard lock(draw_lock);
@@ -6162,34 +6164,65 @@ index 00000000..55dd332b
 +    item.Closed([](auto &&, auto &&) {
 +      closed = true;
 +    });
-+    pool_size = item.Size();
-+    pool = winrt::Direct3D11CaptureFramePool::CreateFreeThreaded(uwp_device, winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, pool_size);
-+    auto session = pool.CreateCaptureSession(item);
-+    pool.FrameArrived(on_frame);
-+    try {
-+      session.IsCursorCaptureEnabled(false);  // viewers see their own pointer
-+    } catch (...) {
-+    }
-+    try {
-+      if (winrt::ApiInformation::IsPropertyPresent(L"Windows.Graphics.Capture.GraphicsCaptureSession", L"IsBorderRequired")) {
-+        session.IsBorderRequired(false);
++    // Moonshine: starting the capture is a function, so a capture that goes quiet can be started again
++    winrt::GraphicsCaptureSession session {nullptr};
++    const bool can_nudge = winrt::ApiInformation::IsPropertyPresent(L"Windows.Graphics.Capture.GraphicsCaptureSession", L"IsBorderRequired");
++    auto begin = [&]() {
++      pool_size = item.Size();
++      pool = winrt::Direct3D11CaptureFramePool::CreateFreeThreaded(uwp_device, winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, pool_size);
++      session = pool.CreateCaptureSession(item);
++      pool.FrameArrived(on_frame);
++      try {
++        session.IsCursorCaptureEnabled(false);  // viewers see their own pointer
++      } catch (...) {
 +      }
-+    } catch (...) {
-+    }
-+    try {
-+      if (winrt::ApiInformation::IsPropertyPresent(L"Windows.Graphics.Capture.GraphicsCaptureSession", L"MinUpdateInterval")) {
-+        session.MinUpdateInterval(winrt::TimeSpan {10000000 / (std::max(fps, 10) * 2)});
++      try {
++        if (can_nudge) {
++          session.IsBorderRequired(false);
++        }
++      } catch (...) {
 +      }
-+    } catch (...) {
-+    }
-+    session.StartCapture();
++      try {
++        if (winrt::ApiInformation::IsPropertyPresent(L"Windows.Graphics.Capture.GraphicsCaptureSession", L"MinUpdateInterval")) {
++          session.MinUpdateInterval(winrt::TimeSpan {10000000 / (std::max(fps, 10) * 2)});
++        }
++      } catch (...) {
++      }
++      session.StartCapture();
++    };
++    begin();
 +    std::printf("ready\n");
 +    std::fflush(stdout);
 +
 +    // Until the window closes or the host stops
 +    // (every tenth of a second the newest picture is offered again, so a still window never looks frozen)
++    // Moonshine: Windows only sends a picture when the window changes, so a window that hasn't drawn yet (or
++    // a capture that died) leaves viewers on black. Ask Windows for a fresh picture, and as a last resort start over.
++    ULONGLONG started = GetTickCount64(), last_nudge = 0, last_restart = started;
 +    while (!closed && IsWindow(hwnd) && WaitForSingleObject(parent, 100) == WAIT_TIMEOUT) {
 +      push_latest();
++      ULONGLONG now = GetTickCount64(), seen = last_frame_tick;
++      if (!seen) {  // nothing has arrived yet
++        if (now - started > 500 && now - last_nudge > 1000 && can_nudge) {
++          last_nudge = now;
++          try {
++            session.IsBorderRequired(true);  // flipping this makes Windows send a new picture
++            session.IsBorderRequired(false);
++          } catch (...) {
++          }
++        }
++        if (now - last_restart > 3000) {
++          last_restart = now;
++          session.Close();
++          pool.Close();
++          begin();
++        }
++      } else if (now - seen > 10000 && now - last_restart > 10000) {  // it was sending, and has gone quiet for good
++        last_restart = now;
++        session.Close();
++        pool.Close();
++        begin();
++      }
 +    }
 +    session.Close();
 +    pool.Close();

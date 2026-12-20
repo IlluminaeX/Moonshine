@@ -8769,7 +8769,7 @@ index 23704cf9..bea44ef6 100755
              getClipboard(-1);
          }
 diff --git a/app/src/main/java/com/limelight/GameMenu.java b/app/src/main/java/com/limelight/GameMenu.java
-index 116894b9..b30d229f 100755
+index 116894b9..07ffbab4 100755
 --- a/app/src/main/java/com/limelight/GameMenu.java
 +++ b/app/src/main/java/com/limelight/GameMenu.java
 @@ -43,6 +43,8 @@ public class GameMenu implements Game.GameMenuCallbacks {
@@ -8946,7 +8946,7 @@ index 116894b9..b30d229f 100755
      }
  
      private void showServerCmd(ArrayList<String> serverCmds) {
-@@ -282,55 +284,129 @@ public class GameMenu implements Game.GameMenuCallbacks {
+@@ -282,55 +284,130 @@ public class GameMenu implements Game.GameMenuCallbacks {
  
          options.add(new MenuOption(getString(R.string.game_menu_cancel), null));
  
@@ -8966,6 +8966,7 @@ index 116894b9..b30d229f 100755
 +        log.setTextSize(14);
 +        log.setMaxLines(14);
 +        final android.widget.ScrollView scroll = new android.widget.ScrollView(themed);
++        scroll.setVerticalScrollBarEnabled(false); // Moonshine: no scrollbars anywhere
 +        scroll.addView(log);
 +        box.addView(scroll, new android.widget.LinearLayout.LayoutParams(-1, (int) (220 * themed.getResources().getDisplayMetrics().density)));
 +        final android.widget.EditText input = new android.widget.EditText(themed);
@@ -9104,10 +9105,10 @@ index 116894b9..b30d229f 100755
  
      @Override
 diff --git a/app/src/main/java/com/limelight/HelpActivity.java b/app/src/main/java/com/limelight/HelpActivity.java
-index ec170791..ad405839 100755
+index ec170791..cf88cb43 100755
 --- a/app/src/main/java/com/limelight/HelpActivity.java
 +++ b/app/src/main/java/com/limelight/HelpActivity.java
-@@ -1,118 +1,130 @@
+@@ -1,118 +1,131 @@
 -package com.limelight;
 -
 -import android.app.Activity;
@@ -9265,6 +9266,7 @@ index ec170791..ad405839 100755
 +        root.setBackgroundResource(R.drawable.moonshine_sky);
 +
 +        ScrollView scroll = new ScrollView(this);
++        scroll.setVerticalScrollBarEnabled(false); // Moonshine: no scrollbars anywhere
 +        LinearLayout content = new LinearLayout(this);
 +        content.setOrientation(LinearLayout.VERTICAL);
 +        content.setPadding(dp(20), dp(24), dp(20), dp(16));
@@ -11229,10 +11231,10 @@ index 5d30c10b..6c9e13b2 100755
          config.multiController = prefs.getBoolean(MULTI_CONTROLLER_PREF_STRING, DEFAULT_MULTI_CONTROLLER);
          config.usbDriver = prefs.getBoolean(USB_DRIVER_PREF_SRING, DEFAULT_USB_DRIVER);
 diff --git a/app/src/main/java/com/limelight/preferences/StreamSettings.java b/app/src/main/java/com/limelight/preferences/StreamSettings.java
-index 271351a6..15630a75 100755
+index 271351a6..85c77e50 100755
 --- a/app/src/main/java/com/limelight/preferences/StreamSettings.java
 +++ b/app/src/main/java/com/limelight/preferences/StreamSettings.java
-@@ -1,1104 +1,1148 @@
+@@ -1,1104 +1,1149 @@
 -package com.limelight.preferences;
 -
 -import static com.limelight.utils.ServerHelper.getActiveDisplay;
@@ -12740,6 +12742,7 @@ index 271351a6..15630a75 100755
 +            super.onViewCreated(view, savedInstanceState);
 +            setDivider(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
 +            setDividerHeight(0);
++            getListView().setVerticalScrollBarEnabled(false); // Moonshine: no scrollbars anywhere
 +            getListView().addOnChildAttachStateChangeListener(new androidx.recyclerview.widget.RecyclerView.OnChildAttachStateChangeListener() {
 +                @Override public void onChildViewAttachedToWindow(@NonNull View child) {
 +                    View card = child.findViewById(com.bytehamster.lib.preferencesearch.R.id.search_card);
@@ -13890,10 +13893,10 @@ index 00000000..de28ea24
 +}
 diff --git a/app/src/main/java/com/moonshine/CallService.java b/app/src/main/java/com/moonshine/CallService.java
 new file mode 100644
-index 00000000..fb668c3e
+index 00000000..72d3a6d1
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/CallService.java
-@@ -0,0 +1,127 @@
+@@ -0,0 +1,139 @@
 +package com.moonshine;
 +
 +import android.app.Notification;
@@ -13997,12 +14000,24 @@ index 00000000..fb668c3e
 +        }
 +        Notification n = build(this, s);
 +        // The microphone type needs the permission; without it the call only listens, so keep it going as a sync
-+        if (Build.VERSION.SDK_INT >= 30) {
-+            startForeground(ID, n, calls.hasMic() ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-+            startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
-+        } else {
-+            startForeground(ID, n);
++        // Moonshine: Android may refuse the microphone type (app not in front, permission just changed): try plain sync, then give up quietly instead of crashing
++        try {
++            if (Build.VERSION.SDK_INT >= 30) {
++                startForeground(ID, n, calls.hasMic() ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE : ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
++            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
++                startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
++            } else {
++                startForeground(ID, n);
++            }
++        } catch (RuntimeException e) {
++            try {
++                if (Build.VERSION.SDK_INT >= 30) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
++                else startForeground(ID, n);
++            } catch (RuntimeException again) {
++                running = false;
++                stopSelf();
++                return START_NOT_STICKY;
++            }
 +        }
 +        running = true;
 +        lastShown = text(s) + s.muted;
@@ -16190,10 +16205,10 @@ index 00000000..17e7ce8f
 +}
 diff --git a/app/src/main/java/com/moonshine/FriendsActivity.java b/app/src/main/java/com/moonshine/FriendsActivity.java
 new file mode 100644
-index 00000000..f2fef2e4
+index 00000000..616d3777
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/FriendsActivity.java
-@@ -0,0 +1,1995 @@
+@@ -0,0 +1,2075 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -16375,24 +16390,41 @@ index 00000000..f2fef2e4
 +
 +        PullScroll() {
 +            super(FriendsActivity.this);
++            setVerticalScrollBarEnabled(false);
++        }
++
++        /** True once the finger has dragged down far enough while the list is at its top (also after scrolling up to the top within the same touch). */
++        private boolean startsPull(android.view.MotionEvent e) {
++            int a = e.getActionMasked();
++            if (a == android.view.MotionEvent.ACTION_DOWN) {
++                pulling = false;
++                downY = getScrollY() == 0 ? e.getY() : Float.NaN;
++            } else if (a == android.view.MotionEvent.ACTION_MOVE && !pulling) {
++                if (getScrollY() != 0) downY = Float.NaN;
++                else if (Float.isNaN(downY) || e.getY() < downY) downY = e.getY(); // at the top: measure from the highest point reached
++                else if (e.getY() - downY > slop && m.signedIn()) {
++                    pulling = true;
++                    downY = e.getY();
++                    return true;
++                }
++            }
++            return false;
 +        }
 +
 +        @Override
 +        public boolean onInterceptTouchEvent(android.view.MotionEvent e) {
-+            int a = e.getActionMasked();
-+            if (a == android.view.MotionEvent.ACTION_DOWN) {
-+                downY = e.getY();
-+                pulling = false;
-+            } else if (a == android.view.MotionEvent.ACTION_MOVE && !pulling && getScrollY() == 0 && e.getY() - downY > slop && m.signedIn()) {
-+                pulling = true;
-+                downY = e.getY();
-+                return true;
-+            }
++            if (startsPull(e)) return true;
 +            return super.onInterceptTouchEvent(e);
 +        }
 +
 +        @Override
 +        public boolean onTouchEvent(android.view.MotionEvent e) {
++            if (!pulling && startsPull(e)) { // the list was already scrolling by itself: let go of it and take over
++                android.view.MotionEvent cancel = android.view.MotionEvent.obtain(e);
++                cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
++                super.onTouchEvent(cancel);
++                cancel.recycle();
++            }
 +            if (!pulling) return super.onTouchEvent(e);
 +            View body = getChildAt(0);
 +            switch (e.getActionMasked()) {
@@ -16587,6 +16619,17 @@ index 00000000..f2fef2e4
 +        t.setTextColor(color);
 +        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
 +        return t;
++    }
++
++    /** A TV has no swipe: its Refresh button does what pulling the list down does on a phone (and the PC app's Refresh button). */
++    private void tvRefresh(Runnable refresh) {
++        if (!Tv.is(this) || !m.signedIn()) return;
++        Button b = button("Refresh", false, v -> {
++            refresh.run();
++            toast("Looking again…");
++        });
++        b.setContentDescription("Refresh");
++        addSpaced(content, b, 8);
 +    }
 +
 +    private Button button(String label, boolean primary, View.OnClickListener onClick) {
@@ -17171,6 +17214,7 @@ index 00000000..f2fef2e4
 +    private void renderFriendsTab(JSONObject guest) {
 +        renderHeader("Friends", m.signedIn() ? "Your PCs and the people you play with." : "Connect to a PC you were invited to.");
 +        if (Tv.is(this) && m.signedIn()) addSpaced(content, text(CallUi.TV_NOTE, 13, MUTED, false), 6);
++        tvRefresh(m::checkFriends);
 +        renderTransfersBanner();
 +        if (guest != null) renderGuest(guest);
 +        if (!m.signedIn()) {
@@ -17320,16 +17364,63 @@ index 00000000..f2fef2e4
 +            String s = friend == null ? "" : friend.optString("status");
 +            if ("incoming".equals(s) || "outgoing".equals(s)) count++;
 +        }
-+        if (count == 0) return;
-+        addSpaced(content, label("Friend requests (" + count + ")"), 22);
-+        LinearLayout c = card();
-+        addSpaced(content, c, 8);
++        if (count == 0) {
++            if (requestsDialog != null) requestsDialog.dismiss();
++            return;
++        }
++        // Like the PC app: a Requests button with the number waiting in a red circle; the list opens from it
++        int incoming = 0;
++        for (int i = 0; i < list.length(); i++) {
++            JSONObject friend = list.optJSONObject(i);
++            if (friend != null && "incoming".equals(friend.optString("status"))) incoming++;
++        }
++        FrameLayout holder = new FrameLayout(this);
++        holder.addView(button("Requests", false, v -> openRequests()), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++        if (incoming > 0) {
++            TextView badge = text(String.valueOf(incoming), 12, 0xFFFFFFFF, true);
++            badge.setGravity(Gravity.CENTER);
++            badge.setMinWidth(dp(22));
++            badge.setMinHeight(dp(22));
++            badge.setPadding(dp(6), 0, dp(6), 0);
++            android.graphics.drawable.GradientDrawable red = new android.graphics.drawable.GradientDrawable();
++            red.setColor(0xFFF23F42);
++            red.setCornerRadius(dp(11));
++            badge.setBackground(red);
++            FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL);
++            bl.rightMargin = dp(18);
++            holder.addView(badge, bl);
++        }
++        addSpaced(content, holder, 14);
++        if (requestsDialog != null) fillRequests(requestsBox, list);
++    }
++
++    private android.app.Dialog requestsDialog;
++    private LinearLayout requestsBox;
++
++    private void openRequests() {
++        JSONObject f = m.friends();
++        JSONArray list = f == null ? null : f.optJSONArray("friends");
++        if (list == null || requestsDialog != null) return;
++        requestsBox = new LinearLayout(this);
++        requestsBox.setOrientation(LinearLayout.VERTICAL);
++        requestsBox.setPadding(dp(20), dp(8), dp(20), dp(8));
++        fillRequests(requestsBox, list);
++        ScrollView sv = new ScrollView(this);
++        sv.setVerticalScrollBarEnabled(false);
++        sv.addView(requestsBox);
++        requestsDialog = new AlertDialog.Builder(this, R.style.MoonshineDialog).setTitle("Friend requests").setView(sv).setNegativeButton("Close", null).show();
++        requestsDialog.setOnDismissListener(d -> requestsDialog = null);
++    }
++
++    /** The waiting requests (people who want to be friends first, then the ones you sent). */
++    private void fillRequests(LinearLayout box, JSONArray list) {
++        box.removeAllViews();
 +        for (String status : new String[] { "incoming", "outgoing" }) {
 +            for (int i = 0; i < list.length(); i++) {
 +                JSONObject friend = list.optJSONObject(i);
 +                if (friend == null || !status.equals(friend.optString("status"))) continue;
-+                if (status.equals("incoming")) renderIncoming(c, friend);
-+                else renderOutgoing(c, friend);
++                if (status.equals("incoming")) renderIncoming(box, friend);
++                else renderOutgoing(box, friend);
 +            }
 +        }
 +    }
@@ -17733,6 +17824,7 @@ index 00000000..f2fef2e4
 +
 +    private void renderArcadeTab() {
 +        renderHeader("Arcade", "Join a party and play together.");
++        tvRefresh(() -> m.run(m.arcade::refresh));
 +        String err = m.arcade.error();
 +        if (!err.isEmpty()) addSpaced(content, text(err, 14, ACCENT, false), 8);
 +        JSONObject party = m.arcade.party();
@@ -17828,10 +17920,10 @@ index 00000000..f2fef2e4
 +            addSpaced(c, text("Waiting for " + (hostName.isEmpty() ? "the host" : hostName) + " to let you in…", 15, TEXT, false), 10);
 +        }
 +        LinearLayout r = row();
-+        if (!pending) r.addView(button("Play", true, v -> playParty()));
++        if (!pending) r.addView(button("Join", true, v -> playParty()));
 +        if (!pending) r.addView(gap(8));
 +        if (!pending && !Tv.is(this) && !m.myTvs().isEmpty()) {
-+            r.addView(button("Play on TV", false, v -> m.playPartyOnTv(this, game)));
++            r.addView(button("Join on TV", false, v -> m.playPartyOnTv(this, game)));
 +            r.addView(gap(8));
 +        }
 +        Button voice = pending ? null : CallUi.partyButton(this);
@@ -17892,6 +17984,7 @@ index 00000000..f2fef2e4
 +        arcadeChatLog = new LinearLayout(this);
 +        arcadeChatLog.setOrientation(LinearLayout.VERTICAL);
 +        arcadeChatScroll = new android.widget.ScrollView(this);
++        arcadeChatScroll.setVerticalScrollBarEnabled(false);
 +        arcadeChatScroll.addView(arcadeChatLog);
 +        addSpaced(c, arcadeChatScroll, 8);
 +        arcadeChatScroll.getLayoutParams().height = dp(Tv.is(this) ? 200 : 180);
@@ -18156,6 +18249,8 @@ index 00000000..f2fef2e4
 +                    if (fresh != null && fresh.serverCert == null) fresh.serverCert = computer.serverCert;
 +                    if (fresh != null) computer = fresh;
 +                    app = Connect.findApp(this, b, computer, appName);
++                    // Moonshine: a shared window or an unknown name has no app of its own: join the shared screen instead of opening the app list
++                    if (app == null) app = Connect.findApp(this, b, computer, "Desktop");
 +                }
 +            } catch (IOException e) {
 +                error = e.getMessage();
@@ -21285,10 +21380,10 @@ index 00000000..59fc01f7
 +}
 diff --git a/app/src/main/java/com/moonshine/Sheet.java b/app/src/main/java/com/moonshine/Sheet.java
 new file mode 100644
-index 00000000..c67bb058
+index 00000000..bd0251e0
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Sheet.java
-@@ -0,0 +1,400 @@
+@@ -0,0 +1,401 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -21373,6 +21468,7 @@ index 00000000..c67bb058
 +                super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(room, MeasureSpec.AT_MOST));
 +            }
 +        };
++        scroll.setVerticalScrollBarEnabled(false);
 +        scroll.addView(list);
 +        panel.scroll = scroll;
 +        panel.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -22194,10 +22290,10 @@ index 00000000..d8653983
 +}
 diff --git a/app/src/main/java/com/moonshine/TransfersActivity.java b/app/src/main/java/com/moonshine/TransfersActivity.java
 new file mode 100644
-index 00000000..8772dc9c
+index 00000000..4e1c4b5b
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/TransfersActivity.java
-@@ -0,0 +1,219 @@
+@@ -0,0 +1,220 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -22241,6 +22337,7 @@ index 00000000..8772dc9c
 +        super.onCreate(savedInstanceState);
 +        m = Moonshine.get(this);
 +        ScrollView scroll = new ScrollView(this);
++        scroll.setVerticalScrollBarEnabled(false);
 +        scroll.setFillViewport(true);
 +        content = new LinearLayout(this);
 +        content.setOrientation(LinearLayout.VERTICAL);
@@ -37437,10 +37534,10 @@ index 00000000..594d40ce
 +    </com.google.android.material.card.MaterialCardView>
 +</RelativeLayout>
 diff --git a/app/src/main/res/layout/app_grid_view.xml b/app/src/main/res/layout/app_grid_view.xml
-index e6a1ba65..ea811acd 100755
+index e6a1ba65..f928ab3b 100755
 --- a/app/src/main/res/layout/app_grid_view.xml
 +++ b/app/src/main/res/layout/app_grid_view.xml
-@@ -1,12 +1,15 @@
+@@ -1,12 +1,16 @@
 -<?xml version="1.0" encoding="utf-8"?>
 -<GridView xmlns:android="http://schemas.android.com/apk/res/android"
 -    android:id="@+id/fragmentView"
@@ -37459,6 +37556,7 @@ index e6a1ba65..ea811acd 100755
 +    android:id="@+id/fragmentView"
 +    android:layout_width="fill_parent"
 +    android:layout_height="fill_parent"
++    android:scrollbars="none"
 +    android:numColumns="auto_fit"
 +    android:columnWidth="170dp"
 +    android:stretchMode="spacingWidthUniform"
@@ -37470,10 +37568,10 @@ index e6a1ba65..ea811acd 100755
 +    android:paddingTop="4dp"
 +    android:gravity="center"/>
 diff --git a/app/src/main/res/layout/app_grid_view_small.xml b/app/src/main/res/layout/app_grid_view_small.xml
-index a60e9900..a739077a 100755
+index a60e9900..9f2d7f86 100755
 --- a/app/src/main/res/layout/app_grid_view_small.xml
 +++ b/app/src/main/res/layout/app_grid_view_small.xml
-@@ -1,12 +1,15 @@
+@@ -1,12 +1,16 @@
 -<?xml version="1.0" encoding="utf-8"?>
 -<GridView xmlns:android="http://schemas.android.com/apk/res/android"
 -    android:id="@+id/fragmentView"
@@ -37492,6 +37590,7 @@ index a60e9900..a739077a 100755
 +    android:id="@+id/fragmentView"
 +    android:layout_width="fill_parent"
 +    android:layout_height="fill_parent"
++    android:scrollbars="none"
 +    android:numColumns="auto_fit"
 +    android:columnWidth="110dp"
 +    android:stretchMode="spacingWidthUniform"
@@ -37505,13 +37604,13 @@ index a60e9900..a739077a 100755
 diff --git a/app/src/main/res/layout/pc_grid_view.xml b/app/src/main/res/layout/app_grid_view_tv.xml
 old mode 100755
 new mode 100644
-similarity index 54%
+similarity index 52%
 rename from app/src/main/res/layout/pc_grid_view.xml
 rename to app/src/main/res/layout/app_grid_view_tv.xml
-index 542eeeeb..f4e56662
+index 542eeeeb..334dc9ad
 --- a/app/src/main/res/layout/pc_grid_view.xml
 +++ b/app/src/main/res/layout/app_grid_view_tv.xml
-@@ -1,13 +1,20 @@
+@@ -1,13 +1,21 @@
 -<?xml version="1.0" encoding="utf-8"?>
 -<GridView xmlns:android="http://schemas.android.com/apk/res/android"
 -    android:id="@+id/fragmentView"
@@ -37531,6 +37630,7 @@ index 542eeeeb..f4e56662
 +    android:id="@+id/fragmentView"
 +    android:layout_width="fill_parent"
 +    android:layout_height="fill_parent"
++    android:scrollbars="none"
 +    android:numColumns="auto_fit"
 +    android:columnWidth="168dp"
 +    android:stretchMode="spacingWidthUniform"

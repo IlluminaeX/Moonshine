@@ -169,11 +169,10 @@
     <section id="tab-friends" class="page active">
       <header>
         <h1>Friends</h1>
-        <div class="actions"><button id="refreshFriends" class="secondary">Refresh</button></div>
+        <div class="actions"><button id="requestsBtn" class="secondary hidden" aria-haspopup="dialog">Requests <span id="requestsCount" class="requests-count"></span></button><button id="refreshFriends" class="secondary">Refresh</button></div>
       </header>
       <p class="hint">Your PCs and your friends’ PCs. Add friends by username. Press Play on a PC to stream it into this tab.</p>
       <div id="friendAccount" class="panel friend-account"></div>
-      <div id="friendRequests" class="friend-requests hidden"></div>
       <div id="friends" class="friends"></div>
     </section>
 
@@ -302,6 +301,15 @@
 </section>
 
 <div id="toast" class="toast" role="status"></div>
+
+<!-- Friend requests (the Requests button on the Friends tab) -->
+<div id="requestsDialog" class="overlay hidden">
+  <div class="dialog requests-dialog">
+    <button type="button" id="requestsClose" class="dialog-x" aria-label="Close">✕</button>
+    <h2>Friend requests</h2>
+    <div id="friendRequests" class="friend-requests"></div>
+  </div>
+</div>
 
 <!-- A friend's nickname -->
 <div id="nickDialog" class="overlay hidden">
@@ -626,6 +634,9 @@
     renderFriends(data);
     if (currentTab === 'friends' && onHome()) listTimer = setTimeout(loadFriends, 15000);
   }
+  $('requestsBtn').onclick = () => $('requestsDialog').classList.remove('hidden');
+  $('requestsClose').onclick = () => $('requestsDialog').classList.add('hidden');
+  $('requestsDialog').onclick = (e) => { if (e.target.id === 'requestsDialog') $('requestsDialog').classList.add('hidden'); };
   $('refreshFriends').onclick = () => busy($('refreshFriends'), 'Refreshing…', loadFriends);
 
   /** Your account: pick a username first, then add friends by theirs (the PC app's account card). */
@@ -682,7 +693,12 @@
     if (view === requestsView) return;
     requestsView = view;
     const box = $('friendRequests');
-    box.classList.toggle('hidden', !list.length);
+    // The Requests button shows how many wait for an answer; the list is in its dialog
+    const incoming = list.filter((r) => r.status === 'incoming').length;
+    $('requestsBtn').classList.toggle('hidden', !list.length);
+    $('requestsCount').textContent = incoming || '';
+    $('requestsCount').classList.toggle('hidden', !incoming);
+    if (!list.length) $('requestsDialog').classList.add('hidden');
     box.replaceChildren(...list.map((r) => {
       const row = el('div', { className: 'friend-request' }, avatarFor(r.username, r.username),
         el('div', { className: 'friend-request-text' },
@@ -869,7 +885,7 @@
         host ? el('div', { className: 'sub' }, 'Code: ', el('span', { className: 'arcade-code-big', textContent: party.code })) : ''),
       actions);
     if (!host && party.status === 'in') {
-      const play = el('button', { type: 'button', textContent: 'Play' });
+      const play = el('button', { type: 'button', textContent: 'Join' });
       play.addEventListener('click', playParty);
       actions.append(play);
     }

@@ -2,6 +2,22 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.7.6.1",
+      "new": [
+        "Test version: share one window with your own devices (phone, TV, other PCs) and check it keeps showing when something covers it.",
+        "On the phone, TV and the web page, friend requests are now behind a Requests button with a red number, like on the PC. The TV also has a Refresh button.",
+        "Your own card on the Friends tab has no buttons and always shows a dashed outline."
+      ],
+      "fixes": [
+        "Pull down to refresh on the phone now works whenever you are at the top of the list, and no scrollbars show any more.",
+        "The Moonshine button over a stream is clickable again on the PC.",
+        "A shared window that starts out black now asks Windows for a picture, and starts again if it goes quiet.",
+        "The same phone or TV no longer shows up twice after you reinstall Moonshine on it.",
+        "In a party, the Play button is now Join, and it goes straight into the shared screen instead of opening the app list.",
+        "Joining party voice on the phone no longer closes the app if Android refuses the microphone service."
+      ]
+    },
+    {
       "version": "0.9.7.6",
       "new": [
         "On the phone, the quick menu now has the advanced buttons on the same screen, and you can drag any sheet down to close it.",

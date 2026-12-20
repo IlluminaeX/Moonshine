@@ -900,6 +900,7 @@ body.prompt.compact .actions button { padding: 5px 12px; font-size: 12px; }
   animation: pop-in 0.3s var(--ease);
 }
 .friend.away { opacity: 0.6; }
+.friend.mine { outline: 2px dashed var(--accent); outline-offset: -4px; } /* your own card: where your own devices are, and where files are dropped to send them */
 .friend-head { display: flex; align-items: center; gap: 12px; }
 .friend .avatar {
   width: 42px;
@@ -982,7 +983,7 @@ body.prompt.compact .actions button { padding: 5px 12px; font-size: 12px; }
 .friend-requests { display: flex; flex-direction: column; gap: 8px; }
 .requests-dialog { width: min(460px, 100%); }
 .requests-dialog h2 { margin: 0 0 14px; }
-.requests-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 4px; padding: 0 5px; border-radius: 999px; background: var(--button); color: #fff; font-size: 11px; font-weight: 750; }
+.requests-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 4px; padding: 0 5px; border-radius: 999px; background: #f23f42; color: #fff; font-size: 11px; font-weight: 750; } /* a red ping, like Discord */
 .requests-count.hidden { display: none; }
 .friend-request { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); animation: pop-in 0.25s var(--ease); }
 .friend-request .avatar { width: 34px; height: 34px; border-radius: 28%; display: grid; place-items: center; font-weight: 750; color: #fff; flex-shrink: 0; }
