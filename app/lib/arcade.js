@@ -16,6 +16,7 @@ const BEAT_MS = 60 * 1000;
 const CHAT_KEEP = 100;
 
 let deps = null;
+let opening = false; // a party is being opened: don't take it for a leftover
 let hosted = null; // { id, code, appUuid, appName } while this PC hosts a party
 let beatTimer = null;
 let windowTimer = null;
@@ -45,6 +46,12 @@ async function refresh() {
     return mine; // offline for a moment: keep what we knew
   }
   if (hosted && (!mine || mine.role !== 'host' || mine.id !== hosted.id)) await forgetHosted();
+  // A party this account hosts but this app knows nothing about (Moonshine was restarted): its shared window is gone,
+  // so guests would see the whole PC. Close it.
+  if (!opening && !hosted && mine && mine.role === 'host') {
+    await service.closeParty().catch(() => {});
+    mine = null;
+  }
   if (!mine) stopChat();
   else if (mine.status === 'in' && chat.party !== mine.id) startChat(mine.id);
   await dropGoneMembers();
@@ -58,6 +65,7 @@ async function state() {
   return {
     signedIn: service.signedIn(),
     party: mine,
+    hosting: hosted ? { hwnd: hosted.hwnd, name: hosted.appName } : null,
     chat: localChat(),
     username: service.username(),
   };
@@ -106,16 +114,19 @@ async function open(opts) {
   if (win) await deps.apollo.setWindowShare(win.hwnd);
   const name = win ? win.title : app.name;
   let res;
+  opening = true;
   try {
     res = await service.openParty({
       title: String(opts.title || '').trim() || name, game: name, maxPlayers: Number(opts.maxPlayers) || 3,
       visibility: opts.visibility === 'private' ? 'private' : 'public', askFirst: Boolean(opts.askFirst),
     });
   } catch (err) {
+    opening = false;
     if (win) await deps.apollo.setWindowShare(0).catch(() => {});
     throw err;
   }
   hosted = { id: res.id, code: res.code, appUuid: app.uuid, appName: name, hwnd: win ? win.hwnd : 0 };
+  opening = false;
   if (win) watchWindow();
   clearInterval(beatTimer);
   beatTimer = setInterval(() => service.beatParty().catch(() => {}), BEAT_MS);
@@ -172,38 +183,67 @@ async function limitKnownMembers() {
   }
 }
 
-/** A shared window that closes ends the party: guests would be looking at black. */
+const WINDOW_GONE_MS = 2 * 60 * 1000; // how long a closed window may stay closed before the party ends
+
+/** The shared window closes: guests see black while the host picks another (Change window), up to two minutes. */
 function watchWindow() {
   clearInterval(windowTimer);
+  let goneSince = 0;
   windowTimer = setInterval(async () => {
     if (!hosted || !hosted.hwnd) return clearInterval(windowTimer);
     const res = await deps.apollo.windows().catch(() => null);
     if (!res) return; // host busy for a moment
-    if (res.share !== hosted.hwnd || !(res.windows || []).some((w) => w.hwnd === hosted.hwnd)) {
-      deps.say('The shared window closed, so the party ended.');
+    if ((res.windows || []).some((w) => w.hwnd === hosted.hwnd)) {
+      goneSince = 0;
+      if (res.share !== hosted.hwnd) await deps.apollo.setWindowShare(hosted.hwnd).catch(() => {}); // never leave it on the whole PC
+      return;
+    }
+    if (!goneSince) {
+      goneSince = Date.now();
+      deps.say('The shared window closed. Pick another one with Change window within 2 minutes, or the party ends.');
+    } else if (Date.now() - goneSince > WINDOW_GONE_MS) {
+      deps.say('No window was shared for 2 minutes, so the party ended.');
       close().catch(() => {});
     }
   }, 4000);
 }
 
-/** The party goes on, but people in it see the whole PC again (still with a controller only). */
-async function stopWindowShare() {
-  if (!hosted || !hosted.hwnd) return;
-  await deps.apollo.setWindowShare(0).catch(() => {});
-  clearInterval(windowTimer);
-  hosted.hwnd = 0;
+/** Share a different window with the party, without ending it. */
+async function changeWindow(hwnd) {
+  if (!hosted || !hosted.hwnd) throw new Error('This party isn’t sharing a window.');
+  const win = ((await deps.apollo.windows().catch(() => ({}))).windows || []).find((w) => w.hwnd === Number(hwnd));
+  if (!win) throw new Error('That window closed. Choose another.');
+  await deps.apollo.setWindowShare(win.hwnd);
+  const oldName = hosted.appName;
+  hosted.hwnd = win.hwnd;
+  hosted.appName = win.title;
+  watchWindow();
+  // The list shows the window's name; a title the host typed themselves stays
+  const keepTitle = mine && mine.title !== oldName;
+  await service.updateParty(keepTitle ? { game: win.title } : { game: win.title, title: win.title }).catch(() => {});
+  await refresh();
+  return state();
 }
 
+/** Without its window there is nothing safe to show: the party ends (guests are removed first). */
+async function stopWindowShare() {
+  if (!hosted || !hosted.hwnd) return;
+  deps.say('Window sharing stopped, so the party ended.');
+  await close();
+}
+
+/** Guests are removed BEFORE the window share ends, so nobody ever sees the whole PC. */
 async function forgetHosted() {
-  if (hosted && hosted.hwnd) await deps.apollo.setWindowShare(0).catch(() => {});
   clearInterval(windowTimer);
-  hosted = null;
   clearInterval(beatTimer);
+  const hwnd = hosted && hosted.hwnd;
+  hosted = null;
   await unpairGuests();
+  if (hwnd) await deps.apollo.setWindowShare(0).catch(() => {});
 }
 
 async function close() {
-  if (hosted) await service.closeParty().catch(() => {});
+  if (hosted || (mine && mine.role === 'host')) await service.closeParty().catch(() => {});
   await forgetHosted();
   await refresh();
   return state();
@@ -363,5 +403,5 @@ async function shutdown() {
 
 module.exports = {
   init, state, parties, open, close, answer, kick, mute, localParty, localChat, join, leave, play, report, say,
-  memberOk, live, memberSettings, rememberDevice, onMessage, shutdown, hostedParty: () => hosted, stopWindowShare,
+  memberOk, live, memberSettings, rememberDevice, onMessage, shutdown, hostedParty: () => hosted, stopWindowShare, changeWindow,
 };

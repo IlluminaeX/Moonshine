@@ -2,6 +2,19 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.7.6.2",
+      "new": [
+        "Choosing a window to share now shows live pictures of every window, like Discord, when you open a party or invite a friend.",
+        "Change window: switch which window a party sees without ending the party."
+      ],
+      "fixes": [
+        "Closing a party now removes everyone first, so nobody can see your whole PC.",
+        "Close party works again after Moonshine restarts, and a leftover party closes by itself.",
+        "If the shared window closes, the party waits 2 minutes for you to pick another before it ends.",
+        "The host now writes which way a shared window is filmed to its log, to track down the freezing when another app is in front."
+      ]
+    },
+    {
       "version": "0.9.7.6.1",
       "new": [
         "Test version: share one window with your own devices (phone, TV, other PCs) and check it keeps showing when something covers it.",

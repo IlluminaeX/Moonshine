@@ -498,6 +498,15 @@ button.icon { padding: 7px 13px; font-size: 16px; }
 .app-card-actions .icon-button.danger:hover { background: rgb(255 123 143 / 0.15); }
 
 /* ---- Dialogs ---- */
+.window-dialog { width: min(860px, 94vw); max-height: 86vh; display: flex; flex-direction: column; }
+.window-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; overflow-y: auto; padding: 4px; margin: 10px 0; scrollbar-width: none; }
+.window-card { display: flex; flex-direction: column; gap: 8px; padding: 8px; text-align: left; background: rgb(255 255 255 / 0.03); border: 1px solid var(--border); border-radius: 12px; cursor: pointer; }
+.window-card:hover, .window-card:focus-visible { border-color: var(--accent); background: rgb(255 255 255 / 0.06); }
+.window-thumb { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #0b0709; border-radius: 8px; }
+.window-thumb.empty { visibility: hidden; }
+.window-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.window-icon { width: 18px; height: 18px; flex: none; }
+.window-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .overlay {
   position: fixed;
   inset: 0;

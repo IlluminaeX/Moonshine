@@ -184,6 +184,7 @@ const declineCall = (id) => call('POST', '/call/decline', { call: id });
 const openParty = (p) => call('POST', '/party', p);
 const beatParty = () => call('POST', '/party/beat', {});
 const closeParty = () => call('POST', '/party/close', {});
+const updateParty = (p) => call('POST', '/party/update', p);
 const parties = () => call('GET', '/parties');
 const myParty = () => call('GET', '/party');
 const joinParty = (sel) => call('POST', '/party/join', sel);
@@ -211,6 +212,6 @@ module.exports = {
   hubTicket, tunnelOffer, tunnelAnswer, tunnelRelay, turnCredentials, SERVICE_URL,
   createInvite, listInvites, revokeInvite, endInvite, redeemInvite,
   startCall, inviteToCall, declineCall,
-  openParty, beatParty, closeParty, parties, myParty, joinParty, leaveParty, answerParty, kickParty, muteParty, reportParty,
+  openParty, beatParty, closeParty, updateParty, parties, myParty, joinParty, leaveParty, answerParty, kickParty, muteParty, reportParty,
   username: () => store.get('serviceUsername') || '',
 };

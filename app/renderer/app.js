@@ -241,6 +241,14 @@ function renderParty(party) {
   if (voice) actions.append(voice);
   const leave = el('button', { className: 'secondary', textContent: host ? 'Close party' : 'Leave' });
   leave.addEventListener('click', () => busy(leave, '…', async () => { await (host ? arcade.close() : arcade.leave()); refreshArcade(); }));
+  if (host && arcadeState.hosting && arcadeState.hosting.hwnd) {
+    const change = el('button', { className: 'secondary', textContent: 'Change window' });
+    change.addEventListener('click', async () => {
+      const hwnd = await pickWindow({ title: 'Share a different window', hint: 'Everyone in the party switches to it. Nobody sees your whole PC.' });
+      if (hwnd) busy(change, '…', async () => { arcadeState = await arcade.changeWindow(hwnd); refreshArcade(); });
+    });
+    actions.append(change);
+  }
   actions.append(leave);
 
   const people = [];
@@ -321,33 +329,81 @@ arcade.onChat((m) => {
 arcade.onCode((code) => { $('#arcade-code').value = code; });
 arcade.onChanged(() => { if ($('#tab-arcade').classList.contains('active')) refreshArcade(); });
 
-/** Ask what an invited friend gets to see. Resolves to a window handle, 0 for the whole PC, null if cancelled. */
-function pickInviteWindow(name, windows) {
+/**
+ * Choose a window to share, from small live pictures of every window (like Discord's picker).
+ * Resolves to a window handle, 0 for the whole PC (only when `whole` names that button), or null if cancelled.
+ */
+let pickedWindowTitle = ''; // the name of the window pickWindow last returned
+function pickWindow({ title, hint = '', whole = '' }) {
   return new Promise((resolve) => {
-    const dialog = $('#invite-dialog');
-    $('#invite-who').textContent = name;
-    $('#invite-window').replaceChildren(el('option', { value: '0', textContent: 'My whole PC' }),
-      ...windows.map((w) => el('option', { value: String(w.hwnd), textContent: `${w.title.slice(0, 50)} (${w.process})` })));
-    const done = (value) => { dialog.classList.add('hidden'); resolve(value); };
-    $('#invite-send').onclick = () => done(Number($('#invite-window').value));
-    $('#invite-cancel').onclick = () => done(null);
+    const dialog = $('#window-dialog');
+    const grid = $('#window-grid');
+    const wholeButton = $('#window-whole');
+    $('#window-title').textContent = title;
+    $('#window-hint').textContent = hint;
+    wholeButton.textContent = whole;
+    wholeButton.classList.toggle('hidden', !whole);
+    grid.replaceChildren();
+    const cards = new Map();
+    let timer = 0;
+    let closed = false;
+    const done = (value) => { closed = true; clearTimeout(timer); dialog.classList.add('hidden'); resolve(value); };
+    const paint = async () => {
+      let list;
+      try { list = await window.moonshine.windows.previews(); } catch (err) {
+        if (!cards.size) { toast(errorText(err)); done(null); return; }
+        list = null;
+      }
+      if (closed) return;
+      if (list) {
+        const seen = new Set(list.map((w) => w.hwnd));
+        for (const w of list) {
+          let card = cards.get(w.hwnd);
+          if (!card) {
+            card = el('button', { type: 'button', className: 'window-card' }, el('img', { className: 'window-thumb', alt: '' }),
+              el('span', { className: 'window-name' }, el('img', { className: 'window-icon', alt: '' }), el('span', { className: 'window-label' })));
+            card.addEventListener('click', () => { pickedWindowTitle = card.querySelector('.window-label').textContent; done(w.hwnd); });
+            cards.set(w.hwnd, card);
+            grid.append(card);
+          }
+          const thumb = card.querySelector('.window-thumb');
+          if (w.thumb) thumb.src = w.thumb;
+          thumb.classList.toggle('empty', !w.thumb);
+          const icon = card.querySelector('.window-icon');
+          if (w.icon) icon.src = w.icon;
+          icon.classList.toggle('hidden', !w.icon);
+          card.querySelector('.window-label').textContent = w.title;
+          card.title = `${w.title} (${w.process})`;
+        }
+        for (const [hwnd, card] of cards) if (!seen.has(hwnd)) { card.remove(); cards.delete(hwnd); }
+        $('#window-empty').classList.toggle('hidden', cards.size > 0);
+      }
+      timer = setTimeout(paint, 1500);
+    };
+    wholeButton.onclick = () => done(0);
+    $('#window-cancel').onclick = () => done(null);
     dialog.classList.remove('hidden');
+    paint();
   });
 }
+
+/** Ask what an invited friend gets to see. Resolves to a window handle, 0 for the whole PC, null if cancelled. */
+const pickInviteWindow = (name) => pickWindow({
+  title: `Invite ${name}`,
+  hint: 'Pick one window to share: they see only it and get a controller. Or share your whole PC.',
+  whole: 'Share my whole PC',
+});
 
 // Opening a party
 async function showArcadeCreate() {
   const apps = ((await window.moonshine.apollo.getApps().catch(() => ({ apps: [] }))) || {}).apps || [];
-  const windows = await window.moonshine.windows.list().catch(() => []);
+  arcadeWindow = null;
   // Whole PC first and chosen, like a normal stream; the Desktop entry is what streams it
   const desktop = apps.find((a) => a.name === 'Desktop');
   const others = apps.filter((a) => a !== desktop);
   const groups = [...(desktop ? [el('option', { value: desktop.uuid, textContent: 'My whole PC' })] : []),
     ...(others.length ? [el('optgroup', { label: 'Games and apps' }, ...others.map((a) => el('option', { value: a.uuid, textContent: a.name })))] : [])];
-  if (windows.length) {
-    groups.push(el('optgroup', { label: 'Just one window (everyone who joins sees only it)' },
-      ...windows.map((w) => el('option', { value: 'win:' + w.hwnd, textContent: `${w.title.slice(0, 50)} (${w.process})` }))));
-  }
+  groups.push(el('option', { value: 'window', textContent: 'Just one window… (everyone who joins sees only it)' }));
   $('#arcade-app').replaceChildren(...groups);
   $('#arcade-app').selectedIndex = 0;
   const players = $('#arcade-players');
@@ -356,13 +412,28 @@ async function showArcadeCreate() {
   $('#arcade-players-warning').classList.add('hidden');
   $('#arcade-create').classList.remove('hidden');
 }
+// Choosing "Just one window" opens the picker right away; the choice is kept in arcadeWindow
+let arcadeWindow = null;
+$('#arcade-app').addEventListener('change', async () => {
+  const select = $('#arcade-app');
+  if (select.value !== 'window') return;
+  const hwnd = await pickWindow({ title: 'Share one window', hint: 'Everyone who joins sees only this window and gets a controller.' });
+  const option = select.querySelector('option[value="window"]');
+  if (hwnd) {
+    arcadeWindow = hwnd;
+    option.textContent = `One window: ${pickedWindowTitle.slice(0, 50)}`;
+  } else {
+    select.selectedIndex = 0;
+  }
+});
 $('#arcade-new').addEventListener('click', () => showArcadeCreate().catch((err) => toast(errorText(err))));
 $('#arcade-create-cancel').addEventListener('click', () => $('#arcade-create').classList.add('hidden'));
 $('#arcade-players').addEventListener('change', () => $('#arcade-players-warning').classList.toggle('hidden', Number($('#arcade-players').value) <= 4));
 $('#arcade-open').addEventListener('click', (e) => busy(e.currentTarget, 'Opening…', async () => {
   const picked = $('#arcade-app').value;
-  const hwnd = picked.startsWith('win:') ? Number(picked.slice(4)) : 0;
-  const appUuid = hwnd ? '' : picked;
+  const hwnd = picked === 'window' ? arcadeWindow || 0 : 0;
+  const appUuid = picked === 'window' ? '' : picked;
+  if (picked === 'window' && !hwnd) throw new Error('Choose the window to share.');
   if (!appUuid && !hwnd) throw new Error('Choose the game or app to play. Add one in Settings → Applications first.');
   arcadeState = await arcade.open({
     appUuid, hwnd, title: $('#arcade-title').value, maxPlayers: Number($('#arcade-players').value) - 1,
@@ -1636,7 +1707,7 @@ function buildFriendPcRow(pc) {
       let hwnd = 0;
       if (pc.account && pc.user) {
         const windows = await window.moonshine.windows.list().catch(() => []);
-        if (windows.length) hwnd = await pickInviteWindow(pc.name, windows);
+        if (windows.length) hwnd = await pickInviteWindow(pc.name);
         if (hwnd === null) return;
       }
       const { app } = await window.moonshine.friends.invite({ name: pc.name, address: pc.address, user: pc.account ? pc.user : '', direct: pc.direct }, hwnd);

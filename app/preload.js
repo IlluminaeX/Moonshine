@@ -106,6 +106,7 @@ contextBridge.exposeInMainWorld('moonshine', {
     list: invoke('arcade:list'),
     open: invoke('arcade:open'),
     close: invoke('arcade:close'),
+    changeWindow: invoke('arcade:changeWindow'),
     answer: invoke('arcade:answer'),
     kick: invoke('arcade:kick'),
     mute: invoke('arcade:mute'),
@@ -126,7 +127,7 @@ contextBridge.exposeInMainWorld('moonshine', {
     leave: invoke('invites:leave'),
     onChanged: listen('invites:changed'),
   },
-  windows: { list: invoke('windows:list') },
+  windows: { list: invoke('windows:list'), previews: invoke('windows:previews') },
   friends: {
     status: invoke('friends:status'),
     invite: invoke('friends:invite'),

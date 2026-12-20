@@ -737,12 +737,13 @@
     <div id="clients" class="list"></div>
   </div>
 </div>
-<div id="invite-dialog" class="overlay hidden">
-  <div class="dialog">
-    <h2>Invite <span id="invite-who"></span></h2>
-    <p class="hint">Show them your whole PC, or just one window. With one window, everyone who joins sees only it: invited friends get a controller, and nobody can leave it with Alt+Tab or the Windows key. “Share whole PC” on the Friends tab ends it.</p>
-    <label>What they see <select id="invite-window"></select></label>
-    <div class="actions"><button id="invite-send">Invite</button><button id="invite-cancel" class="secondary">Cancel</button></div>
+<div id="window-dialog" class="overlay hidden">
+  <div class="dialog window-dialog">
+    <h2 id="window-title">Choose a window</h2>
+    <p class="hint" id="window-hint"></p>
+    <div id="window-grid" class="window-grid"></div>
+    <p id="window-empty" class="hint hidden">No windows to share right now.</p>
+    <div class="actions"><button id="window-whole" class="secondary hidden"></button><button id="window-cancel" class="secondary">Cancel</button></div>
   </div>
 </div>
   <!-- Asks before something is removed (askConfirm in app.js) -->

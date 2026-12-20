@@ -7,7 +7,7 @@ const { execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const {
   app, BrowserWindow, Tray, Menu, WebContentsView, ipcMain, dialog, nativeImage, nativeTheme, session, shell, protocol, net,
-  powerMonitor, clipboard,
+  powerMonitor, clipboard, desktopCapturer,
 } = require('electron');
 
 const store = require('./lib/store');
@@ -3168,9 +3168,23 @@ ipcMain.handle('friends:invite', async (_e, pc, hwnd) => {
     throw err;
   }
 });
-ipcMain.handle('windows:list', async () => {
+async function shareableWindows() {
   if ((await apollo.serviceState().catch(() => '')) !== 'running') throw new Error('Hosting isn’t on right now. Turn off Do not disturb, or wait a moment.');
   return (await apollo.windows()).windows || [];
+}
+ipcMain.handle('windows:list', shareableWindows);
+// The picker: every window that can be shared, with a small live picture and its icon (asked again every moment)
+ipcMain.handle('windows:previews', async () => {
+  const [list, shots] = await Promise.all([
+    shareableWindows(),
+    desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 480, height: 270 }, fetchWindowIcons: true }).catch(() => []),
+  ]);
+  const byHwnd = new Map(shots.map((s) => [Number(s.id.split(':')[1]), s]));
+  return list.map((w) => {
+    const s = byHwnd.get(w.hwnd);
+    const jpeg = (img) => (img && !img.isEmpty() ? 'data:image/jpeg;base64,' + img.toJPEG(60).toString('base64') : '');
+    return { ...w, thumb: s ? jpeg(s.thumbnail) : '', icon: s && s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.toDataURL() : '' };
+  });
 });
 
 const INVITE_MAX_FRIENDS = 4;
@@ -3613,6 +3627,7 @@ ipcMain.handle('arcade:state', () => arcade.state());
 ipcMain.handle('arcade:list', () => arcade.parties());
 ipcMain.handle('arcade:open', (_e, opts) => arcade.open(opts || {}));
 ipcMain.handle('arcade:close', () => arcade.close());
+ipcMain.handle('arcade:changeWindow', (_e, hwnd) => arcade.changeWindow(hwnd));
 ipcMain.handle('arcade:answer', (_e, user, allow) => arcade.answer(user, allow));
 ipcMain.handle('arcade:kick', (_e, user, block) => arcade.kick(user, block));
 ipcMain.handle('arcade:mute', (_e, user, muted) => arcade.mute(user, muted));
