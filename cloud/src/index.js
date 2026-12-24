@@ -88,6 +88,9 @@ import { SignInGuard, cleanPassword, cleanRecoveryCode, newRecoveryCode, passwor
 import WEB_PAGE from './web.html';
 import SIGNIN_PAGE from './signin.html';
 import HOME_PAGE from './home.html';
+import PRIVACY_PAGE from './privacy.html';
+import TERMS_PAGE from './terms.html';
+import LEGAL_CSS from './legal.css';
 import OG_HOME from './og-home.png';
 import OG_WEB from './og-web.png';
 // The browser page looks exactly like the PC app: it borrows the app's own style sheet, dropdowns, tooltips and logo
@@ -2908,6 +2911,8 @@ async function cleanup(env) {
 
 const GUEST_ROUTES = new Set(['GET /me', 'POST /hub/ticket', 'POST /tunnel/offer', 'POST /tunnel/answer', 'POST /tunnel/relay', 'POST /turn', 'POST /invites/end', 'POST /web/start']);
 
+const legalPage = (html) => new Response(html.replace('/*__LEGAL_CSS__*/', () => LEGAL_CSS), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+
 export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(cleanup(env));
@@ -2919,6 +2924,8 @@ export default {
     try {
       switch (route) {
         case 'GET /': return new Response(HOME_PAGE, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+        case 'GET /privacy': return legalPage(PRIVACY_PAGE);
+        case 'GET /terms': return legalPage(TERMS_PAGE);
         case 'GET /og-home.png': return new Response(OG_HOME, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } });
         case 'GET /og-web.png': return new Response(OG_WEB, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } });
         case 'GET /icon.svg': return new Response(APP_LOGO, { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' } });
