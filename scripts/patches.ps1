@@ -14,7 +14,8 @@ $targets = @(
     @{ Name = 'apollo'; Dir = 'upstream\apollo' },
     @{ Name = 'moonlight-qt'; Dir = 'upstream\moonlight-qt' },
     @{ Name = 'moonlight-common-c'; Dir = 'upstream\moonlight-qt\moonlight-common-c\moonlight-common-c' },
-    @{ Name = 'moonlight-android'; Dir = 'upstream\moonlight-android' }
+    @{ Name = 'moonlight-android'; Dir = 'upstream\moonlight-android' },
+    @{ Name = 'moonlight-android-common-c'; Dir = 'upstream\moonlight-android\app\src\main\jni\moonlight-core\moonlight-common-c' }
 )
 
 function Invoke-Git([string]$dir, [string[]]$gitArgs) {

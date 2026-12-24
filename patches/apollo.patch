@@ -776,7 +776,7 @@ index 1617b7c6..bcbdfa23 100644
  
  }  // namespace mail
 diff --git a/src/input.cpp b/src/input.cpp
-index 6c03d0d3..34754aa5 100644
+index 6c03d0d3..590dea02 100644
 --- a/src/input.cpp
 +++ b/src/input.cpp
 @@ -13,6 +13,7 @@ extern "C" {
@@ -787,7 +787,18 @@ index 6c03d0d3..34754aa5 100644
  #include <thread>
  #include <unordered_map>
  
-@@ -144,6 +145,11 @@ namespace input {
+@@ -110,7 +111,9 @@ namespace input {
+ 
+   static task_pool_util::TaskPool::task_id_t key_press_repeat_id {};
+   static std::unordered_map<key_press_id_t, bool> key_press {};
+-  static std::array<std::uint8_t, 5> mouse_press {};
++  // Moonshine: indexed by button number, BUTTON_LEFT (1) to BUTTON_X2 (5). It had no room for X2, so that
++  // button stayed held down on the PC when a viewer left while pressing it
++  static std::array<std::uint8_t, BUTTON_X2 + 1> mouse_press {};
+ 
+   static platf::input_t platf_input;
+   static std::bitset<platf::MAX_GAMEPADS> gamepadMask {};
+@@ -144,6 +147,11 @@ namespace input {
  
      int id;
  
@@ -799,7 +810,7 @@ index 6c03d0d3..34754aa5 100644
      // When emulating the HOME button, we may need to artificially release the back button.
      // Afterwards, the gamepad state on sunshine won't match the state on Moonlight.
      // To prevent Sunshine from sending erroneous input data to the active application,
-@@ -531,7 +537,7 @@ namespace input {
+@@ -531,7 +539,7 @@ namespace input {
      // Prevent divide by zero
      // Don't expect it to happen, but just in case
      if (!packet->width || !packet->height) {
@@ -808,7 +819,7 @@ index 6c03d0d3..34754aa5 100644
  
        return;
      }
-@@ -552,7 +558,14 @@ namespace input {
+@@ -552,7 +560,14 @@ namespace input {
        touch_port.env_height
      };
  
@@ -824,7 +835,7 @@ index 6c03d0d3..34754aa5 100644
    }
  
    void passthrough(std::shared_ptr<input_t> &input, PNV_MOUSE_BUTTON_PACKET packet) {
-@@ -844,7 +857,7 @@ namespace input {
+@@ -844,7 +859,7 @@ namespace input {
        return;
      }
  
@@ -833,7 +844,7 @@ index 6c03d0d3..34754aa5 100644
        BOOST_LOG(warning) << "ControllerNumber already allocated ["sv << packet->controllerNumber << ']';
        return;
      }
-@@ -854,6 +867,7 @@ namespace input {
+@@ -854,6 +869,7 @@ namespace input {
        util::endian::little(packet->capabilities),
        util::endian::little(packet->supportedButtonFlags),
      };
@@ -841,7 +852,7 @@ index 6c03d0d3..34754aa5 100644
  
      auto id = alloc_id(gamepadMask);
      if (id < 0) {
-@@ -1091,6 +1105,11 @@ namespace input {
+@@ -1091,6 +1107,11 @@ namespace input {
  
      auto &gamepad = input->gamepads[packet->controllerNumber];
  
@@ -853,7 +864,7 @@ index 6c03d0d3..34754aa5 100644
      // If this is an event for a new gamepad, create the gamepad now. Ideally, the client would
      // send a controller arrival instead of this but it's still supported for legacy clients.
      if ((packet->activeGamepadMask & (1 << packet->controllerNumber)) && gamepad.id < 0) {
-@@ -1474,6 +1493,128 @@ namespace input {
+@@ -1474,6 +1495,128 @@ namespace input {
      }
    }
  
@@ -982,7 +993,7 @@ index 6c03d0d3..34754aa5 100644
    /**
     * @brief Called on a thread pool thread to process an input message.
     * @param input The input context pointer.
-@@ -1522,23 +1663,79 @@ namespace input {
+@@ -1522,23 +1665,79 @@ namespace input {
      // Print the final input packet
      input::print((void *) payload);
  
@@ -1067,7 +1078,7 @@ index 6c03d0d3..34754aa5 100644
          break;
        case KEY_DOWN_EVENT_MAGIC:
        case KEY_UP_EVENT_MAGIC:
-@@ -1569,6 +1766,55 @@ namespace input {
+@@ -1569,6 +1768,55 @@ namespace input {
          passthrough(input, (PSS_CONTROLLER_BATTERY_PACKET) payload);
          break;
      }
@@ -1123,7 +1134,7 @@ index 6c03d0d3..34754aa5 100644
    }
  
    /**
-@@ -1577,6 +1823,37 @@ namespace input {
+@@ -1577,6 +1825,37 @@ namespace input {
     * @param input_data The input message.
     */
    void passthrough(std::shared_ptr<input_t> &input, std::vector<std::uint8_t> &&input_data, const crypto::PERM& permission) {
@@ -1161,7 +1172,7 @@ index 6c03d0d3..34754aa5 100644
      // No input permissions at all
      if (!(permission & crypto::PERM::_all_inputs)) {
        return;
-@@ -1643,6 +1920,96 @@ namespace input {
+@@ -1643,6 +1922,96 @@ namespace input {
      task_pool.push(passthrough_next_message, input);
    }
  
@@ -5091,7 +5102,7 @@ index c426bd93..b7d745b9 100644
     * @brief Terminates all running streaming sessions.
     */
 diff --git a/src/stream.cpp b/src/stream.cpp
-index bceeb93d..f3dc55ae 100644
+index bceeb93d..0643564f 100644
 --- a/src/stream.cpp
 +++ b/src/stream.cpp
 @@ -4,9 +4,12 @@
@@ -5161,7 +5172,20 @@ index bceeb93d..f3dc55ae 100644
              auto type = *(std::uint16_t *) packet->data;
              std::string_view payload {(char *) packet->data + sizeof(type), packet->dataLength - sizeof(type)};
  
-@@ -793,9 +822,61 @@ namespace stream {
+@@ -601,6 +630,12 @@ namespace stream {
+           break;
+         case ENET_EVENT_TYPE_CONNECT:
+           BOOST_LOG(info) << "CLIENT CONNECTED"sv;
++          {
++            // Moonshine: ENet gives up on a silent viewer after 5 s by default, while the viewer and ping_timeout
++            // both allow 10 s, so a short Wi-Fi dropout ended the stream from this side. Never less than the defaults
++            auto ping_timeout = (enet_uint32) config::stream.ping_timeout.count();
++            enet_peer_timeout(event.peer, 0, std::max<enet_uint32>(ENET_PEER_TIMEOUT_MINIMUM, ping_timeout), std::max<enet_uint32>(ENET_PEER_TIMEOUT_MAXIMUM, ping_timeout));
++          }
+           break;
+         case ENET_EVENT_TYPE_DISCONNECT:
+           BOOST_LOG(info) << "CLIENT DISCONNECTED"sv;
+@@ -793,9 +828,61 @@ namespace stream {
     * @param msg The message to pass.
     * @return 0 on success.
     */
@@ -5224,7 +5248,7 @@ index bceeb93d..f3dc55ae 100644
        // Still waiting for PING from Moonlight
        return -1;
      }
-@@ -900,7 +981,7 @@ namespace stream {
+@@ -900,7 +987,7 @@ namespace stream {
  
    int send_hdr_mode(session_t *session, video::hdr_info_t hdr_info) {
      if (!session->control.peer) {
@@ -5233,7 +5257,7 @@ index bceeb93d..f3dc55ae 100644
        // Still waiting for PING from Moonlight
        return -1;
      }
-@@ -927,9 +1008,35 @@ namespace stream {
+@@ -927,9 +1014,35 @@ namespace stream {
      return 0;
    }
  
@@ -5269,7 +5293,7 @@ index bceeb93d..f3dc55ae 100644
      });
  
      server->map(packetTypes[IDX_START_A], [&](session_t *session, const std::string_view &payload) {
-@@ -947,6 +1054,9 @@ namespace stream {
+@@ -947,6 +1060,9 @@ namespace stream {
  
        auto lastGoodFrame = stats[3];
  
@@ -5279,7 +5303,7 @@ index bceeb93d..f3dc55ae 100644
        BOOST_LOG(verbose)
          << "type [IDX_LOSS_STATS]"sv << std::endl
          << "---begin stats---" << std::endl
-@@ -959,6 +1069,7 @@ namespace stream {
+@@ -959,6 +1075,7 @@ namespace stream {
      server->map(packetTypes[IDX_REQUEST_IDR_FRAME], [&](session_t *session, const std::string_view &payload) {
        BOOST_LOG(debug) << "type [IDX_REQUEST_IDR_FRAME]"sv;
  
@@ -5287,7 +5311,7 @@ index bceeb93d..f3dc55ae 100644
        session->video.idr_events->raise(true);
      });
  
-@@ -972,6 +1083,7 @@ namespace stream {
+@@ -972,6 +1089,7 @@ namespace stream {
          << "firstFrame [" << firstFrame << ']' << std::endl
          << "lastFrame [" << lastFrame << ']';
  
@@ -5295,7 +5319,7 @@ index bceeb93d..f3dc55ae 100644
        session->video.invalidate_ref_frames_events->raise(std::make_pair(firstFrame, lastFrame));
      });
  
-@@ -998,7 +1110,8 @@ namespace stream {
+@@ -998,7 +1116,8 @@ namespace stream {
          std::copy(payload.end() - 16, payload.end(), std::begin(iv));
        }
  
@@ -5305,7 +5329,7 @@ index bceeb93d..f3dc55ae 100644
      });
  
      server->map(packetTypes[IDX_EXEC_SERVER_CMD], [server](session_t *session, const std::string_view &payload) {
-@@ -1112,6 +1225,7 @@ namespace stream {
+@@ -1112,6 +1231,7 @@ namespace stream {
        // IDX_INPUT_DATA callback will attempt to decrypt unencrypted data, therefore we need pass it directly
        if (type == packetTypes[IDX_INPUT_DATA]) {
          plaintext.erase(std::begin(plaintext), std::begin(plaintext) + 4);
@@ -5313,7 +5337,37 @@ index bceeb93d..f3dc55ae 100644
          input::passthrough(session->input, std::move(plaintext), session->permission);
        } else {
          server->call(type, session, next_payload, true);
-@@ -1956,6 +2070,38 @@ namespace stream {
+@@ -1243,7 +1363,9 @@ namespace stream {
+ 
+     auto &io = ctx.io_context;
+ 
+-    udp::endpoint peer;
++    // Moonshine: one sender address each for video and audio. Both receives wait at the same time, so with a
++    // shared one the audio packet's address could be taken for the video's (and the picture sent there)
++    udp::endpoint peers[2];
+ 
+     std::array<char, 2048> buf[2];
+     std::function<void(const boost::system::error_code, size_t)> recv_func[2];
+@@ -1274,6 +1396,7 @@ namespace stream {
+ 
+     auto recv_func_init = [&](udp::socket &sock, int buf_elem, std::map<av_session_id_t, message_queue_t> &peer_to_session) {
+       recv_func[buf_elem] = [&, buf_elem](const boost::system::error_code &ec, size_t bytes) {
++        auto &peer = peers[buf_elem];
+         auto fg = util::fail_guard([&]() {
+           sock.async_receive_from(asio::buffer(buf[buf_elem]), peer, 0, recv_func[buf_elem]);
+         });
+@@ -1316,8 +1439,8 @@ namespace stream {
+     recv_func_init(video_sock, 0, peer_to_video_session);
+     recv_func_init(audio_sock, 1, peer_to_audio_session);
+ 
+-    video_sock.async_receive_from(asio::buffer(buf[0]), peer, 0, recv_func[0]);
+-    audio_sock.async_receive_from(asio::buffer(buf[1]), peer, 0, recv_func[1]);
++    video_sock.async_receive_from(asio::buffer(buf[0]), peers[0], 0, recv_func[0]);
++    audio_sock.async_receive_from(asio::buffer(buf[1]), peers[1], 0, recv_func[1]);
+ 
+     while (!broadcast_shutdown_event->peek()) {
+       io.run();
+@@ -1956,6 +2079,38 @@ namespace stream {
        return session.device_uuid;
      }
  
@@ -5352,7 +5406,7 @@ index bceeb93d..f3dc55ae 100644
      bool uuid_match(const session_t &session, const std::string_view& uuid) {
        return session.device_uuid == uuid;
      }
-@@ -1978,6 +2124,94 @@ namespace stream {
+@@ -1978,6 +2133,94 @@ namespace stream {
        return false;
      }
  
@@ -5447,7 +5501,7 @@ index bceeb93d..f3dc55ae 100644
      void stop(session_t &session) {
        while_starting_do_nothing(session.state);
        auto expected = state_e::RUNNING;
-@@ -1985,6 +2219,7 @@ namespace stream {
+@@ -1985,6 +2228,7 @@ namespace stream {
        if (already_stopping) {
          return;
        }
@@ -5455,7 +5509,7 @@ index bceeb93d..f3dc55ae 100644
  
        session.shutdown_event->raise(true);
      }
-@@ -1996,6 +2231,7 @@ namespace stream {
+@@ -1996,6 +2240,7 @@ namespace stream {
        if (already_stopping) {
          return;
        }
@@ -5463,7 +5517,7 @@ index bceeb93d..f3dc55ae 100644
  
        // reason: graceful termination
        std::uint32_t reason = 0x80030023;
-@@ -2112,6 +2348,8 @@ namespace stream {
+@@ -2112,6 +2357,8 @@ namespace stream {
  
        session.pingTimeout = std::chrono::steady_clock::now() + config::stream.ping_timeout;
  
@@ -5472,7 +5526,7 @@ index bceeb93d..f3dc55ae 100644
        session.audioThread = std::thread {audioThread, &session};
        session.videoThread = std::thread {videoThread, &session};
  
-@@ -2171,6 +2409,12 @@ namespace stream {
+@@ -2171,6 +2418,12 @@ namespace stream {
        };
  
        session->video.idr_events = mail->event<bool>(mail::idr);

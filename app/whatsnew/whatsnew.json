@@ -2,6 +2,17 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.8.1",
+      "new": [],
+      "fixes": [
+        "Short internet dropouts are less likely to end your stream.",
+        "Fixed a rare problem where a stream could start without picture or sound.",
+        "A side mouse button no longer stays pressed on the PC when someone leaves while holding it.",
+        "Fixed a rare crash when playing with a controller.",
+        "The Android app is better protected against bad data from a PC you connect to."
+      ]
+    },
+    {
       "version": "0.9.8",
       "new": [
         "Sign up with just a username and password. You no longer need Discord.",

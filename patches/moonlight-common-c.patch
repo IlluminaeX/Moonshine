@@ -16,6 +16,42 @@ index bac9a6e..2b86841 100644
  
      alreadyTerminated = false;
      ConnectionInterrupted = false;
+diff --git a/src/InputStream.c b/src/InputStream.c
+index 3b56098..cc27ff7 100644
+--- a/src/InputStream.c
++++ b/src/InputStream.c
+@@ -118,6 +118,7 @@ int initializeInputStream(void) {
+     // Start with the virtual mouse centered
+     absCurrentPosX = absCurrentPosY = 0.5f;
+ 
++    memset(currentQueuedControllerPacket, 0, sizeof(currentQueuedControllerPacket));
+     memset(currentGamepadSensorState, 0, sizeof(currentGamepadSensorState));
+     memset(&currentRelativeMouseState, 0, sizeof(currentRelativeMouseState));
+     memset(&currentAbsoluteMouseState, 0, sizeof(currentAbsoluteMouseState));
+@@ -154,6 +155,7 @@ void destroyInputStream(void) {
+         entry = nextEntry;
+     }
+ 
++    memset(currentQueuedControllerPacket, 0, sizeof(currentQueuedControllerPacket));
+     PltDeleteMutex(&batchedInputMutex);
+ }
+ 
+@@ -1153,6 +1155,15 @@ static int sendControllerEventInternal(short controllerNumber, short activeGamep
+         if (err != LBQ_SUCCESS) {
+             LC_ASSERT(err == LBQ_BOUND_EXCEEDED);
+             Limelog("Input queue reached maximum size limit\n");
++
++            // Moonshine: from newer moonlight-common-c (970b0729). The packet is freed below, so the
++            // next controller update must not write into it
++            PltLockMutex(&batchedInputMutex);
++            if (currentQueuedControllerPacket[controllerNumber] == holder) {
++                currentQueuedControllerPacket[controllerNumber] = NULL;
++            }
++            PltUnlockMutex(&batchedInputMutex);
++
+             freePacketHolder(holder);
+         }
+     }
 diff --git a/src/MoonshineTunnel.h b/src/MoonshineTunnel.h
 new file mode 100644
 index 0000000..03a0f43
