@@ -2,6 +2,24 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.8",
+      "new": [
+        "Sign up with just a username and password. You no longer need Discord.",
+        "Manage your account: link or unlink Discord, change your password, or delete your account.",
+        "Copy text on one PC and paste it on another while streaming.",
+        "Next monitor button: switch which monitor you see while streaming.",
+        "Full color (in the Beta tab on PC): sharper text, if both graphics cards support it."
+      ],
+      "changes": [
+        "Copy and paste works between your own PCs by default. You can also turn it on for friends in Settings > Streaming.",
+        "The Beta tab is back on PC, for features still being tried out.",
+        "Next monitor needs the update on both devices."
+      ],
+      "fixes": [
+        "Signing in with Discord now asks you first instead of approving by itself."
+      ]
+    },
+    {
       "version": "0.9.7.10",
       "new": [
         "Virtual display is now a switch right beside play on every PC, on the PC app, web page, phone and TV. It’s remembered for each PC.",

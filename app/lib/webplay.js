@@ -148,6 +148,8 @@ class Session {
     this.hello = null;
     this.done = false;
     this.streaming = false;
+    this.host = null; // how to reach the host engine as this browser
+    this.monitors = 0;
     this.waiters = new Map(); // what this session waits for -> resolve
     this.timers = new Set();
     this.graceTimer = null;
@@ -237,6 +239,9 @@ class Session {
       case 'candidate':
         if (typeof m.candidate === 'string') this.toHelper({ type: 'candidate', candidate: m.candidate, mid: String(m.mid || '0') });
         break;
+      case 'monitor':
+        if (this.streaming && this.host) nv(this.host.viewer, this.host.port, '/moonshine/monitor', 5000).catch(() => {}); // the host engine checks the permission
+        break;
       case 'bye':
         this.finish('the viewer left');
         break;
@@ -298,6 +303,7 @@ class Session {
         this.streaming = true;
         this.resolveWait('streaming', true);
         this.send({ type: 'started', ...this.allowed() });
+        this.tellMonitors();
         break;
       case 'failed':
         log(`stream set-up failed at ${m.stage} (${m.code})`);
@@ -373,11 +379,21 @@ class Session {
     return { mouse: Boolean(perm & P.mouse), keys: Boolean(perm & P.keyboard), pad: Boolean(perm & P.controller) };
   }
 
+  /** How many monitors the browser can switch between (looked up now and then: a permission or a monitor can change). */
+  async tellMonitors() {
+    if (this.done || !this.host) return;
+    const xml = await nv(this.host.viewer, this.host.port, `/serverinfo?uniqueid=0123456789ABCDEF&uuid=${crypto.randomUUID()}`, 5000).catch(() => '');
+    const count = Number(xmlTag(xml, 'Monitors')) || 0;
+    if (xml && count !== this.monitors) { this.monitors = count; this.send({ type: 'monitors', count }); }
+    if (!this.done) this.later(() => this.tellMonitors(), 15000);
+  }
+
   /** Start or join what's running, as this browser. Returns what the helper needs to connect. */
   async launch(viewer, client) {
     const { apollo, P } = deps;
     const cfg = await apollo.getConfig().catch(() => ({}));
     const port = (Number(cfg.port) || library.DEFAULT_PORT) - 5; // the stream API's HTTPS port
+    this.host = { viewer, port };
     const pcName = deps.pcName();
     const uniq = '0123456789ABCDEF';
     const info = await nv(viewer, port, `/serverinfo?uniqueid=${uniq}&uuid=${crypto.randomUUID()}`, 10000);

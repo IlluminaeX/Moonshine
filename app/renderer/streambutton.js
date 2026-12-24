@@ -149,12 +149,13 @@ function paint() {
   if (picking) paintPicker();
   $('#sb-title').textContent = !state.streaming ? 'Voice call' : state.app ? `${state.app} on ${state.host}` : 'Streaming';
   for (const id of ['sb-boost-row', 'sb-end', 'sb-options', 'sb-hide']) $(`#${id}`).classList.toggle('hidden', !state.streaming);
-  for (const chip of document.querySelectorAll('.sb-chip')) {
+  for (const chip of document.querySelectorAll('.sb-chip[data-control]')) {
     const on = state[chip.dataset.control];
     chip.classList.toggle('on', on === true);
     chip.setAttribute('aria-pressed', String(on === true));
     chip.disabled = on === null; // the player hasn't said how this stands yet
   }
+  $('#sb-monitor').classList.toggle('hidden', !(state.monitors > 1));
   const slider = $('#sb-boost');
   if (document.activeElement !== slider) slider.value = state.boost || 1;
   showBoost();
@@ -189,7 +190,8 @@ $('#sb-orb').addEventListener('pointerup', () => {
   awake(); height = 0; picking = false; api.expand(!state.expanded, 200);
 });
 $('#sb-orb').addEventListener('dblclick', () => api.resetSpot());
-for (const chip of document.querySelectorAll('.sb-chip')) chip.addEventListener('click', () => api.control(chip.dataset.control, !state[chip.dataset.control]));
+for (const chip of document.querySelectorAll('.sb-chip[data-control]')) chip.addEventListener('click', () => api.control(chip.dataset.control, !state[chip.dataset.control]));
+$('#sb-monitor').addEventListener('click', () => api.nextMonitor());
 $('#sb-hide').addEventListener('click', () => api.hide());
 $('#sb-close').addEventListener('click', () => { picking = false; api.expand(false); });
 const showBoost = () => { $('#sb-boost-value').textContent = `${Number($('#sb-boost').value)}×`; };

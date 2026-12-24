@@ -8,7 +8,7 @@ Download `Moonshine-Android.apk` from the [latest release](https://github.com/Il
 After that Moonshine updates itself: it checks when it opens and then on the schedule you pick in Settings, downloads and verifies the update, and Android asks you to confirm. Your PCs, pairings and settings are kept.
 
 ## Getting started
-1. **Sign in with Discord.** It's only used to know who you are. Pick a username; friends add you by it.
+1. **Sign in** with Discord, or a username and password. Discord is only used to know who you are. Pick a username; friends add you by it. Tap your picture > **Sign-in and account** to link another way in, change your password or delete your account.
 2. **Your own PCs** show up on the Computers tab, already paired, as soon as Moonshine on the PC is signed in with the same account.
 3. **Friends:** add them by username on the Friends tab. Any friend who's hosting gets a Connect button. Moonshine tries the quickest route (same network, a direct connection over the internet) and falls back to a relay, which adds a little delay.
 4. The first time you connect to a friend's PC, they get a one-tap request to accept your phone. No PIN.

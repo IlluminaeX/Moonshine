@@ -8041,7 +8041,7 @@ index ea0cf3ec..2673a9e6 100755
              @Override
              public void onItemClick(AdapterView<?> arg0, View arg1, int pos,
 diff --git a/app/src/main/java/com/limelight/Game.java b/app/src/main/java/com/limelight/Game.java
-index 23704cf9..3e2844ab 100755
+index 23704cf9..7079518a 100755
 --- a/app/src/main/java/com/limelight/Game.java
 +++ b/app/src/main/java/com/limelight/Game.java
 @@ -167,6 +167,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
@@ -8263,7 +8263,43 @@ index 23704cf9..3e2844ab 100755
  
          instance = null;
  
-@@ -3331,9 +3398,24 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -2120,6 +2187,35 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+         return false;
+     }
+ 
++    // Moonshine: that PC's monitors, for the menu's "Next monitor" (looked up when the stream starts and each time the menu opens)
++    private volatile int monitors;
++
++    public int getMonitors() {
++        refreshMonitors();
++        return monitors;
++    }
++
++    private void refreshMonitors() {
++        final NvHTTP http = httpConn;
++        if (http == null) return;
++        new Thread(() -> {
++            try { monitors = http.getMonitors(); } catch (Exception e) { LimeLog.warning("Couldn't look up the monitors: " + e.getMessage()); }
++        }).start();
++    }
++
++    public void nextMonitor() {
++        final NvHTTP http = httpConn;
++        if (http == null) return;
++        new Thread(() -> {
++            try {
++                http.nextMonitor();
++            } catch (Exception e) {
++                LimeLog.warning("Next monitor: " + e.getMessage());
++                runOnUiThread(() -> Toast.makeText(Game.this, "Couldn’t switch to the other monitor.", Toast.LENGTH_SHORT).show());
++            }
++        }).start();
++    }
++
+     // Method to get clipboard content
+     private String getClipboardContent(boolean force) {
+         // Check if there is any clipboard data
+@@ -3331,9 +3427,24 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      public void stageComplete(String stage) {
      }
  
@@ -8288,7 +8324,7 @@ index 23704cf9..3e2844ab 100755
              updatePipAutoEnter();
  
              controllerHandler.stop();
-@@ -3349,6 +3431,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3349,6 +3460,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
              new Thread() {
                  public void run() {
                      conn.stop();
@@ -8304,7 +8340,7 @@ index 23704cf9..3e2844ab 100755
                      if (httpConn != null && quitOnStop) {
                          try {
                              sleep(1000);
-@@ -3386,6 +3477,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3386,6 +3506,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                      displayedFailureDialog = true;
                      LimeLog.severe(stage + " failed: " + errorCode);
  
@@ -8317,7 +8353,7 @@ index 23704cf9..3e2844ab 100755
                      // If video initialization failed and the surface is still valid, display extra information for the user
                      if (stage.contains("video") && streamView.getHolder().getSurface().isValid()) {
                          Toast.makeText(Game.this, getResources().getText(R.string.video_decoder_init_failed), Toast.LENGTH_LONG).show();
-@@ -3462,6 +3559,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3462,6 +3588,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                      LimeLog.severe("Connection terminated: " + errorCode);
                      stopConnection();
  
@@ -8333,7 +8369,7 @@ index 23704cf9..3e2844ab 100755
                      // Display the error dialog if it was an unexpected termination.
                      // Otherwise, just finish the activity immediately.
                      if (errorCode != MoonBridge.ML_ERROR_GRACEFUL_TERMINATION) {
-@@ -3523,6 +3629,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3523,6 +3658,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
      @Override
      public void connectionStatusUpdate(final int connectionStatus) {
@@ -8347,7 +8383,7 @@ index 23704cf9..3e2844ab 100755
          runOnUiThread(new Runnable() {
              @Override
              public void run() {
-@@ -3553,6 +3666,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3553,6 +3695,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
      @Override
      public void connectionStarted() {
@@ -8355,15 +8391,16 @@ index 23704cf9..3e2844ab 100755
          runOnUiThread(new Runnable() {
              @Override
              public void run() {
-@@ -3563,6 +3677,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3563,6 +3706,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
                  connected = true;
                  connecting = false;
 +                startedAt = System.currentTimeMillis();
++                refreshMonitors(); // Moonshine
                  updatePipAutoEnter();
  
                  // Hide the mouse cursor now after a short delay.
-@@ -4110,6 +4225,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -4110,6 +4255,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      }
  
      public void disconnect() {
@@ -8372,7 +8409,7 @@ index 23704cf9..3e2844ab 100755
              getClipboard(-1);
          }
 diff --git a/app/src/main/java/com/limelight/GameMenu.java b/app/src/main/java/com/limelight/GameMenu.java
-index 116894b9..07ffbab4 100755
+index 116894b9..5d01cd9c 100755
 --- a/app/src/main/java/com/limelight/GameMenu.java
 +++ b/app/src/main/java/com/limelight/GameMenu.java
 @@ -43,6 +43,8 @@ public class GameMenu implements Game.GameMenuCallbacks {
@@ -8549,7 +8586,7 @@ index 116894b9..07ffbab4 100755
      }
  
      private void showServerCmd(ArrayList<String> serverCmds) {
-@@ -282,55 +284,130 @@ public class GameMenu implements Game.GameMenuCallbacks {
+@@ -282,55 +284,135 @@ public class GameMenu implements Game.GameMenuCallbacks {
  
          options.add(new MenuOption(getString(R.string.game_menu_cancel), null));
  
@@ -8630,8 +8667,7 @@ index 116894b9..07ffbab4 100755
  
 -        options.add(new MenuOption(getString(R.string.game_menu_disconnect), game::disconnect));
 +        options.add(new MenuOption(getString(R.string.game_menu_disconnect), false, game::disconnect).icon(R.drawable.ic_exit));
- 
--        options.add(new MenuOption(getString(R.string.game_menu_quit_session), game::quit));
++
 +        // Moonshine: voice calls without leaving the game (not on a TV: no calls there)
 +        if (!com.moonshine.Tv.is(game)) addCallOptions(options);
 +
@@ -8639,6 +8675,12 @@ index 116894b9..07ffbab4 100755
 +        final com.moonshine.Arcade arcade = com.moonshine.Moonshine.get(game).arcade;
 +        if (arcade.inParty()) {
 +            options.add(new MenuOption("Party chat", true, () -> showPartyChat(arcade)).icon(R.drawable.ic_arcade));
++        }
+ 
+-        options.add(new MenuOption(getString(R.string.game_menu_quit_session), game::quit));
++        // Moonshine: only when that PC has another monitor and lets this device use its keyboard
++        if (game.getMonitors() > 1) {
++            options.add(new MenuOption("Next monitor", true, game::nextMonitor).icon(R.drawable.ic_tv));
 +        }
  
          options.add(new MenuOption(getString(R.string.game_menu_upload_clipboard), true,
@@ -10262,7 +10304,7 @@ index bd17bc72..5bc51a13 100755
      
      public int getBitrate() {
 diff --git a/app/src/main/java/com/limelight/nvstream/http/NvHTTP.java b/app/src/main/java/com/limelight/nvstream/http/NvHTTP.java
-index 95c396cb..bbdc7f24 100755
+index 95c396cb..748b4066 100755
 --- a/app/src/main/java/com/limelight/nvstream/http/NvHTTP.java
 +++ b/app/src/main/java/com/limelight/nvstream/http/NvHTTP.java
 @@ -398,6 +398,16 @@ public class NvHTTP {
@@ -10302,7 +10344,7 @@ index 95c396cb..bbdc7f24 100755
              "&localAudioPlayMode=" + (context.streamConfig.getPlayLocalAudio() ? 1 : 0) +
              "&surroundAudioInfo=" + context.streamConfig.getAudioConfiguration().getSurroundAudioInfo() +
              "&remoteControllersBitmap=" + context.streamConfig.getAttachedGamepadMask() +
-@@ -919,6 +935,21 @@ public class NvHTTP {
+@@ -919,12 +935,38 @@ public class NvHTTP {
          return true;
      }
  
@@ -10324,6 +10366,23 @@ index 95c396cb..bbdc7f24 100755
      public String getClipboard() throws IOException {
          // Add type for future-proof
          // Might return arbitrary type from host if not set
+         return openHttpConnectionToString(httpClientLongConnectTimeout, getHttpsUrl(true), "actions/clipboard", "type=text");
+     }
+ 
++    /** Moonshine: how many monitors of that PC this device can switch between (0: it may not, or an older PC). */
++    public int getMonitors() throws IOException, XmlPullParserException {
++        String n = getXmlString(getServerInfo(true), "Monitors", false);
++        try { return n == null ? 0 : Integer.parseInt(n.trim()); } catch (NumberFormatException e) { return 0; }
++    }
++
++    /** Moonshine: show that PC's next monitor in the running stream. */
++    public void nextMonitor() throws IOException {
++        openHttpConnectionToString(httpClientLongConnectTimeout, getHttpsUrl(true), "moonshine/monitor", null);
++    }
++
+     // We currently only support plain text
+     public Boolean sendClipboard(String content) throws IOException {
+         String resp = openHttpConnectionToString(httpClientLongConnectTimeout, getHttpsUrl(true), "actions/clipboard", "type=text", RequestBody.create(content, MediaType.parse("text/plain")));
 diff --git a/app/src/main/java/com/limelight/preferences/AddComputerManually.java b/app/src/main/java/com/limelight/preferences/AddComputerManually.java
 deleted file mode 100755
 index bb9c995b..00000000
@@ -13199,6 +13258,435 @@ index 0c016893..b98c54d4 100755
  
          sb.append("[").append(KEY_HOST_UUID).append("] ").append(computer.uuid).append("\n");
          sb.append("[").append(KEY_HOST_NAME).append("] ").append(computer.name).append("\n");
+diff --git a/app/src/main/java/com/moonshine/Account.java b/app/src/main/java/com/moonshine/Account.java
+new file mode 100644
+index 00000000..57d23378
+--- /dev/null
++++ b/app/src/main/java/com/moonshine/Account.java
+@@ -0,0 +1,423 @@
++package com.moonshine;
++
++import android.app.Activity;
++import android.app.AlertDialog;
++import android.content.ClipData;
++import android.content.ClipboardManager;
++import android.content.Context;
++import android.content.Intent;
++import android.graphics.Bitmap;
++import android.net.Uri;
++import android.text.Editable;
++import android.text.InputFilter;
++import android.text.InputType;
++import android.text.TextWatcher;
++import android.view.Gravity;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.Button;
++import android.widget.CheckBox;
++import android.widget.EditText;
++import android.widget.ImageView;
++import android.widget.LinearLayout;
++import android.widget.ScrollView;
++import android.widget.TextView;
++import android.widget.Toast;
++
++import com.limelight.R;
++
++import org.json.JSONException;
++import org.json.JSONObject;
++
++import java.io.IOException;
++
++/** Your account: the ways to sign in to it (Discord, Google, a password), and deleting it. */
++final class Account {
++    private static final long LINK_WAIT_MS = 10 * 60 * 1000;
++
++    private final Activity a;
++    private final Moonshine m;
++    private Sheet sheet;
++    private JSONObject info = new JSONObject();
++    private static volatile String linking = ""; // the link being finished in a browser, "" = none
++
++    private Account(Activity a, Moonshine m) {
++        this.a = a;
++        this.m = m;
++    }
++
++    static void open(Activity a, Moonshine m) {
++        new Account(a, m).load();
++    }
++
++    // ---- talking to the service ----------------------------------------------------------------------
++
++    private interface Work {
++        JSONObject run() throws IOException, JSONException;
++    }
++
++    private interface Done {
++        void with(JSONObject result);
++    }
++
++    private interface Failed {
++        void because(String why);
++    }
++
++    private void call(Work work, Done done, Failed failed) {
++        m.run(() -> {
++            String why;
++            try {
++                JSONObject r = work.run();
++                a.runOnUiThread(() -> {
++                    if (alive()) done.with(r);
++                });
++                return;
++            } catch (Service.ServiceException e) {
++                why = e.getMessage();
++            } catch (IOException | JSONException e) {
++                why = "Couldn’t reach Moonshine’s service. Check your internet and try again.";
++            }
++            final String said = why;
++            a.runOnUiThread(() -> {
++                if (alive()) failed.because(said);
++            });
++        });
++    }
++
++    private JSONObject api(String method, String path, JSONObject body) throws IOException {
++        return Service.call(method, path, body, m.token());
++    }
++
++    private boolean alive() {
++        return !a.isFinishing() && !a.isDestroyed();
++    }
++
++    private void toast(String s) {
++        Toast.makeText(a, s, Toast.LENGTH_LONG).show();
++    }
++
++    // ---- the sheet -----------------------------------------------------------------------------------
++
++    private void load() {
++        call(() -> api("GET", "/me/account", null), r -> {
++            info = r;
++            show();
++        }, this::toast);
++    }
++
++    private boolean has(String way) {
++        return way.equals("password") ? info.optBoolean("password") : info.optJSONObject(way) != null;
++    }
++
++    private static String nameOf(String way) {
++        return way.equals("discord") ? "Discord" : "Google";
++    }
++
++    private void show() {
++        if (sheet != null) sheet.dismiss();
++        String user = info.optString("username", "");
++        int ways = 0;
++        for (String w : new String[] { "discord", "google", "password" }) if (has(w)) ways++;
++        final boolean only = ways < 2;
++        sheet = Sheet.open(a, "Your account", only ? "You have one way to sign in. Add another, so you can still get in if you ever lose it." : "Any of these opens this same account.", false);
++        JSONObject available = info.optJSONObject("available");
++        for (String w : new String[] { "discord", "google" }) {
++            if (has(w)) {
++                String label = info.optJSONObject(w).optString("label", "");
++                sheet.row(R.drawable.ic_link, nameOf(w), label.isEmpty() ? "Linked" : "Linked: " + label, "Unlink", !only, () -> unlink(w, only));
++            } else if (available != null && available.optBoolean(w)) {
++                sheet.row(R.drawable.ic_add, nameOf(w), "Not linked", "Link", true, () -> link(w));
++            }
++        }
++        if (has("password")) {
++            sheet.row(R.drawable.ic_lock, "Password", "Sign in as " + user + " with your password", "Change", true, this::password);
++            sheet.row(R.drawable.ic_refresh, "New recovery code", "For when you lost the old one, which stops working", "", true, this::recovery);
++            sheet.row(R.drawable.ic_close, "Remove password", "Sign in with Discord or Google only", "", !only, () -> unlink("password", only));
++        } else if (user.isEmpty()) {
++            sheet.note("Pick a username first, then you can add a password.");
++        } else {
++            sheet.row(R.drawable.ic_lock, "Password", "Not set", "Add", true, this::password);
++        }
++        sheet.row(R.drawable.ic_delete, "Delete account", "Erases your username, friends and everything else Moonshine’s service keeps about you", "", true, this::delete).tintLast(0xFFFF6B70);
++        sheet.show();
++    }
++
++    private void unlink(String way, boolean only) {
++        if (only) {
++            toast("That’s the only way into your account. Add another one first.");
++            return;
++        }
++        boolean pass = way.equals("password");
++        new AlertDialog.Builder(a, R.style.MoonshineDialog)
++                .setTitle(pass ? "Remove your password?" : "Unlink " + nameOf(way) + "?")
++                .setMessage(pass ? "You won’t be able to sign in with your username and password any more, and your recovery code stops working."
++                        : "You won’t be able to sign in with it any more." + (way.equals("discord") ? " Your Discord picture goes away too." : ""))
++                .setPositiveButton(pass ? "Remove" : "Unlink", (d, w) -> call(() -> api("POST", "/me/account/unlink", new JSONObject().put("provider", way)), r -> {
++                    info = r;
++                    toast(pass ? "Your password is gone." : nameOf(way) + " is unlinked.");
++                    m.run(m::refreshFriends);
++                    show();
++                }, this::toast))
++                .setNegativeButton("Cancel", null)
++                .show();
++    }
++
++    // ---- linking Discord or Google --------------------------------------------------------------------
++
++    /** The browser (a TV shows a QR code for a phone instead) asks and goes to Discord or Google; this waits for it. */
++    private void link(String way) {
++        call(() -> api("POST", "/me/account/link", new JSONObject().put("provider", way)), r -> {
++            String url = r.optString("url", "");
++            String session = r.optString("session", "");
++            if (!url.startsWith(Service.base + "/auth/") || session.isEmpty()) {
++                toast("That link doesn’t look right. Try again.");
++                return;
++            }
++            LinearLayout box = column();
++            if (Tv.is(a)) {
++                Bitmap qr = Qr.bitmap(url, Ui.dp(a, 220));
++                if (qr != null) {
++                    ImageView iv = new ImageView(a);
++                    iv.setImageBitmap(qr);
++                    iv.setContentDescription("QR code to link " + nameOf(way));
++                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(qr.getWidth(), qr.getHeight());
++                    lp.gravity = Gravity.CENTER_HORIZONTAL;
++                    box.addView(iv, lp);
++                }
++                add(box, "Point your phone’s camera at the code and continue with " + nameOf(way) + " there.");
++            } else {
++                add(box, "Finish in your browser, then come back here.");
++            }
++            linking = session;
++            AlertDialog d = new AlertDialog.Builder(a, R.style.MoonshineDialog).setTitle("Link " + nameOf(way)).setView(box)
++                    .setNegativeButton("Cancel", null).setOnDismissListener(x -> {
++                        if (linking.equals(session)) linking = "";
++                    }).create();
++            d.setCanceledOnTouchOutside(false);
++            d.show();
++            if (!Tv.is(a)) {
++                try {
++                    a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
++                } catch (RuntimeException e) {
++                    d.dismiss();
++                    toast("No web browser is installed to link it with.");
++                    return;
++                }
++            }
++            waitForLink(way, session, d);
++        }, this::toast);
++    }
++
++    private void waitForLink(String way, String session, AlertDialog d) {
++        m.run(() -> {
++            long until = System.currentTimeMillis() + LINK_WAIT_MS;
++            String said = "That took too long. Try again.";
++            while (linking.equals(session) && System.currentTimeMillis() < until) {
++                try {
++                    Thread.sleep(2000);
++                    JSONObject r = api("GET", "/me/account/link?session=" + session, null);
++                    if (r.optBoolean("pending")) continue;
++                    said = r.optBoolean("linked") ? nameOf(way) + " is linked. You can sign in with it now." : r.optString("error", "Nothing was linked.");
++                    break;
++                } catch (IOException e) {
++                    // no internet for a moment: keep waiting
++                } catch (InterruptedException e) {
++                    return;
++                }
++            }
++            if (!linking.equals(session)) return; // cancelled
++            linking = "";
++            final String text = said;
++            a.runOnUiThread(() -> {
++                if (!alive()) return;
++                d.dismiss();
++                toast(text);
++                m.run(m::refreshFriends);
++                load();
++            });
++        });
++    }
++
++    // ---- password --------------------------------------------------------------------------------------
++
++    private void password() {
++        boolean change = has("password");
++        LinearLayout box = column();
++        add(box, change ? "Forgot the current one? Remove the password (if you have another way to sign in), then add a new one."
++                : "Lets you sign in as " + info.optString("username") + " without Discord or Google.");
++        EditText current = change ? secret(box, "Current password") : null;
++        EditText next = secret(box, "New password (at least 8 characters)");
++        EditText again = secret(box, "New password again");
++        form(change ? "Change your password" : "Add a password", box, "Save", () -> true, () -> {
++            if (!next.getText().toString().equals(again.getText().toString())) throw new IllegalArgumentException("The two new passwords aren’t the same.");
++            JSONObject body = new JSONObject().put("password", next.getText().toString());
++            if (current != null) body.put("current", current.getText().toString());
++            return () -> api("POST", "/me/account/password", body);
++        }, r -> showCode(r.optString("recovery")));
++    }
++
++    private void recovery() {
++        LinearLayout box = column();
++        add(box, "Type your password to get a new code. The old code stops working.");
++        EditText pass = secret(box, "Your password");
++        form("New recovery code", box, "Get a new code", () -> pass.length() > 0, () -> {
++            JSONObject body = new JSONObject().put("password", pass.getText().toString());
++            return () -> api("POST", "/me/account/recovery", body);
++        }, r -> showCode(r.optString("recovery")));
++    }
++
++    /** Shown once, so it only closes when the person says they kept it. */
++    private void showCode(String code) {
++        LinearLayout box = column();
++        add(box, "If you ever forget your password, this code lets you set a new one. It’s only shown once, so write it down or save it somewhere safe. An older code stops working.");
++        TextView c = Ui.text(a, code, 19, Ui.TEXT, true);
++        c.setTypeface(android.graphics.Typeface.MONOSPACE);
++        c.setTextIsSelectable(!Tv.is(a));
++        c.setGravity(Gravity.CENTER);
++        c.setPadding(0, Ui.dp(a, 14), 0, Ui.dp(a, 14));
++        box.addView(c);
++        CheckBox kept = new CheckBox(a);
++        kept.setText("I’ve saved my recovery code");
++        kept.setTextColor(Ui.TEXT);
++        box.addView(kept);
++        AlertDialog.Builder b = new AlertDialog.Builder(a, R.style.MoonshineDialog).setTitle("Save your recovery code").setView(scroll(box)).setCancelable(false)
++                .setPositiveButton("Done", (d, w) -> load());
++        if (!Tv.is(a)) b.setNeutralButton("Copy", null);
++        AlertDialog d = b.create();
++        d.show();
++        Button done = d.getButton(AlertDialog.BUTTON_POSITIVE);
++        done.setEnabled(false);
++        kept.setOnCheckedChangeListener((v, on) -> done.setEnabled(on));
++        Button copy = d.getButton(AlertDialog.BUTTON_NEUTRAL);
++        if (!Tv.is(a) && copy != null) {
++            copy.setOnClickListener(v -> {
++                ClipboardManager cm = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
++                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Moonshine recovery code", code));
++                toast("Copied. Paste it somewhere safe.");
++            });
++        }
++    }
++
++    // ---- deleting --------------------------------------------------------------------------------------
++
++    private void delete() {
++        new AlertDialog.Builder(a, R.style.MoonshineDialog)
++                .setTitle("Delete your Moonshine account?")
++                .setMessage("Your username, friends, nicknames, messages, settings and sign-ins are erased, and every device is signed out. This can’t be undone.")
++                .setPositiveButton("Continue", (d, w) -> confirmDelete())
++                .setNegativeButton("Cancel", null)
++                .show();
++    }
++
++    private void confirmDelete() {
++        String user = info.optString("username", "");
++        String word = user.isEmpty() ? "DELETE" : user;
++        LinearLayout box = column();
++        add(box, "Type " + word + " to confirm. Discord and Google are unlinked, and your username becomes free for anyone to take.");
++        EditText typed = field(box, user.isEmpty() ? "Type DELETE" : "Your username", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
++        EditText pass = has("password") ? secret(box, "Your password") : null;
++        form("Delete your account for good?", box, "Delete", () -> typed.getText().toString().trim().equalsIgnoreCase(word) && (pass == null || pass.length() > 0), () -> {
++            JSONObject body = new JSONObject().put("username", typed.getText().toString().trim());
++            if (pass != null) body.put("password", pass.getText().toString());
++            return () -> api("POST", "/me/account/delete", body);
++        }, r -> {
++            m.accountDeleted("");
++            toast("Your Moonshine account is deleted.");
++        });
++    }
++
++    // ---- a small form: it stays open, with the reason, when the service says no -------------------------
++
++    private interface Ready {
++        boolean now();
++    }
++
++    private interface Prepare {
++        Work work() throws JSONException;
++    }
++
++    private void form(String title, LinearLayout box, String ok, Ready ready, Prepare prepare, Done done) {
++        TextView error = Ui.text(a, "", 14, 0xFFFF6B70, false);
++        error.setPadding(0, Ui.dp(a, 8), 0, 0);
++        error.setVisibility(View.GONE);
++        box.addView(error);
++        AlertDialog d = new AlertDialog.Builder(a, R.style.MoonshineDialog).setTitle(title).setView(scroll(box))
++                .setPositiveButton(ok, null).setNegativeButton("Cancel", null).create();
++        d.setCanceledOnTouchOutside(false);
++        d.show();
++        Button b = d.getButton(AlertDialog.BUTTON_POSITIVE);
++        b.setEnabled(ready.now());
++        TextWatcher watch = new TextWatcher() {
++            @Override
++            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
++            }
++
++            @Override
++            public void onTextChanged(CharSequence s, int start, int before, int count) {
++            }
++
++            @Override
++            public void afterTextChanged(Editable s) {
++                b.setEnabled(ready.now());
++            }
++        };
++        for (int i = 0; i < box.getChildCount(); i++) if (box.getChildAt(i) instanceof EditText) ((EditText) box.getChildAt(i)).addTextChangedListener(watch);
++        Failed failed = why -> {
++            error.setText(why);
++            error.setVisibility(View.VISIBLE);
++            d.setCancelable(true);
++            b.setEnabled(ready.now());
++        };
++        b.setOnClickListener(v -> {
++            b.setEnabled(false);
++            error.setVisibility(View.GONE);
++            try {
++                Work work = prepare.work();
++                d.setCancelable(false);
++                call(work, r -> {
++                    d.dismiss();
++                    done.with(r);
++                }, failed);
++            } catch (IllegalArgumentException | JSONException e) {
++                failed.because(e.getMessage());
++            }
++        });
++    }
++
++    private LinearLayout column() {
++        LinearLayout box = new LinearLayout(a);
++        box.setOrientation(LinearLayout.VERTICAL);
++        box.setPadding(Ui.dp(a, 24), Ui.dp(a, 8), Ui.dp(a, 24), 0);
++        return box;
++    }
++
++    private ScrollView scroll(View box) {
++        ScrollView s = new ScrollView(a);
++        s.setFocusable(false); // so a remote starts on a box to type in
++        s.addView(box);
++        return s;
++    }
++
++    private void add(LinearLayout box, String s) {
++        box.addView(Ui.text(a, s, 14, Ui.MUTED, false));
++    }
++
++    private EditText secret(LinearLayout box, String hint) {
++        return field(box, hint, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
++    }
++
++    private EditText field(LinearLayout box, String hint, int type) {
++        EditText e = new EditText(a);
++        e.setHint(hint);
++        e.setSingleLine(true); // before the type: it would show a password as plain text
++        e.setInputType(type);
++        e.setTextColor(Ui.TEXT);
++        e.setHintTextColor(Ui.MUTED);
++        e.setFilters(new InputFilter[] { new InputFilter.LengthFilter(128) });
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        lp.topMargin = Ui.dp(a, 8);
++        box.addView(e, lp);
++        return e;
++    }
++}
 diff --git a/app/src/main/java/com/moonshine/Arcade.java b/app/src/main/java/com/moonshine/Arcade.java
 new file mode 100644
 index 00000000..c3a284ee
@@ -15847,10 +16335,10 @@ index 00000000..17e7ce8f
 +}
 diff --git a/app/src/main/java/com/moonshine/FriendsActivity.java b/app/src/main/java/com/moonshine/FriendsActivity.java
 new file mode 100644
-index 00000000..3f2588c6
+index 00000000..2839c70c
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/FriendsActivity.java
-@@ -0,0 +1,2174 @@
+@@ -0,0 +1,2183 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -15908,7 +16396,7 @@ index 00000000..3f2588c6
 +import java.util.regex.Pattern;
 +
 +/**
-+ * Friends: sign in with Discord, see friends and their PCs, connect to one from anywhere (Moonshine
++ * Friends: sign in, see friends and their PCs, connect to one from anywhere (Moonshine
 + * arranges a direct connection when Tailscale or the same network doesn't reach it), friend requests,
 + * quick messages, "join my game" invites and invite links (moonshine://join/...).
 + */
@@ -16477,13 +16965,19 @@ index 00000000..3f2588c6
 +        if (Tv.is(this)) {
 +            renderTvSignIn();
 +        } else if (m.signingIn()) {
-+            TextView wait = text("Waiting for Discord…\nFinish signing in in your browser, then come back here.", 15, TEXT, false);
++            TextView wait = text("Finish signing in in your browser, then come back here.", 15, TEXT, false);
 +            wait.setGravity(Gravity.CENTER);
 +            content.addView(wait);
 +            addSpaced(content, bigButton("Cancel", false, v -> m.cancelSignIn()), 18);
 +        } else {
-+            content.addView(bigButton("Sign in with Discord", true, v -> m.signIn(this)));
-+            TextView why = text("Moonshine uses your Discord account only to know it’s you.", 13, MUTED, false);
++            content.addView(bigButton("Continue with Discord", true, v -> m.signIn(this, "discord")));
++            if (m.googleReady()) {
++                content.addView(gapV(10));
++                content.addView(bigButton("Continue with Google", false, v -> m.signIn(this, "google")));
++            }
++            content.addView(gapV(10));
++            content.addView(bigButton("Username and password", false, v -> m.signIn(this, "password")));
++            TextView why = text("New here? Any of these makes your account. Discord and Google are only used to know it’s you.", 13, MUTED, false);
 +            why.setGravity(Gravity.CENTER);
 +            addSpaced(content, why, 12);
 +        }
@@ -16498,7 +16992,7 @@ index 00000000..3f2588c6
 +
 +    private boolean tvAutoStarted;
 +
-+    /** On a TV there's no browser: show a QR code (and a short code) to sign in with Discord on a phone instead. */
++    /** On a TV there's no browser: show a QR code (and a short code) to sign in on a phone instead. */
 +    private void renderTvSignIn() {
 +        if (!m.signingIn() && !tvAutoStarted && m.lastError().isEmpty()) { // show the code straight away: nothing to press
 +            tvAutoStarted = true;
@@ -16532,7 +17026,7 @@ index 00000000..3f2588c6
 +        side.setOrientation(LinearLayout.VERTICAL);
 +        side.setPadding(dp(28), 0, 0, 0);
 +        side.addView(text("Sign in with your phone", 20, TEXT, true));
-+        addSpaced(side, text("Point your phone’s camera at the code and sign in with Discord.", 15, MUTED, false), 6);
++        addSpaced(side, text("Point your phone’s camera at the code and sign in there, with Discord, Google or a username and password.", 15, MUTED, false), 6);
 +        String code = m.tvCode();
 +        addSpaced(side, text("No camera? Go to", 14, MUTED, false), 18);
 +        side.addView(text(Service.base.replaceFirst("^https?://", "") + "/tv", 14, TEXT, true));
@@ -16599,7 +17093,7 @@ index 00000000..3f2588c6
 +            LinearLayout c = card();
 +            addSpaced(content, c, 8);
 +            c.addView(text("No PC on your account yet", 16, TEXT, true));
-+            addSpaced(c, text("Install Moonshine on your PC and sign in with this same Discord account. It shows up here by itself, already paired.", 14, MUTED, false), 4);
++            addSpaced(c, text("Install Moonshine on your PC and sign in to this same Moonshine account. It shows up here by itself, already paired.", 14, MUTED, false), 4);
 +        }
 +        // The TV shows the same cards as the phone (and the PC): its remote or controller moves between their buttons
 +        for (int i = 0; i < mine.length(); i++) {
@@ -16992,19 +17486,21 @@ index 00000000..3f2588c6
 +        LinearLayout c = card();
 +        addSpaced(content, c, 16);
 +        c.addView(text("Sign in for more", 17, TEXT, true));
-+        addSpaced(c, text("Sign in with Discord to see your own PCs and your friends’ PCs.", 14, MUTED, false), 4);
++        addSpaced(c, text("Sign in to see your own PCs and your friends’ PCs.", 14, MUTED, false), 4);
 +        if (m.signingIn()) {
-+            addSpaced(c, text("Waiting for Discord… Finish signing in in your browser, then come back here.", 14, TEXT, false), 10);
++            addSpaced(c, text("Finish signing in in your browser, then come back here.", 14, TEXT, false), 10);
 +            addSpaced(c, button("Cancel", false, v -> m.cancelSignIn()), 8);
 +        } else {
-+            addSpaced(c, button("Sign in with Discord", true, v -> {
-+                if (Tv.is(this)) {
++            if (Tv.is(this)) {
++                addSpaced(c, button("Sign in", true, v -> {
 +                    tvAutoStarted = true;
 +                    m.signInTv();
-+                } else {
-+                    m.signIn(this);
-+                }
-+            }), 10);
++                }), 10);
++            } else {
++                addSpaced(c, button("Continue with Discord", true, v -> m.signIn(this, "discord")), 10);
++                if (m.googleReady()) addSpaced(c, button("Continue with Google", false, v -> m.signIn(this, "google")), 8);
++                addSpaced(c, button("Username and password", false, v -> m.signIn(this, "password")), 8);
++            }
 +        }
 +        String err = m.lastError();
 +        if (!err.isEmpty()) addSpaced(c, text(err, 14, ACCENT, false), 8);
@@ -17015,6 +17511,7 @@ index 00000000..3f2588c6
 +        addSpaced(content, c, 16);
 +        c.addView(text("Pick a username", 17, TEXT, true));
 +        addSpaced(c, text("Friends add you by it. 3–20 letters, numbers, dots, dashes or underscores.", 14, MUTED, false), 4);
++        addSpaced(c, text("Already have a Moonshine account? Sign out, sign in the way you did before, then link this one under your picture > Sign-in and account.", 14, MUTED, false), 6);
 +        EditText name = field("Username");
 +        name.setFilters(new InputFilter[] { new InputFilter.LengthFilter(20) });
 +        c.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -17430,7 +17927,7 @@ index 00000000..3f2588c6
 +        lastStatusJoin = key;
 +        lastStatusJoinAt = now;
 +        if (!m.signedIn()) {
-+            toast("Sign in to Moonshine with Discord first, then press Join again.");
++            toast("Sign in to Moonshine first, then press Join again.");
 +            return;
 +        }
 +        if (user.equalsIgnoreCase(m.username())) return;
@@ -18641,10 +19138,10 @@ index 00000000..54292bf8
 +}
 diff --git a/app/src/main/java/com/moonshine/Moonshine.java b/app/src/main/java/com/moonshine/Moonshine.java
 new file mode 100644
-index 00000000..322a6c31
+index 00000000..6ca0e98d
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Moonshine.java
-@@ -0,0 +1,1293 @@
+@@ -0,0 +1,1325 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -18691,7 +19188,7 @@ index 00000000..322a6c31
 +import java.util.concurrent.Executors;
 +
 +/**
-+ * Moonshine's account features on this phone: signing in with Discord, friends, telling friends this
++ * Moonshine's account features on this phone: signing in, friends, telling friends this
 + * phone is online, the live link (messages, "join my game" invites, direct connections) and invite links
 + * (joining a PC as a guest without an account). One per app.
 + *
@@ -18740,7 +19237,7 @@ index 00000000..322a6c31
 +
 +    private volatile JSONObject friends; // the last GET /friends
 +    private volatile long friendsAt;
-+    private volatile String loginSession; // a Discord sign-in in progress
++    private volatile String loginSession; // a sign-in in progress
 +    private volatile String tvCode = "";   // on a TV: the short code (and QR code) to sign in with from a phone
 +    private volatile String lastError = "";
 +    private volatile int started; // activities on screen (changed on the main thread only)
@@ -18985,15 +19482,38 @@ index 00000000..322a6c31
 +        return lastError;
 +    }
 +
-+    /** Start signing in: Discord's page opens in the browser, and this waits for the answer. */
-+    public void signIn(Activity from) {
++    private volatile boolean googleReady;
++    private volatile long methodsAskedAt;
++
++    /** Whether the service has Google sign-in set up. Asks it the first time; the screen redraws when the answer comes. */
++    public boolean googleReady() {
++        long now = android.os.SystemClock.elapsedRealtime();
++        if (!googleReady && (methodsAskedAt == 0 || now - methodsAskedAt > 60_000)) {
++            methodsAskedAt = now;
++            run(() -> {
++                try {
++                    googleReady = Service.call("GET", "/auth/methods", null, null).optBoolean("google");
++                    if (googleReady) changed();
++                } catch (IOException e) {
++                    methodsAskedAt = 0; // asked again the next time the screen draws
++                }
++            });
++        }
++        return googleReady;
++    }
++
++    /**
++     * Start signing in: a page opens in the browser, and this waits for the answer. way: "discord", "google", or
++     * "password" for our own page (username and password, and new accounts).
++     */
++    public void signIn(Activity from, String way) {
 +        byte[] b = new byte[24];
 +        RANDOM.nextBytes(b);
 +        final String session = TunnelCrypto.b64url(b);
 +        loginSession = session;
 +        lastError = "";
 +        changed();
-+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(Service.base + "/auth/discord/start?session=" + session));
++        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(Service.base + "/auth/" + (way.equals("password") ? "signin" : way + "/start") + "?session=" + session));
 +        try {
 +            from.startActivity(i);
 +        } catch (Exception e) {
@@ -19023,7 +19543,7 @@ index 00000000..322a6c31
 +
 +    /**
 +     * Sign in on a TV: there's no browser to use, so the service gives a short code. The TV shows it as a QR code
-+     * (and as text for a computer's address bar), someone signs in with Discord on their phone, and this waits.
++     * (and as text for a computer's address bar), someone signs in on their phone, and this waits.
 +     */
 +    public void signInTv() {
 +        byte[] b = new byte[24];
@@ -19081,7 +19601,7 @@ index 00000000..322a6c31
 +                // 410: the browser hasn't opened the sign-in page yet (a phone's browser can take a while,
 +                // with its own first-run screens), or it expired; keep waiting until this side gives up
 +                if (e.status == 401) {
-+                    lastError = "cancelled".equals(e.getMessage()) ? "Sign-in cancelled." : "Discord sign-in failed. Try again.";
++                    lastError = "cancelled".equals(e.getMessage()) ? "Sign-in cancelled." : "Sign-in failed. Try again.";
 +                    break;
 +                }
 +            } catch (IOException e) {
@@ -19118,6 +19638,12 @@ index 00000000..322a6c31
 +                // forgotten here anyway
 +            }
 +        });
++        signedOutLocally();
++    }
++
++    /** The account is gone (deleted here or on another device): `why` shows on the sign-in screen. */
++    void accountDeleted(String why) {
++        lastError = why;
 +        signedOutLocally();
 +    }
 +
@@ -19561,6 +20087,9 @@ index 00000000..322a6c31
 +                break;
 +            case "file-answer":
 +                onFileAnswer(msg);
++                break;
++            case "account-deleted":
++                main.post(() -> accountDeleted("Your Moonshine account was deleted from another device."));
 +                break;
 +            case "play-on":
 +                onPlayOn(msg);
@@ -20343,10 +20872,10 @@ index 00000000..50956ad6
 +}
 diff --git a/app/src/main/java/com/moonshine/PcSheets.java b/app/src/main/java/com/moonshine/PcSheets.java
 new file mode 100644
-index 00000000..9e638bec
+index 00000000..6ed53e7a
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/PcSheets.java
-@@ -0,0 +1,362 @@
+@@ -0,0 +1,363 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -20697,6 +21226,7 @@ index 00000000..9e638bec
 +                            if (v.equals("now")) Updates.check(a.getApplicationContext(), true, a);
 +                            else Updates.setEvery(a, v);
 +                        }));
++        s.row(R.drawable.ic_person, "Sign-in and account", "Link Discord or Google, set a password, delete your account", "", true, () -> Account.open(a, m));
 +        s.button("Sign out", Ui.NEUTRAL, () -> {
 +            s.dismiss();
 +            new AlertDialog.Builder(a, R.style.MoonshineDialog)
@@ -23317,10 +23847,10 @@ index 00000000..4aaaa0e7
 +}
 diff --git a/app/src/main/java/com/moonshine/WhatsNew.java b/app/src/main/java/com/moonshine/WhatsNew.java
 new file mode 100644
-index 00000000..5fcd1ffa
+index 00000000..e042cb5b
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/WhatsNew.java
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,105 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -23401,6 +23931,7 @@ index 00000000..5fcd1ffa
 +            shown++;
 +            if (shown > 1) heading(out, ver, Ui.MUTED);
 +            section(out, "New", v.optJSONArray("new"));
++            section(out, "Changes", v.optJSONArray("changes"));
 +            section(out, "Fixes", v.optJSONArray("fixes"));
 +        }
 +        return shown == 0 ? null : out;

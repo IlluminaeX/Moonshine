@@ -80,6 +80,7 @@ document.addEventListener('click', (e) => {
 const tabLoaders = {
   friends: () => { showHostList(); loadFriends(true); loadHost(true); },
   arcade: () => loadArcade(),
+  beta: () => loadBeta(),
   settings: () => showSettingsPane(settingsPane),
 };
 
@@ -423,7 +424,7 @@ const { apollo } = window.moonshine;
 let settingsPane = 'moonshine';
 
 const SETTINGS_NAV = [
-  { group: 'Moonshine', items: [['moonshine', 'General'], ['streaming', 'Streaming']] },
+  { group: 'Moonshine', items: [['moonshine', 'General'], ['streaming', 'Streaming'], ['account', 'Account']] },
   { group: 'This PC as a host', items: [['hosting', 'Hosting'], ['apps', 'Applications'], ['commands', 'Commands']] },
   { group: 'Support', items: [['help', 'Help and repair']] },
   { group: '', items: [['advanced', 'Advanced']] },
@@ -431,6 +432,7 @@ const SETTINGS_NAV = [
 const HOST_PANES = ['hosting', 'advanced', 'apps', 'commands'];
 
 const apolloLoaders = {
+  account: () => loadAccount(),
   help: () => loadApolloLogs(),
   moonshine: async () => { await loadSettings(); fillPcPicker().then(loadSettings); },
   streaming: async () => { await loadSettings(); fillPcPicker().then(loadSettings); },
@@ -439,6 +441,26 @@ const apolloLoaders = {
   apps: () => loadApolloApps(),
   commands: () => loadApolloCommands(),
 };
+
+const accountApi = window.moonshine.account;
+const loadWays = accountWays($('#account-ways'), {
+  info: accountApi.info,
+  link: accountApi.link,
+  linkState: accountApi.linkState,
+  unlink: async (provider) => { const info = await accountApi.unlink(provider); accountView = ''; return info; },
+  password: accountApi.password,
+  recovery: accountApi.recovery,
+  remove: async (v) => {
+    await accountApi.deleteAccount(v);
+    selectTab('friends');
+    toast('Your Moonshine account is deleted.');
+  },
+});
+async function loadAccount() {
+  $('#account-name').textContent = (lastFriendsService && lastFriendsService.username) || 'No username yet';
+  await loadWays();
+}
+$('#account-signout').addEventListener('click', (e) => signOutHere(e.currentTarget).then(() => selectTab('friends')));
 
 function renderSettingsNav() {
   const nodes = [];
@@ -1777,20 +1799,60 @@ function renderAccount(service) {
   renderRequests(requests, service);
 }
 
+function signOutLink() {
+  const b = el('button', { className: 'link-button neutral', textContent: 'Sign out' });
+  b.addEventListener('click', () => signOutHere(b));
+  return b;
+}
+const signOutHere = (button) => busy(button, 'Signing out…', async () => {
+  await window.moonshine.account.signOut();
+  await loadFriends();
+});
+
+/**
+ * The buttons to sign in: Discord, Google (once the service has it) and username and password. `onWait(true)` while the
+ * browser is open for it: pressing another button then just opens that way instead.
+ */
+const SIGN_IN_NOTE = 'New here? Any of these makes your account. Discord and Google are only used to know it’s you.';
+let googleReady = false;
+function signInButtons(onWait = () => {}) {
+  let waiting = 0;
+  const make = (way, label, className) => {
+    const b = el('button', { type: 'button', className: `gate-button ${className}`, textContent: label });
+    b.addEventListener('click', async () => {
+      waiting += 1;
+      onWait(true);
+      try {
+        const res = await window.moonshine.account.signIn(way);
+        if (waiting === 1) toast(res.username ? `Signed in as ${res.username}.` : 'Signed in. Now pick a username.');
+        friendsFullAt = 0;
+        await loadFriends();
+      } catch (err) {
+        if (waiting === 1) toast(errorText(err));
+      } finally {
+        waiting -= 1;
+        if (!waiting) onWait(false);
+      }
+    });
+    return b;
+  };
+  const google = make('google', 'Continue with Google', 'secondary');
+  google.classList.toggle('hidden', !googleReady);
+  if (!googleReady) {
+    const ask = (tries) => window.moonshine.account.methods().then((m) => { googleReady = Boolean(m.google); google.classList.toggle('hidden', !googleReady); })
+      .catch(() => { if (tries && document.contains(google)) setTimeout(() => ask(tries - 1), 10000); });
+    ask(6);
+  }
+  return [make('discord', 'Continue with Discord', ''), google, make('password', 'Username and password', 'secondary')];
+}
+
 function buildAccount(box, service, view) {
   if (view === 'out') {
-    const signIn = el('button', { textContent: 'Sign in with Discord' });
-    signIn.addEventListener('click', () => busy(signIn, 'Waiting for Discord…', async () => {
-      const res = await window.moonshine.account.signIn();
-      toast(res.username ? `Signed in as ${res.username}.` : 'Signed in. Now pick a username.');
-      friendsFullAt = 0;
-      await loadFriends();
-    }));
     box.replaceChildren(
       el('div', { className: 'account-text' },
         el('div', { className: 'account-title', textContent: 'Add friends by username' }),
-        el('div', { className: 'account-hint', textContent: 'Sign in with Discord to get a Moonshine username. Discord only tells Moonshine who you are, so you can get your username back on another PC.' })),
-      signIn);
+        el('div', { className: 'account-hint', textContent: 'Sign in to get a Moonshine username, and your own PCs and friends here.' })),
+      el('div', { className: 'account-row' }, ...signInButtons()));
     return;
   }
 
@@ -1807,8 +1869,9 @@ function buildAccount(box, service, view) {
     box.replaceChildren(
       el('div', { className: 'account-text' },
         el('div', { className: 'account-title', textContent: 'Pick your username' }),
-        el('div', { className: 'account-hint', textContent: 'Friends add you with it. 3–20 letters, numbers, dots, dashes or underscores.' })),
-      el('div', { className: 'account-row' }, input, save));
+        el('div', { className: 'account-hint', textContent: 'Friends add you with it. 3–20 letters, numbers, dots, dashes or underscores.' }),
+        el('div', { className: 'account-hint', textContent: 'Already have a Moonshine account? Sign out, sign in the way you did before, then link this one in Settings > Account.' })),
+      el('div', { className: 'account-row' }, input, save, signOutLink()));
     return;
   }
 
@@ -1824,11 +1887,9 @@ function buildAccount(box, service, view) {
   });
   add.addEventListener('click', submit);
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
-  const signOut = el('button', { className: 'link-button neutral', textContent: 'Sign out' });
-  signOut.addEventListener('click', () => busy(signOut, 'Signing out…', async () => {
-    await window.moonshine.account.signOut();
-    await loadFriends();
-  }));
+  const manage = el('button', { className: 'link-button neutral', textContent: 'Account' });
+  manage.title = 'The ways you sign in, your password, and deleting your account';
+  manage.addEventListener('click', () => { selectTab('settings'); showSettingsPane('account'); });
   const copyInvite = el('button', { className: 'secondary', textContent: 'Copy invite link' });
   copyInvite.title = 'Copies a link that lets one person stream from this PC. It works once, and for an hour if nobody opens it.';
   copyInvite.addEventListener('click', () => busy(copyInvite, 'Copying…', async () => {
@@ -1840,7 +1901,7 @@ function buildAccount(box, service, view) {
     el('div', { className: 'account-text' },
       el('div', { className: 'account-title' }, 'You’re ', el('span', { className: 'account-name', textContent: service.username })),
       el('div', { className: 'account-hint live', textContent: service.error ? `Can’t reach Moonshine’s friends service right now (${service.error}).` : 'Friends add you by this username.' })),
-    el('div', { className: 'account-row' }, input, add, copyInvite, signOut));
+    el('div', { className: 'account-row' }, input, add, copyInvite, manage, signOutLink()));
 }
 
 function renderRequests(requests, service) {
@@ -2221,6 +2282,27 @@ function updateBitrateLabel() {
 const PER_PC_FIELDS = ['resolution', 'fps', 'bitrateMbps', 'displayMode', 'videoCodec', 'audioConfig', 'hdr', 'virtualDisplay'];
 let settingsPc = '';
 let settingsPcNames = {}; // key -> name
+
+// ---- Beta features ----------------------------------------------------------------
+
+async function loadBeta() {
+  const features = await window.moonshine.beta.list();
+  $('#beta-list').replaceChildren(...features.map((f) => {
+    const box = el('input', { type: 'checkbox', checked: f.on });
+    box.addEventListener('change', async () => {
+      try {
+        await window.moonshine.beta.set(f.id, box.checked);
+        toast(box.checked ? `${f.name} is on. It applies to your next stream.` : `${f.name} is off.`);
+      } catch (err) {
+        box.checked = !box.checked;
+        toast(err.message);
+      }
+    });
+    return el('div', { className: 'beta-item' },
+      el('label', { className: 'check' }, box, el('span', {}, f.name, el('span', { className: 'beta-pill', textContent: 'Beta' }))),
+      el('p', { className: 'hint', textContent: f.description }));
+  }));
+}
 
 async function fillPcPicker() {
   try { await loadHosts(); } catch { /* the saved ones below still show */ }
@@ -3354,26 +3436,11 @@ function showGate(service, hasGuest = false) {
   $('#gate-actions').classList.toggle('hidden', !needed);
 }
 
-$('#gate-signin').addEventListener('click', async (e) => {
-  const button = e.currentTarget;
-  button.disabled = true;
-  button.textContent = 'Waiting for Discord…';
-  $('#gate-note').textContent = 'Finish signing in in your browser, then come back here.';
-  $('#gate-cancel').classList.remove('hidden');
-  try {
-    const res = await window.moonshine.account.signIn();
-    toast(res.username ? `Signed in as ${res.username}.` : 'Signed in. Now pick a username.');
-    friendsFullAt = 0;
-    await loadFriends();
-  } catch (err) {
-    toast(errorText(err));
-  } finally {
-    button.disabled = false;
-    button.textContent = 'Sign in with Discord';
-    $('#gate-note').textContent = 'Moonshine uses your Discord account only to know it’s you.';
-    $('#gate-cancel').classList.add('hidden');
-  }
-});
+$('#gate-note').textContent = SIGN_IN_NOTE;
+$('#gate-ways').replaceChildren(...signInButtons((waiting) => {
+  $('#gate-note').textContent = waiting ? 'Finish signing in in your browser, then come back here.' : SIGN_IN_NOTE;
+  $('#gate-cancel').classList.toggle('hidden', !waiting);
+}));
 $('#gate-cancel').addEventListener('click', () => window.moonshine.account.cancelSignIn());
 
 loadHosts();
@@ -3391,7 +3458,7 @@ window.moonshine.whatsNew().then((note) => {
     ? [el('h3', { textContent: title }), el('ul', {}, ...items.map((t) => el('li', { textContent: t })))] : []);
   $('#whats-new-list').replaceChildren(...note.versions.flatMap((v) => [
     ...(note.versions.length > 1 ? [el('div', { className: 'whats-new-version', textContent: v.version })] : []),
-    ...section('New', v.new), ...section('Fixes', v.fixes),
+    ...section('New', v.new), ...section('Changes', v.changes), ...section('Fixes', v.fixes),
   ]));
   $('#whats-new').classList.remove('hidden');
 }).catch(() => {});

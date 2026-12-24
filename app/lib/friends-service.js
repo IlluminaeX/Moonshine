@@ -1,4 +1,4 @@
-// Talks to Moonshine's friends service (cloud/, a Cloudflare Worker): Discord sign-in, your username,
+// Talks to Moonshine's friends service (cloud/, a Cloudflare Worker): signing in, your account and username,
 // friend requests, and each signed-in PC's presence (how friends can reach its host, whether it's busy).
 // Video never goes through the service; it only helps PCs find each other.
 const crypto = require('crypto');
@@ -39,40 +39,42 @@ async function call(method, path, body, asToken) {
   try { json = await res.json(); } catch { /* not JSON */ }
   if (res.status === 401 && t && !asToken && path !== '/auth/poll' && t === token()) {
     // The service forgot this PC (signed out from another device, or the account went away)
-    store.set('serviceToken', '');
-    store.set('serviceUsername', '');
+    forget();
     events.emit('signed-out');
   }
   if (!res.ok) throw Object.assign(new Error((json && json.error) || `The friends service answered ${res.status}`), { status: res.status });
   return json;
 }
 
-/** Open Discord sign-in in the browser and wait for it to finish. Resolves { username } (null until picked). */
-async function signIn() {
+/** Where a sign-in starts: straight to Discord or Google, or our own page for a username and password (and new accounts). */
+const signInUrl = (session, way) => `${SERVICE_URL}/auth/${way === 'discord' || way === 'google' ? `${way}/start` : 'signin'}?session=${session}`;
+
+/** Open the sign-in in the browser and wait for it to finish. Resolves { username } (null until picked). */
+async function signIn(way) {
   // Pressing Sign in again while one is waiting opens the browser again for the SAME sign-in. A new one would
   // leave the page the person already authorised in the old browser tab pointing at a sign-in nobody waits for.
   if (loginAttempt && !loginAttempt.cancelled) {
-    await shell.openExternal(`${SERVICE_URL}/auth/discord/start?session=${loginAttempt.session}`);
+    await shell.openExternal(signInUrl(loginAttempt.session, way));
     return loginAttempt.done;
   }
   const attempt = { session: crypto.randomBytes(24).toString('base64url'), cancelled: false };
   loginAttempt = attempt;
-  attempt.done = waitForLogin(attempt);
+  attempt.done = waitForLogin(attempt, way);
   return attempt.done;
 }
 
-async function waitForLogin(attempt) {
-  await shell.openExternal(`${SERVICE_URL}/auth/discord/start?session=${attempt.session}`);
+async function waitForLogin(attempt, way) {
   const started = Date.now();
   const deadline = started + LOGIN_WAIT_MS;
   try {
+    await shell.openExternal(signInUrl(attempt.session, way));
     while (Date.now() < deadline && !attempt.cancelled) {
       await new Promise((r) => setTimeout(r, Date.now() - started < 20000 ? 1500 : 5000));
       let res;
       try {
         res = await call('GET', `/auth/poll?session=${attempt.session}`);
       } catch (err) {
-        if (err.status === 401) throw new Error('Sign-in was cancelled.');
+        if (err.status === 401) throw new Error(err.message === 'cancelled' ? 'Sign-in was cancelled.' : 'Sign-in failed. Try again.');
         if (err.status === 410) continue; // the browser hasn't reached the service yet
         continue; // network blip; keep waiting
       }
@@ -94,9 +96,30 @@ function cancelSignIn() {
 
 async function signOut() {
   await call('POST', '/auth/signout').catch(() => {});
+  forget();
+}
+
+/** This PC's login is over: nothing of it stays here. */
+function forget() {
   store.set('serviceToken', '');
   store.set('serviceUsername', '');
 }
+
+// The ways into your account (Settings > Account)
+const signInMethods = () => call('GET', '/auth/methods');
+const account = () => call('GET', '/me/account');
+/** Link Discord or Google: opens the browser; ask linkState with the session it resolves. */
+async function linkAccount(provider) {
+  const res = await call('POST', '/me/account/link', { provider });
+  if (!String(res.url).startsWith(`${SERVICE_URL}/auth/`)) throw new Error('That link doesn’t look right. Try again.');
+  await shell.openExternal(res.url);
+  return res.session;
+}
+const linkState = (session) => call('GET', `/me/account/link?session=${encodeURIComponent(session)}`);
+const unlinkAccount = (provider) => call('POST', '/me/account/unlink', { provider });
+const setPassword = (body) => call('POST', '/me/account/password', body);
+const newRecovery = (password) => call('POST', '/me/account/recovery', { password });
+const deleteAccount = (body) => call('POST', '/me/account/delete', body);
 
 async function setUsername(name) {
   const res = await call('POST', '/me/username', { name });
@@ -209,7 +232,7 @@ async function avatar(username) {
 }
 
 module.exports = {
-  events, signedIn, signIn, cancelSignIn, signOut, signOutDevice, setUsername, reportPresence, forgetPresence, checkFriends, playOnTv, setPcName, setPcVolume, getSettings, saveSettings, friends, request, respond, remove,
+  events, signedIn, signIn, cancelSignIn, signInMethods, signOut, forget, account, linkAccount, linkState, unlinkAccount, setPassword, newRecovery, deleteAccount, signOutDevice, setUsername, reportPresence, forgetPresence, checkFriends, playOnTv, setPcName, setPcVolume, getSettings, saveSettings, friends, request, respond, remove,
   setNickname, reportProblem, profile, sendMessage, sendPlayInvite, answerPlayInvite, sendFileOffer, answerFileOffer, avatar,
   hubTicket, tunnelOffer, tunnelAnswer, tunnelRelay, turnCredentials, SERVICE_URL,
   createInvite, listInvites, revokeInvite, endInvite, redeemInvite,

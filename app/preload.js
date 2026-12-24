@@ -67,6 +67,10 @@ contextBridge.exposeInMainWorld('moonshine', {
     onPairState: listen('pair:state'),
     onStreamState: listen('stream:state'),
   },
+  beta: {
+    list: invoke('beta:list'),
+    set: invoke('beta:set'),
+  },
   notifications: {
     get: invoke('notify:get'),
     set: invoke('notify:set'),
@@ -135,7 +139,15 @@ contextBridge.exposeInMainWorld('moonshine', {
   account: {
     signIn: invoke('service:signIn'),
     cancelSignIn: invoke('service:cancelSignIn'),
+    methods: invoke('service:signInMethods'),
     signOut: invoke('service:signOut'),
+    info: invoke('service:account'),
+    link: invoke('service:linkAccount'),
+    linkState: invoke('service:linkState'),
+    unlink: invoke('service:unlinkAccount'),
+    password: invoke('service:setPassword'),
+    recovery: invoke('service:newRecovery'),
+    deleteAccount: invoke('service:deleteAccount'),
     signOutDevice: invoke('service:signOutDevice'),
     signedIn: invoke('service:signedIn'),
     setUsername: invoke('service:setUsername'),

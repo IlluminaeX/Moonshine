@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('moonshineButton', {
   call: invoke('streambutton:call'),
   boost: invoke('streambutton:boost'),
   control: invoke('streambutton:control'),
+  nextMonitor: invoke('streambutton:monitor'),
   open: invoke('streambutton:open'),
   end: invoke('streambutton:end'),
   shape: invoke('streambutton:shape'),

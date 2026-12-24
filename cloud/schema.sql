@@ -1,17 +1,24 @@
 -- Moonshine friends service (Cloudflare D1).
 -- Apply: npx wrangler d1 execute moonshine --remote --file=schema.sql
 
--- A person. Signed in with Discord, so they can get their username back on another PC.
+-- A person, with every way into their account in one row (Discord, Google, username and password); there is always at least one.
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  discord_id TEXT NOT NULL UNIQUE,
+  discord_id TEXT NOT NULL UNIQUE, -- 'discord:<id>', 'none:<random>' without Discord, 'guest:<random>' for an invite's guest
   username TEXT,
   username_lower TEXT UNIQUE,
   created INTEGER NOT NULL,
   guest INTEGER NOT NULL DEFAULT 0, -- a login made by an invite link: no friends, reaches one PC
   avatar TEXT NOT NULL DEFAULT '', -- hash of their Discord picture, from sign-in ('' = none)
-  banned INTEGER NOT NULL DEFAULT 0 -- removed from Moonshine's service after reports
+  banned INTEGER NOT NULL DEFAULT 0, -- removed from Moonshine's service after reports
+  -- 0013:
+  discord_label TEXT NOT NULL DEFAULT '', -- their Discord name, shown only to them
+  google_id TEXT, -- Google's id for them (not their email), NULL = not linked
+  google_label TEXT NOT NULL DEFAULT '', -- their address with the middle hidden, shown only to them
+  pass_hash TEXT, -- salted hash, NULL = no password
+  recovery_hash TEXT -- hash of the code that resets a forgotten password
 );
+CREATE UNIQUE INDEX IF NOT EXISTS users_google ON users(google_id);
 
 -- A PC signed in as that person. Authenticates with a random token (only its hash is kept here).
 -- The rest is what it last reported: how friends can reach its host, and whether it's busy.
@@ -68,7 +75,9 @@ CREATE TABLE IF NOT EXISTS logins (
   created INTEGER NOT NULL,
   token TEXT,
   error TEXT,
-  code TEXT -- a TV's short sign-in code, until it is used
+  code TEXT, -- a TV's short sign-in code, until it is used
+  link_user INTEGER, -- 0013: linking Discord or Google to this account, not a sign-in
+  linked INTEGER NOT NULL DEFAULT 0 -- 0013: that link is done
 );
 
 -- One-time passes for a PC to open its live link (a WebSocket can't carry the sign-in header).

@@ -3,17 +3,28 @@
 // It knows usernames, who is friends with whom, and, for each signed-in PC, how its friends can reach
 // its host and whether it's busy. Video never passes through here: PCs only use it to find each other.
 //
-// Sign-in is with Discord (scope "identify": only the Discord account's id is used), so a username
-// can be recovered on a new PC. Each signed-in PC then holds its own random token.
+// Sign-in is with Discord (scope "identify"), Google (scope "openid email") or a username and password; one account
+// can have all three, and always keeps at least one. Each signed-in PC then holds its own random token.
 //
 // Endpoints (JSON; all but /auth/* need "Authorization: Bearer <token>"):
-//   GET  /auth/discord/start?session=S   browser: sends you to Discord
-//   GET  /auth/discord/callback          browser: Discord sends you back here
+//   GET  /auth/methods                   { discord, google, password }: the ways to sign in that are set up
+//   GET  /auth/signin?session=S          browser: the sign-in page with every way in (and creating an account)
+//   GET  /auth/{discord,google}/start?session=S   browser: sends you to Discord or Google
+//   GET  /auth/{discord,google}/callback          browser: they send you back here
+//   POST /auth/password/signin {session, username, password}
+//   POST /auth/password/signup {session, username, password}           { recovery }: the code for a forgotten password
+//   POST /auth/password/reset  {session, username, recovery, password}  { recovery }: a new one
 //   GET  /auth/poll?session=S            app: { token, username } once signed in
 //   POST /auth/signout                   app: forget this PC's token
 //   POST /auth/tv/start {session}        TV: a short code to sign in with; GET /tv[/<code>] is where it's typed
 //   POST /me/devices/signout {device | web:true}   sign out one of your other devices, or every other browser
 //   GET  /me                             { username }
+//   GET  /me/account                     the ways into your account { username, discord, google, password, available }
+//   POST /me/account/link {provider}     { session, url }: a page to open; GET /me/account/link?session=S says how it went
+//   POST /me/account/unlink {provider}   'discord', 'google' or 'password'; never the last one
+//   POST /me/account/password {password, current}   add or change your password { recovery }
+//   POST /me/account/recovery {password}            a new recovery code
+//   POST /me/account/delete {username, password}    delete everything about you
 //   POST /me/username {name}             pick or change your username
 //   GET  /me/settings, POST /me/settings {changes}   settings that follow your account
 //   POST /pcnames, /pcvolume             your own name and volume boost for a PC
@@ -73,7 +84,9 @@
 // loses its link shows offline within seconds instead of after the reporting window.
 
 import { DurableObject } from 'cloudflare:workers';
+import { SignInGuard, cleanPassword, cleanRecoveryCode, newRecoveryCode, passwordProblem } from './passwords.js';
 import WEB_PAGE from './web.html';
+import SIGNIN_PAGE from './signin.html';
 import HOME_PAGE from './home.html';
 import OG_HOME from './og-home.png';
 import OG_WEB from './og-web.png';
@@ -88,6 +101,8 @@ import APP_CALL_ENGINE from '../../app/renderer/call.js';
 import APP_CALLS from '../../app/lib/calls.js';
 import APP_SPEEDTEST from '../../app/lib/speedtest.js';
 import APP_LOGO from '../../app/assets/moonshine.svg';
+
+export { SignInGuard };
 
 // A device reports at once when something changes. Without a live link it also reports every minute, and
 // going this long without a report counts as offline even if no "bye" came.
@@ -196,21 +211,34 @@ async function finishWebLogin(env, url, session, token) {
   return new Response(null, { status: 302, headers: { Location: `${session.startsWith('web-p-') ? SHORT_SITE : url.origin}/web#t=${token}`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
 }
 
-/** Finish a sign-in: find or make the user, give this PC a token, and hand it to the waiting app. Returns the token. */
-async function completeLogin(env, session, externalId, avatar = '') {
+/** What users.discord_id holds for someone with no Discord linked (it can't be empty, and must be unique). */
+const noDiscord = () => `none:${randomToken(16)}`;
+const hasDiscord = (u) => /^(discord|dev):/.test(u.discord_id); // "dev:" is the local test sign-in
+/** The same rule for the database: which ways in a user row has. */
+const SQL_HAS = { discord: "(discord_id LIKE 'discord:%' OR discord_id LIKE 'dev:%')", google: 'google_id IS NOT NULL', password: 'pass_hash IS NOT NULL' };
+// Discord's picture hash is letters a-f, digits and an optional animated prefix ("a_"); anything else is no picture
+const cleanAvatar = (a) => (AVATAR_HASH.test(a || '') ? a : '');
+
+/** The account someone's Discord or Google opens, made if it is new. who: { provider, id, label, avatar } */
+async function userFor(env, who) {
   const now = Date.now();
-  let user = await env.DB.prepare('SELECT id, username FROM users WHERE discord_id = ?').bind(externalId).first();
-  if (!user) {
-    user = await env.DB.prepare('INSERT INTO users (discord_id, created) VALUES (?, ?) RETURNING id, username')
-      .bind(externalId, now).first();
+  if (who.provider === 'google') {
+    await env.DB.prepare('INSERT INTO users (discord_id, google_id, google_label, created) VALUES (?, ?, ?, ?) ON CONFLICT(google_id) DO NOTHING')
+      .bind(noDiscord(), who.id, who.label, now).run();
+    return env.DB.prepare('UPDATE users SET google_label = ? WHERE google_id = ? RETURNING id').bind(who.label, who.id).first();
   }
-  // Discord's picture hash is letters a-f, digits and an optional animated prefix ("a_"); anything else is no picture
-  await env.DB.prepare('UPDATE users SET avatar = ? WHERE id = ?').bind(AVATAR_HASH.test(avatar || '') ? avatar : '', user.id).run();
+  await env.DB.prepare('INSERT INTO users (discord_id, created) VALUES (?, ?) ON CONFLICT(discord_id) DO NOTHING').bind(who.id, now).run();
+  return env.DB.prepare('UPDATE users SET discord_label = ?, avatar = ? WHERE discord_id = ? RETURNING id').bind(who.label, cleanAvatar(who.avatar), who.id).first();
+}
+
+/** Finish a sign-in: give this device a token for that account, and hand it to the waiting app. Returns the token. */
+async function giveLogin(env, session, userId) {
+  const now = Date.now();
   const token = randomToken();
   await env.DB.batch([
     // A browser is a "web" device: never listed as a PC or phone, never rung
     env.DB.prepare('INSERT INTO devices (user_id, token_hash, created, last_seen, kind) VALUES (?, ?, ?, ?, ?)')
-      .bind(user.id, await sha256(token), now, now, isWebSession(session) ? 'web' : ''),
+      .bind(userId, await sha256(token), now, now, isWebSession(session) ? 'web' : ''),
     env.DB.prepare('UPDATE logins SET token = ? WHERE session = ?').bind(isWebSession(session) ? null : token, session),
   ]);
   return token;
@@ -218,7 +246,7 @@ async function completeLogin(env, session, externalId, avatar = '') {
 
 /**
  * Signing in on a TV: the TV asks for a short code, shows it (and as a QR code), and then polls like any
- * app. Whoever opens /tv/<code> on a phone or computer is sent through the same Discord sign-in.
+ * app. Whoever opens /tv/<code> on a phone or computer is sent to the same sign-in page.
  */
 const TV_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I to mix up on a TV
 const cleanTvCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -237,7 +265,7 @@ async function tvStart(env, body) {
   return fail(503, 'try again');
 }
 
-/** /tv: a box to type the code into; /tv/<code> carries on to Discord. */
+/** /tv: a box to type the code into; /tv/<code> carries on to the sign-in page. */
 async function tvPage(env, url, code) {
   const typed = cleanTvCode(code || url.searchParams.get('code'));
   if (!typed) {
@@ -254,18 +282,57 @@ async function tvPage(env, url, code) {
   const login = await env.DB.prepare('SELECT session, created FROM logins WHERE code = ?').bind(typed).first();
   if (!login || Date.now() - login.created > LOGIN_TTL_MS) return page('That code didn’t work', 'It may have run out. Ask your TV for a new one.', 410);
   await env.DB.prepare('UPDATE logins SET code = NULL WHERE session = ?').bind(login.session).run(); // a code works once
-  return startLogin(env, url, login.session);
+  return Response.redirect(`${url.origin}/auth/signin?session=${login.session}`, 302);
 }
 
-async function startLogin(env, url, known) {
-  const session = known || url.searchParams.get('session');
-  if (!validSession(session)) return page('Sign-in link is broken', 'Start signing in again from Moonshine.', 400);
-  if (!env.DISCORD_CLIENT_ID) return page('Discord sign-in isn’t set up yet', 'The Moonshine service is missing its Discord app.', 503);
+/** The ways to sign in that this service is set up for. */
+const signInMethods = (env) => ({ discord: Boolean(env.DISCORD_CLIENT_ID && env.DISCORD_SECRET), google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_SECRET), password: true });
+const PROVIDER_NAMES = { discord: 'Discord', google: 'Google' };
+
+async function openSession(env, session) {
   const now = Date.now();
   await env.DB.batch([
     env.DB.prepare('DELETE FROM logins WHERE created < ?').bind(now - LOGIN_TTL_MS),
     env.DB.prepare('INSERT OR IGNORE INTO logins (session, created) VALUES (?, ?)').bind(session, now),
   ]);
+}
+
+/** A sign-in (or link) still in progress, or null. */
+async function openLogin(env, session) {
+  if (!validSession(session)) return null;
+  const login = await env.DB.prepare('SELECT session, created, token, error, link_user, linked FROM logins WHERE session = ?').bind(session).first();
+  return login && Date.now() - login.created <= LOGIN_TTL_MS ? login : null;
+}
+
+/** A page of our own that nobody else may show inside theirs, with an address that is never passed on. */
+const accountPage = (html) => new Response(html, { headers: {
+  'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
+  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+} });
+
+/** The sign-in page: every way in, or (for a link) "link this to your account?" before going to Discord or Google. */
+async function signInPage(env, url) {
+  const session = url.searchParams.get('session');
+  if (!validSession(session)) return page('Sign-in link is broken', 'Start signing in again from Moonshine.', 400);
+  const known = await openLogin(env, session);
+  let link = null;
+  if (known && known.link_user) {
+    const provider = url.searchParams.get('link');
+    const user = await env.DB.prepare('SELECT username FROM users WHERE id = ?').bind(known.link_user).first();
+    if (!user || known.linked || !PROVIDER_NAMES[provider]) return page('That link has run out', 'Start again from Moonshine.', 410);
+    link = { provider, name: PROVIDER_NAMES[provider], username: user.username || '' };
+  } else {
+    await openSession(env, session);
+  }
+  const data = JSON.stringify({ session, methods: signInMethods(env), link, web: isWebSession(session) }).replace(/</g, '\\u003c');
+  return accountPage(SIGNIN_PAGE.replace('/*__DATA__*/null', () => data));
+}
+
+async function startLogin(env, url) {
+  const session = url.searchParams.get('session');
+  if (!validSession(session)) return page('Sign-in link is broken', 'Start signing in again from Moonshine.', 400);
+  if (!env.DISCORD_CLIENT_ID) return page('Discord sign-in isn’t set up yet', 'The Moonshine service is missing its Discord app.', 503);
+  await openSession(env, session);
   const discord = new URL('https://discord.com/oauth2/authorize');
   discord.search = new URLSearchParams({
     client_id: env.DISCORD_CLIENT_ID,
@@ -273,22 +340,30 @@ async function startLogin(env, url, known) {
     scope: 'identify',
     redirect_uri: `${url.origin}/auth/discord/callback`,
     state: session,
-    prompt: 'none',
+    prompt: 'consent', // always Discord's own Authorize screen, so you see (and can switch) which account it is
   }).toString();
   return Response.redirect(discord.toString(), 302);
 }
 
-async function discordCallback(env, url) {
-  const session = url.searchParams.get('state');
-  const code = url.searchParams.get('code');
+async function startGoogle(env, url) {
+  const session = url.searchParams.get('session');
   if (!validSession(session)) return page('Sign-in link is broken', 'Start signing in again from Moonshine.', 400);
-  const login = await env.DB.prepare('SELECT created FROM logins WHERE session = ?').bind(session).first();
-  if (!login || Date.now() - login.created > LOGIN_TTL_MS) return page('That sign-in expired', 'Start signing in again from Moonshine.', 410);
-  if (!code) {
-    await env.DB.prepare('UPDATE logins SET error = ? WHERE session = ?').bind('cancelled', session).run();
-    return page('Sign-in cancelled', 'You can close this tab.');
-  }
+  if (!signInMethods(env).google) return page('Google sign-in isn’t set up yet', 'Sign in another way for now.', 503);
+  await openSession(env, session);
+  const google = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  google.search = new URLSearchParams({
+    client_id: env.GOOGLE_CLIENT_ID,
+    response_type: 'code',
+    scope: 'openid email',
+    redirect_uri: `${url.origin}/auth/google/callback`,
+    state: session,
+    prompt: 'select_account', // people often have several Google accounts
+  }).toString();
+  return Response.redirect(google.toString(), 302);
+}
 
+/** Discord: who the code belongs to { id, label, avatar }, or null. */
+async function discordWho(env, url, code) {
   const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -302,33 +377,357 @@ async function discordCallback(env, url) {
   });
   const grant = tokenRes.ok ? await tokenRes.json() : null;
   const meRes = grant && await fetch('https://discord.com/api/users/@me', { headers: { Authorization: `Bearer ${grant.access_token}` } });
-  const discordUser = meRes && meRes.ok ? await meRes.json() : null;
-  if (!discordUser || !discordUser.id) {
-    await env.DB.prepare('UPDATE logins SET error = ? WHERE session = ?').bind('discord', session).run();
-    return page('Discord sign-in failed', 'Close this tab and try again from Moonshine.', 502);
+  const user = meRes && meRes.ok ? await meRes.json() : null;
+  if (!user || !/^\d{5,25}$/.test(String(user.id || ''))) return null;
+  return { id: `discord:${user.id}`, label: cleanText(user.username, 40), avatar: user.avatar || '' };
+}
+
+/** "dani@example.com" as "da…@example.com": enough to know which account it is. */
+const maskEmail = (e) => {
+  const m = /^([^@\s]+)@([^@\s]+)$/.exec(cleanText(e, 120));
+  return m ? `${m[1].slice(0, 2)}…@${m[2]}` : '';
+};
+
+/**
+ * Google: who the code belongs to { id, label }, or null. The id token comes straight from Google over HTTPS, so (as
+ * Google's guide says) its signature needs no check; who it is from, who it is for and its age still do.
+ */
+async function googleWho(env, url, code) {
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: env.GOOGLE_CLIENT_ID,
+      client_secret: env.GOOGLE_SECRET,
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: `${url.origin}/auth/google/callback`,
+    }),
+  });
+  const grant = res.ok ? await res.json() : null;
+  return googleIdentity(env, grant && grant.id_token);
+}
+
+function googleIdentity(env, idToken) {
+  let c;
+  try {
+    const part = String(idToken).split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    c = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(part), (x) => x.charCodeAt(0))));
+  } catch {
+    return null;
   }
-  const token = await completeLogin(env, session, `discord:${discordUser.id}`, discordUser.avatar || '');
-  if (isWebSession(session)) return finishWebLogin(env, url, session, token);
+  if (!['https://accounts.google.com', 'accounts.google.com'].includes(c.iss) || c.aud !== env.GOOGLE_CLIENT_ID) return null;
+  if (!(Number(c.exp) * 1000 > Date.now()) || !/^\d{5,255}$/.test(String(c.sub || ''))) return null;
+  return { id: String(c.sub), label: maskEmail(c.email) };
+}
+
+/** Discord or Google sent someone back here: sign them in, or link it to the account that asked. */
+async function providerCallback(env, ctx, url, provider) {
+  const session = url.searchParams.get('state');
+  const code = url.searchParams.get('code');
+  const name = PROVIDER_NAMES[provider];
+  if (!validSession(session)) return page('Sign-in link is broken', 'Start signing in again from Moonshine.', 400);
+  const login = await openLogin(env, session);
+  if (!login) return page('That sign-in expired', 'Start signing in again from Moonshine.', 410);
+  if (!code) {
+    await env.DB.prepare('UPDATE logins SET error = ? WHERE session = ?').bind('cancelled', session).run();
+    return page(login.link_user ? 'Nothing was linked' : 'Sign-in cancelled', 'You can close this tab.');
+  }
+  const who = await (provider === 'google' ? googleWho : discordWho)(env, url, code).catch(() => null);
+  if (!who) {
+    await env.DB.prepare('UPDATE logins SET error = ? WHERE session = ?').bind(login.link_user ? `${name} didn’t answer as expected. Try again.` : provider, session).run();
+    return page(`${name} sign-in failed`, 'Close this tab and try again from Moonshine.', 502);
+  }
+  return finishProvider(env, ctx, url, login, { provider, ...who });
+}
+
+async function finishProvider(env, ctx, url, login, who) {
+  if (login.link_user) return finishLink(env, ctx, login, who);
+  const user = await userFor(env, who);
+  const token = await giveLogin(env, login.session, user.id);
+  if (isWebSession(login.session)) return finishWebLogin(env, url, login.session, token);
   return page('You’re signed in', 'Go back to Moonshine. You can close this tab.');
 }
 
-/** Local testing only (wrangler dev with DEV_LOGIN=1 in .dev.vars): sign in without Discord. */
-async function devLogin(env, url) {
+/** Link a Discord or Google account to the Moonshine account that started this. */
+async function finishLink(env, ctx, login, who) {
+  const name = PROVIDER_NAMES[who.provider];
+  const refuse = async (error) => {
+    await env.DB.prepare('UPDATE logins SET error = ? WHERE session = ?').bind(error, login.session).run();
+    return page('Nothing was linked', esc(error), 409);
+  };
+  if (login.linked || login.error) return page('That link has run out', 'Start again from Moonshine.', 410);
+  const me = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(login.link_user).first();
+  if (!me || me.banned || me.guest) return refuse('That Moonshine account isn’t there any more.');
+  const col = who.provider === 'google' ? 'google_id' : 'discord_id';
+  const other = await env.DB.prepare(`SELECT id, username, banned FROM users WHERE ${col} = ?`).bind(who.id).first();
+  if (other && other.id !== me.id) {
+    if (other.username || other.banned) {
+      return refuse(`That ${name} account already opens another Moonshine account${other.username ? ` (${other.username})` : ''}. To move it here, sign in to that one and unlink or delete it first.`);
+    }
+    // Made by signing in with it once and never used (no username, so no friends): it only stood in the way
+    await deleteAccount(env, ctx, other.id);
+  }
+  if (!other || other.id !== me.id) {
+    let done;
+    try {
+      done = who.provider === 'google'
+        ? await env.DB.prepare('UPDATE users SET google_id = ?, google_label = ? WHERE id = ? AND google_id IS NULL').bind(who.id, who.label, me.id).run()
+        : await env.DB.prepare(`UPDATE users SET discord_id = ?, discord_label = ?, avatar = ? WHERE id = ? AND NOT ${SQL_HAS.discord}`).bind(who.id, who.label, cleanAvatar(who.avatar), me.id).run();
+    } catch { /* someone else's account took it this very moment */ }
+    if (!done || !done.meta.changes) return refuse(`This account already has a ${name} account linked. Unlink it first.`);
+  }
+  await env.DB.prepare('UPDATE logins SET linked = 1 WHERE session = ?').bind(login.session).run();
+  ctx.waitUntil(notifyFriends(env, me.id)); // a Discord picture may have come with it
+  return page(`${name} is linked`, 'Go back to Moonshine. You can close this tab.');
+}
+
+/** Local testing only (wrangler dev with DEV_LOGIN=1 in .dev.vars): sign in (or link) without Discord or Google. */
+async function devLogin(env, ctx, url) {
   if (env.DEV_LOGIN !== '1') return fail(404, 'not found');
   const session = url.searchParams.get('session');
   const id = url.searchParams.get('id') || '';
   if (!validSession(session) || !/^[a-z0-9]{1,20}$/.test(id)) return fail(400, 'bad request');
-  await env.DB.prepare('INSERT OR IGNORE INTO logins (session, created) VALUES (?, ?)').bind(session, Date.now()).run();
-  const token = await completeLogin(env, session, `dev:${id}`);
-  if (isWebSession(session)) return finishWebLogin(env, url, session, token);
-  return page('You’re signed in', 'Test sign-in.');
+  await openSession(env, session);
+  const google = url.searchParams.get('as') === 'google';
+  return finishProvider(env, ctx, url, await openLogin(env, session), google
+    ? { provider: 'google', id: `dev${id}`, label: maskEmail(`${id}@example.com`) } : { provider: 'discord', id: `dev:${id}`, label: id, avatar: '' });
+}
+
+// ---- Username and password ------------------------------------------------------------------------------
+
+const guardOf = (env, key) => env.GUARD.get(env.GUARD.idFromName(key));
+const QUARTER_MS = 15 * 60 * 1000;
+const TOO_MANY = 'Too many tries. Wait 15 minutes, or sign in another way.';
+
+/** Where a request comes from, for counting tries (one home's IPv6 addresses count as one). */
+function addressOf(request) {
+  const ip = request.headers.get('CF-Connecting-IP') || 'local';
+  return ip.includes(':') ? ip.split(':').slice(0, 4).join(':') : ip;
+}
+
+/**
+ * Whether this address may try this account's password now. Counted per address and account, so someone guessing from
+ * elsewhere doesn't lock the owner out; the account's own total is only there to stop a large attack.
+ */
+async function mayTry(env, request, name) {
+  const from = addressOf(request);
+  if (!(await guardOf(env, `ip:${from}`).allow([{ key: 'tries', max: 40, ms: QUARTER_MS }]))) return false;
+  return guardOf(env, `user:${name}`).allow([{ key: from, max: 10, ms: QUARTER_MS }, { key: 'all', max: 300, ms: 60 * 60 * 1000 }]);
+}
+
+/** A sign-in in progress that a password may finish (never one that links Discord or Google). */
+async function passwordSession(env, body) {
+  const login = await openLogin(env, body.session);
+  return login && !login.link_user && !login.token ? login : null;
+}
+const SESSION_GONE = 'This sign-in page has run out. Go back to Moonshine and start again.';
+
+/** Signed in with a password: { next } is where a browser goes with its login; an app is waiting for it already. */
+async function passwordLogin(env, url, login, userId, extra = {}) {
+  const token = await giveLogin(env, login.session, userId);
+  const next = isWebSession(login.session) ? (await finishWebLogin(env, url, login.session, token)).headers.get('Location') : '';
+  return json({ ok: true, next, ...extra });
+}
+
+async function passwordSignIn(env, url, request, body) {
+  const login = await passwordSession(env, body);
+  if (!login) return fail(410, SESSION_GONE);
+  const name = String(body.username || '').trim().toLowerCase();
+  if (!USERNAME.test(name) || !body.password) return fail(400, 'Type your username and password.');
+  if (!(await mayTry(env, request, name))) return fail(429, TOO_MANY);
+  const user = await env.DB.prepare('SELECT id, pass_hash FROM users WHERE username_lower = ? AND guest = 0').bind(name).first();
+  const guard = guardOf(env, `user:${name}`);
+  if (!(await guard.verify(cleanPassword(body.password).slice(0, 256), user && user.pass_hash))) {
+    return fail(403, 'That username and password don’t match. If you made your account with Discord or Google, use that button.');
+  }
+  await guard.forget(addressOf(request));
+  return passwordLogin(env, url, login, user.id);
+}
+
+const usernameProblem = (name) => (!USERNAME.test(name) ? 'Usernames are 3–20 letters, numbers, dots, dashes or underscores.'
+  : RESERVED.has(name.toLowerCase()) ? 'That username is taken.' : '');
+
+async function passwordSignUp(env, url, request, body) {
+  const login = await passwordSession(env, body);
+  if (!login) return fail(410, SESSION_GONE);
+  const name = String(body.username || '').trim();
+  const problem = usernameProblem(name) || passwordProblem(body.password, name);
+  if (problem) return fail(400, problem);
+  if (await userByName(env, name)) return fail(409, 'That username is taken.');
+  if (!(await guardOf(env, `ip:${addressOf(request)}`).allow([{ key: 'signups', max: 10, ms: 60 * 60 * 1000 }]))) return fail(429, 'Too many new accounts from here. Try again in an hour.');
+  const hash = await guardOf(env, `user:${name.toLowerCase()}`).hash(cleanPassword(body.password));
+  const recovery = newRecoveryCode();
+  let user;
+  try {
+    user = await env.DB.prepare('INSERT INTO users (discord_id, username, username_lower, pass_hash, recovery_hash, created) VALUES (?, ?, ?, ?, ?, ?) RETURNING id')
+      .bind(noDiscord(), name, name.toLowerCase(), hash, await sha256(cleanRecoveryCode(recovery)), Date.now()).first();
+  } catch {
+    return fail(409, 'That username is taken.');
+  }
+  return passwordLogin(env, url, login, user.id, { recovery });
+}
+
+/** Forgot the password: the recovery code sets a new one (and is replaced by a new code). */
+async function passwordReset(env, url, request, body) {
+  const login = await passwordSession(env, body);
+  if (!login) return fail(410, SESSION_GONE);
+  const name = String(body.username || '').trim().toLowerCase();
+  const code = cleanRecoveryCode(body.recovery);
+  if (!USERNAME.test(name) || !code) return fail(400, 'Type your username and your recovery code.');
+  const problem = passwordProblem(body.password, name);
+  if (problem) return fail(400, problem);
+  // Counted apart from password tries: someone who used those up on a forgotten password can still use their code
+  if (!(await guardOf(env, `ip:${addressOf(request)}`).allow([{ key: 'resets', max: 20, ms: QUARTER_MS }]))) return fail(429, 'Too many tries. Wait 15 minutes.');
+  const used = await sha256(code);
+  const user = await env.DB.prepare('SELECT id FROM users WHERE username_lower = ? AND guest = 0 AND pass_hash IS NOT NULL AND recovery_hash = ?').bind(name, used).first();
+  if (!user) return fail(403, 'That username and recovery code don’t match.');
+  const guard = guardOf(env, `user:${name}`);
+  const recovery = newRecoveryCode();
+  const done = await env.DB.prepare('UPDATE users SET pass_hash = ?, recovery_hash = ? WHERE id = ? AND recovery_hash = ?')
+    .bind(await guard.hash(cleanPassword(body.password)), await sha256(cleanRecoveryCode(recovery)), user.id, used).run();
+  if (!done.meta.changes) return fail(403, 'That recovery code was just used.');
+  await guard.forget(addressOf(request));
+  return passwordLogin(env, url, login, user.id, { recovery });
+}
+
+// ---- Your account: the ways into it, and deleting it -----------------------------------------------------
+
+async function accountInfo(env, me) {
+  const u = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(me.user_id).first();
+  return json({
+    username: u.username || '',
+    discord: hasDiscord(u) ? { label: u.discord_label } : null,
+    google: u.google_id ? { label: u.google_label } : null,
+    password: Boolean(u.pass_hash),
+    available: signInMethods(env),
+  });
+}
+
+/** Start linking Discord or Google: the page to open in a browser, and the session to ask about afterwards. */
+async function startLink(env, me, url, body) {
+  const provider = String(body.provider || '');
+  if (!Object.hasOwn(PROVIDER_NAMES, provider)) return fail(400, 'bad request');
+  if (!signInMethods(env)[provider] && env.DEV_LOGIN !== '1') return fail(503, `${PROVIDER_NAMES[provider]} isn’t set up on Moonshine’s service yet.`);
+  const u = await env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(me.user_id).first();
+  if (provider === 'google' ? u.google_id : hasDiscord(u)) return fail(409, `${PROVIDER_NAMES[provider]} is already linked.`);
+  const session = randomToken(24);
+  await env.DB.prepare('INSERT INTO logins (session, created, link_user) VALUES (?, ?, ?)').bind(session, Date.now(), me.user_id).run();
+  return json({ session, url: `${url.origin}/auth/signin?session=${session}&link=${provider}` });
+}
+
+async function linkState(env, me, url) {
+  const login = await openLogin(env, url.searchParams.get('session'));
+  if (!login || login.link_user !== me.user_id) return json({ error: 'That took too long. Try again.' });
+  if (login.linked) return json({ linked: true });
+  return json(login.error ? { error: login.error === 'cancelled' ? 'Nothing was linked.' : login.error } : { pending: true });
+}
+
+const LAST_WAY_IN = 'That’s the only way into your account. Add another one first.';
+
+/** Unlink Discord or Google, or remove the password. The database itself refuses to remove the last way in. */
+async function unlink(env, ctx, me, body) {
+  const provider = String(body.provider || '');
+  if (!Object.hasOwn(SQL_HAS, provider)) return fail(400, 'bad request');
+  const others = Object.keys(SQL_HAS).filter((k) => k !== provider).map((k) => SQL_HAS[k]).join(' OR ');
+  const set = { discord: "discord_id = ?2, discord_label = '', avatar = ''", google: "google_id = NULL, google_label = ''", password: 'pass_hash = NULL, recovery_hash = NULL' }[provider];
+  const done = await env.DB.prepare(`UPDATE users SET ${set} WHERE id = ?1 AND ${SQL_HAS[provider]} AND (${others})`)
+    .bind(...(provider === 'discord' ? [me.user_id, noDiscord()] : [me.user_id])).run();
+  if (!done.meta.changes) {
+    const there = await env.DB.prepare(`SELECT 1 AS ok FROM users WHERE id = ? AND ${SQL_HAS[provider]}`).bind(me.user_id).first();
+    return there ? fail(409, LAST_WAY_IN) : accountInfo(env, me); // already gone
+  }
+  if (provider === 'discord') ctx.waitUntil(notifyFriends(env, me.user_id)); // its picture went with it
+  return accountInfo(env, me);
+}
+
+/** Check this account's password where one is needed: null if it is right (or there is none), else the refusal. */
+async function checkOwnPassword(env, request, me, password) {
+  const u = await env.DB.prepare('SELECT username_lower, pass_hash FROM users WHERE id = ?').bind(me.user_id).first();
+  if (!u.pass_hash) return null;
+  if (!password) return fail(400, 'Type your current password.');
+  if (!(await mayTry(env, request, u.username_lower))) return fail(429, 'Too many tries. Wait 15 minutes.');
+  const guard = guardOf(env, `user:${u.username_lower}`);
+  if (!(await guard.verify(cleanPassword(password).slice(0, 256), u.pass_hash))) return fail(403, 'That isn’t your current password.');
+  await guard.forget(addressOf(request));
+  return null;
+}
+
+/** Add a password (once there is a username to use it with), or change it. */
+async function setPassword(env, request, me, body) {
+  if (!me.username) return fail(400, 'Pick a username first.');
+  const problem = passwordProblem(body.password, me.username);
+  if (problem) return fail(400, problem);
+  const wrong = await checkOwnPassword(env, request, me, body.current);
+  if (wrong) return wrong;
+  const recovery = newRecoveryCode();
+  await env.DB.prepare('UPDATE users SET pass_hash = ?, recovery_hash = ? WHERE id = ?')
+    .bind(await guardOf(env, `user:${me.username.toLowerCase()}`).hash(cleanPassword(body.password)), await sha256(cleanRecoveryCode(recovery)), me.user_id).run();
+  return json({ ok: true, recovery });
+}
+
+async function newRecovery(env, request, me, body) {
+  const wrong = await checkOwnPassword(env, request, me, body.password);
+  if (wrong) return wrong;
+  const recovery = newRecoveryCode();
+  const done = await env.DB.prepare('UPDATE users SET recovery_hash = ? WHERE id = ? AND pass_hash IS NOT NULL').bind(await sha256(cleanRecoveryCode(recovery)), me.user_id).run();
+  return done.meta.changes ? json({ ok: true, recovery }) : fail(400, 'Your account has no password.');
+}
+
+/** Delete your account for good: the username typed out (or DELETE without one), and the password if there is one. */
+async function deleteMyAccount(env, ctx, request, me, body) {
+  const typed = String(body.username || '').trim();
+  if (typed.toLowerCase() !== (me.username || 'DELETE').toLowerCase()) return fail(400, me.username ? 'That isn’t your username. Type it exactly to delete your account.' : 'Type DELETE to delete your account.');
+  const wrong = await checkOwnPassword(env, request, me, body.password);
+  if (wrong) return wrong;
+  await deleteAccount(env, ctx, me.user_id, me.device_id);
+  return json({ ok: true });
+}
+
+/** Everything the service knows about someone, gone. `by`: the device that asked (it knows already). */
+async function deleteAccount(env, ctx, id, by = 0) {
+  const user = await env.DB.prepare('SELECT username FROM users WHERE id = ?').bind(id).first();
+  if (!user) return;
+  const { results: rows } = await env.DB.prepare('SELECT CASE WHEN a = ?1 THEN b ELSE a END AS other FROM friends WHERE a = ?1 OR b = ?1').bind(id).all();
+  // First what other people are in the middle of with them: parties and invite links end as they would by hand
+  const { results: hosted } = await env.DB.prepare('SELECT * FROM parties WHERE host_user = ?').bind(id).all();
+  for (const p of hosted) await closeParty(env, p, 'closed');
+  const { results: joined } = await env.DB.prepare('SELECT party FROM party_members WHERE user = ?').bind(id).all();
+  for (const m of joined) await removeMember(env, m.party, id, 'left');
+  const { results: invites } = await env.DB.prepare("SELECT * FROM invites WHERE host_user = ? AND status != 'ended'").bind(id).all();
+  for (const inv of invites) await finishInvite(env, inv, 'revoked');
+  // Then every row, all or nothing
+  const del = (sql, ...args) => env.DB.prepare(`DELETE FROM ${sql}`).bind(...(args.length ? args : [id]));
+  await env.DB.batch([
+    del('hub_tickets WHERE user_id = ?'),
+    del('turn_log WHERE device_id IN (SELECT id FROM devices WHERE user_id = ?)'),
+    del('devices WHERE user_id = ?'),
+    del('friends WHERE a = ?1 OR b = ?1'),
+    del('nicknames WHERE owner = ?1 OR friend = ?1'),
+    del('message_log WHERE sender = ?'),
+    del('pending_messages WHERE recipient = ?1 OR sender = ?2', id, user.username || ''),
+    del('invites WHERE host_user = ?'),
+    del('pc_names WHERE user_id = ?'),
+    del('pc_volumes WHERE user_id = ?'),
+    del('user_games WHERE user_id = ?'),
+    del('party_members WHERE user = ?'),
+    del('parties WHERE host_user = ?'),
+    del('blocks WHERE owner = ?1 OR blocked = ?1'),
+    del('reports WHERE reporter = ?1 OR target = ?1'),
+    del('problem_reports WHERE user_id = ?'),
+    del('logins WHERE link_user = ?'),
+    del('users WHERE id = ?'),
+  ]);
+  // Last, its live links: the other devices hear why, and nothing stays behind (synced settings)
+  await hubOf(env, id).fetch(`https://hub/wipe?by=${by}`, { method: 'POST' }).catch((err) => console.error('wipe', err && err.message));
+  ctx.waitUntil(notifyUsers(env, rows.map((r) => r.other)));
 }
 
 async function pollLogin(env, url) {
   const session = url.searchParams.get('session');
   if (!validSession(session) || isWebSession(session)) return fail(400, 'bad session');
-  const login = await env.DB.prepare('SELECT created, token, error FROM logins WHERE session = ?').bind(session).first();
-  if (!login || Date.now() - login.created > LOGIN_TTL_MS) return fail(410, 'expired');
+  const login = await openLogin(env, session);
+  if (!login || login.link_user) return fail(410, 'expired');
   if (login.error) {
     await env.DB.prepare('DELETE FROM logins WHERE session = ?').bind(session).run();
     return fail(401, login.error);
@@ -343,8 +742,8 @@ async function pollLogin(env, url) {
 
 async function setUsername(env, ctx, me, body) {
   const name = String(body.name || '').trim();
-  if (!USERNAME.test(name)) return fail(400, 'Usernames are 3–20 letters, numbers, dots, dashes or underscores.');
-  if (RESERVED.has(name.toLowerCase())) return fail(409, 'That username is taken.');
+  const problem = usernameProblem(name);
+  if (problem) return fail(USERNAME.test(name) ? 409 : 400, problem);
   try {
     await env.DB.prepare('UPDATE users SET username = ?, username_lower = ? WHERE id = ?')
       .bind(name, name.toLowerCase(), me.user_id).run();
@@ -1330,6 +1729,17 @@ export class Hub extends DurableObject {
       }
       const at = Date.now();
       await this.saveRemoved([...(await this.removed()).filter((r) => !names.includes(r.name)), ...names.map((name) => ({ name, at, told }))]);
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === '/wipe') { // the account was deleted: tell its other devices, cut every link, forget everything
+      for (const ws of this.ctx.getWebSockets()) {
+        const who = ws.deserializeAttachment();
+        try { if (who && String(who.device) !== url.searchParams.get('by')) ws.send(JSON.stringify({ type: 'account-deleted' })); } catch { /* closing */ }
+        ws.serializeAttachment(null); // its close needs no "went offline"
+        try { ws.close(4003, 'signed out'); } catch { /* closed */ }
+      }
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
       return Response.json({ ok: true });
     }
     if (url.pathname === '/returned') { // signed in again before every PC had heard
@@ -2513,8 +2923,15 @@ export default {
         case 'GET /og-web.png': return new Response(OG_WEB, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' } });
         case 'GET /icon.svg': return new Response(APP_LOGO, { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' } });
         case 'GET /auth/discord/start': return await startLogin(env, url);
-        case 'GET /auth/discord/callback': return await discordCallback(env, url);
-        case 'GET /auth/dev': return await devLogin(env, url);
+        case 'GET /auth/discord/callback': return await providerCallback(env, ctx, url, 'discord');
+        case 'GET /auth/google/start': return await startGoogle(env, url);
+        case 'GET /auth/google/callback': return await providerCallback(env, ctx, url, 'google');
+        case 'GET /auth/methods': return json(signInMethods(env));
+        case 'GET /auth/signin': return await signInPage(env, url);
+        case 'POST /auth/password/signin': return await passwordSignIn(env, url, request, await readJson(request));
+        case 'POST /auth/password/signup': return await passwordSignUp(env, url, request, await readJson(request));
+        case 'POST /auth/password/reset': return await passwordReset(env, url, request, await readJson(request));
+        case 'GET /auth/dev': return await devLogin(env, ctx, url);
         case 'GET /auth/poll': return await pollLogin(env, url);
         case 'POST /auth/tv/start': return await tvStart(env, await readJson(request));
         case 'GET /tv': return await tvPage(env, url, '');
@@ -2544,6 +2961,13 @@ export default {
         case 'POST /me/devices/signout': return await signOutDevice(env, ctx, me, body);
         case 'GET /me': return json({ username: me.username });
         case 'POST /me/username': return await setUsername(env, ctx, me, body);
+        case 'GET /me/account': return await accountInfo(env, me);
+        case 'POST /me/account/link': return await startLink(env, me, url, body);
+        case 'GET /me/account/link': return await linkState(env, me, url);
+        case 'POST /me/account/unlink': return await unlink(env, ctx, me, body);
+        case 'POST /me/account/password': return await setPassword(env, request, me, body);
+        case 'POST /me/account/recovery': return await newRecovery(env, request, me, body);
+        case 'POST /me/account/delete': return await deleteMyAccount(env, ctx, request, me, body);
         case 'POST /presence': return await presence(env, ctx, me, body, request);
         case 'GET /friends': return await listFriends(env, me, request);
         case 'POST /friends/check': return await checkFriends(env, me, body);

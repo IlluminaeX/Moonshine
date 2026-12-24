@@ -14,6 +14,7 @@ const store = require('./lib/store');
 const apollo = require('./lib/apollo');
 const moonlight = require('./lib/moonlight');
 const library = require('./lib/library');
+const beta = require('./lib/beta');
 const wol = require('./lib/wol');
 const gameDetect = require('./lib/game-detect');
 const discord = require('./lib/discord-presence');
@@ -1010,6 +1011,8 @@ ipcMain.handle('host:setNewDevicePerm', (_e, preset) => {
   if (!NEW_DEVICE_PERMS[preset]) throw new Error('Unknown permission set.');
   store.set('newDevicePerm', preset);
 });
+ipcMain.handle('beta:list', () => beta.list());
+ipcMain.handle('beta:set', (_e, id, on) => { beta.set(String(id), on); return beta.list(); });
 // Voice settings (Settings › Voice): microphone, speaker, noise suppression, the mute key and the stream button
 ipcMain.handle('call:getSettings', () => ({
   mic: store.get('callMic'), speaker: store.get('callSpeaker'), noise: store.get('callNoise') !== false,
@@ -1179,7 +1182,7 @@ async function offerJoin(hostUuid, username, appName) {
   const handled = `${hostUuid}|${appName || ''}`;
   if (Date.now() - (joinAsked.get(handled) || 0) < 20000) return;
   joinAsked.set(handled, Date.now());
-  if (!service.signedIn()) { showWindow(); notifyRenderer('app:toast', 'Sign in to Moonshine with Discord first, then press Join again.'); return; }
+  if (!service.signedIn()) { showWindow(); notifyRenderer('app:toast', 'Sign in to Moonshine first, then press Join again.'); return; }
   if (isDnd()) { notifyRenderer('app:toast', 'Do not disturb is on, so Join was ignored.'); return; }
   const who = friendLabel(username);
   notifyRenderer('app:toast', `Joining ${who}’s stream…`);
@@ -1213,6 +1216,7 @@ async function watchGuests() {
       const clients = await apollo.listClients();
       await setUpUnknownDevices(clients);
       await unpairRemoved(clients);
+      if ((store.get('accountGone') || []).length) await unpairGone();
       // The host can run commands saved for a device when it connects. Moonshine doesn't use that: saving a device turns it off
       for (const c of clients) if (c.allow_client_commands) await apollo.updateClient(c, {}).catch(() => {});
       // Left over from a Moonshine that closed or crashed while a window was shared or a party was open
@@ -1678,7 +1682,7 @@ async function buildDiagnostics() {
   push('Direct connections', `${td.outgoing} open (${td.outgoingRelayed} relayed), ${td.outgoingConnecting} connecting, ${td.incoming} incoming`);
 
   const ss = streamSettings.get();
-  push('Stream settings', `${ss.resolution || 'default'} resolution, ${ss.fps || 'default'} fps, codec ${ss.videoCodec}, auto-tuned quality ${ss.autoQuality ? 'on' : 'off'}, virtual display ${ss.virtualDisplay ? 'on' : 'off'}`);
+  push('Stream settings', `${ss.resolution || 'default'} resolution, ${ss.fps || 'default'} fps, codec ${ss.videoCodec}, auto-tuned quality ${ss.autoQuality ? 'on' : 'off'}, full color ${beta.isOn('fullColor') ? 'on' : 'off'}, virtual display ${ss.virtualDisplay ? 'on' : 'off'}`);
 
   const upd = updater.getState();
   push('Updates', `checks ${store.get('updateEvery') || 'day'}, last check: ${upd.status}`);
@@ -1935,10 +1939,13 @@ const volumeFile = () => path.join(app.getPath('userData'), 'stream-volume.txt')
 const controlFile = () => path.join(app.getPath('userData'), 'stream-control.txt');
 // fullscreen / stats / adaptive stay null until the player has said how they stand (it must not be told a guess)
 let streamControl = { immersive: false, directMouse: true, fullscreen: null, stats: null, adaptive: null };
+let monitorPresses = 0; // the player shows the next monitor each time this number goes up
+let streamMonitors = 0; // how many the player says there are to switch between
 function writeStreamControl() {
   const { immersive, directMouse, ...extra } = streamControl;
   const lines = [`immersive=${immersive ? 1 : 0}`, `mouse=${directMouse ? 'absolute' : 'relative'}`,
-    ...Object.entries(extra).filter(([, on]) => on !== null).map(([name, on]) => `${name}=${on ? 1 : 0}`)];
+    ...Object.entries(extra).filter(([, on]) => on !== null).map(([name, on]) => `${name}=${on ? 1 : 0}`),
+    ...(monitorPresses ? [`monitor=${monitorPresses}`] : [])];
   try { fs.writeFileSync(controlFile(), `${lines.join('\n')}\n`); } catch { /* the player just keeps its defaults */ }
 }
 function watchStreamControl(on) {
@@ -2222,6 +2229,12 @@ function rememberQuality(key, used, configured, startedAt) {
   store.set('networkQuality', Object.fromEntries(Object.entries(all).slice(-30)));
 }
 
+/** Is this one of your own account's PCs? (Decides whether copy and paste is shared by default.) */
+function isOwnPc(uuid) {
+  const same = (p) => String(p.hostUuid || '').toUpperCase() === String(uuid).toUpperCase();
+  return Boolean(uuid) && ((friendsCache.data && friendsCache.data.mine) || []).some(same);
+}
+
 async function startStream(host, appName, { resumed = false } = {}) {
   if (streamProcess || streamStarting) return;
   if (hostGuests > 0) { // see refuseChain
@@ -2275,11 +2288,13 @@ async function startStream(host, appName, { resumed = false } = {}) {
   playerLogStart(host.address, appName);
   // --absolute-mouse: your own pointer on the stream from the first moment (no key combo needed)
   streamProcess = moonlight.stream(host.address, appName, [...streamSettings.toArgs(forThisPc), '--absolute-mouse'], {
-    ...streamSettings.toEnv(forThisPc), MOONSHINE_STATS_FILE: statsFile(), MOONSHINE_VOLUME_FILE: volumeFile(), MOONSHINE_CONTROL_FILE: controlFile(), MOONSHINE_DROP_FILE: dropFile(), ...(reconnects ? { MOONSHINE_RECONNECT: '1' } : {}),
+    ...streamSettings.toEnv(forThisPc, isOwnPc(requested.uuid || host.uuid)), MOONSHINE_STATS_FILE: statsFile(), MOONSHINE_VOLUME_FILE: volumeFile(), MOONSHINE_CONTROL_FILE: controlFile(), MOONSHINE_DROP_FILE: dropFile(), ...(reconnects ? { MOONSHINE_RECONNECT: '1' } : {}),
     MOONSHINE_ESC_MENU: '1', // Shift+Esc opens the Moonshine button on every stream
   });
   streamButton.reset();
   streamControl = { immersive: Boolean(forThisPc.immersive), directMouse: true, fullscreen: null, stats: null, adaptive: null }; // your own pointer on the stream is the normal way to use the mouse
+  monitorPresses = 0;
+  streamMonitors = 0;
   writeStreamControl();
   watchStreamControl(true);
   watchVolumeFile(true);
@@ -2297,6 +2312,8 @@ async function startStream(host, appName, { resumed = false } = {}) {
       const [, x, y, width, height, front] = rects[rects.length - 1].map(Number);
       streamButton.setPlayerRect({ x, y, width, height, front });
     }
+    const monitors = String(chunk).match(/MOONSHINE_MONITORS (\d+)/);
+    if (monitors) { streamMonitors = Number(monitors[1]); streamButton.refresh(); }
     if (chunk.includes('MOONSHINE_BUTTON')) streamButton.toggleHidden();
     else if (chunk.includes('MOONSHINE_ESC_TOGGLE')) streamButton.toggleOpen();
     else if (chunk.includes('MOONSHINE_ESC')) streamButton.setOpen(true);
@@ -2826,8 +2843,8 @@ function onFriendsChanged() {
   }, 750);
 }
 
-ipcMain.handle('service:signIn', async () => {
-  const res = await service.signIn();
+ipcMain.handle('service:signIn', async (_e, way) => {
+  const res = await service.signIn(String(way || ''));
   showWindow();
   friendsCache = { at: 0, data: null, error: '' };
   hub.restart();
@@ -2850,6 +2867,45 @@ ipcMain.handle('service:signOut', async () => {
   await service.signOut();
   friendsCache = { at: 0, data: null, error: '' };
 });
+ipcMain.handle('service:signInMethods', () => service.signInMethods());
+ipcMain.handle('service:account', () => service.account());
+ipcMain.handle('service:linkAccount', (_e, provider) => service.linkAccount(String(provider)));
+ipcMain.handle('service:linkState', (_e, session) => service.linkState(String(session)));
+ipcMain.handle('service:unlinkAccount', async (_e, provider) => {
+  const res = await service.unlinkAccount(String(provider));
+  friendsCache.at = 0; // a Discord picture goes with it
+  return res;
+});
+ipcMain.handle('service:setPassword', (_e, v) => service.setPassword({ password: String(v.password), current: String(v.current || '') }));
+ipcMain.handle('service:newRecovery', (_e, password) => service.newRecovery(String(password)));
+ipcMain.handle('service:deleteAccount', async (_e, v) => {
+  await service.deleteAccount({ username: String(v.username), password: String(v.password || '') });
+  await accountDeleted();
+});
+
+/**
+ * Your account is gone (deleted here or on another device). Nobody it let in may come back: this PC unpairs your own
+ * devices and your friends', and forgets who was who.
+ */
+async function accountDeleted() {
+  const known = Object.entries(store.get('pairedDevices') || {}).filter(([, d]) => d && d.user).map(([uuid]) => uuid);
+  service.forget();
+  calls.shutdown();
+  await arcade.shutdown().catch(() => {});
+  await leaveAccount();
+  store.set('removedDevices', []);
+  store.set('accountGone', known);
+  await unpairGone();
+  notifyRenderer('friends:changed');
+  notifyRenderer('host:changed');
+}
+/** Unpair what a deleted account let in. Kept in `accountGone` until the host has answered (it may be off now). */
+async function unpairGone() {
+  for (const uuid of store.get('accountGone') || []) {
+    try { await unpairDevice(uuid); } catch { return; } // the host isn't running: watchGuests tries again
+    store.set('accountGone', store.get('accountGone').filter((u) => u !== uuid));
+  }
+}
 ipcMain.handle('service:signOutDevice', async (_e, d) => {
   await service.signOutDevice(d && d.web ? { web: true } : { device: Number(d && d.device) });
   friendsCache.at = 0;
@@ -3905,7 +3961,8 @@ app.whenReady().then(() => {
     calls, store,
     isStreaming: () => Boolean(streamProcess),
     mainHidden: () => !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized(),
-    info: () => ({ host: streamHost, app: streamApp, volume: volumeFor(streamVolumeKey), ...streamControl }),
+    info: () => ({ host: streamHost, app: streamApp, volume: volumeFor(streamVolumeKey), monitors: streamMonitors, ...streamControl }),
+    nextMonitor: () => { monitorPresses += 1; writeStreamControl(); },
     setControl: (name, on) => { if (name in streamControl) { streamControl[name] = Boolean(on); if (name === 'immersive') streamSettings.set({ immersive: Boolean(on) }); writeStreamControl(); } },
     log: (line) => playerLogAdd(`Button: ${line}`),
     setBoost: (v) => { const value = setVolume(streamVolumeKey, v); notifyRenderer('stream:volume', { key: streamVolumeKey, value }); return value; },
@@ -3958,7 +4015,10 @@ app.whenReady().then(() => {
     else if (msg.type === 'call-taken') calls.onStopRinging(msg, false);
     else if (msg.type === 'call-over') calls.onStopRinging(msg, true);
     else if (msg.type === 'web-start') webplay.onStart(msg);
-    else if (msg.type === 'device-removed' && msg.name) store.set('removedDevices', [...new Set([...store.get('removedDevices'), String(msg.name).slice(0, 64)])]);
+    else if (msg.type === 'account-deleted') {
+      accountDeleted().catch(() => {});
+      notifyRenderer('app:toast', 'Your Moonshine account was deleted from another device.');
+    } else if (msg.type === 'device-removed' && msg.name) store.set('removedDevices', [...new Set([...store.get('removedDevices'), String(msg.name).slice(0, 64)])]);
   });
   service.events.on('signed-out', () => {
     leaveAccount().catch(() => {});

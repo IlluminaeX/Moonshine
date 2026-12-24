@@ -1667,7 +1667,7 @@ index a4615a84..109b3e6f 100644
      uint32_t minimum_api_version = 0;
  
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index e6df1c0b..9f2472c2 100644
+index e6df1c0b..e273b434 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -6,9 +6,19 @@
@@ -1860,7 +1860,32 @@ index e6df1c0b..9f2472c2 100644
      getservercert(sess, tree, pin);
  
      if (!name.empty()) {
-@@ -997,6 +1080,15 @@ namespace nvhttp {
+@@ -878,6 +961,11 @@ namespace nvhttp {
+     return true;
+   }
+ 
++  // Moonshine: another monitor may show private things, so only a viewer trusted with the keyboard may switch, and never in a one-window share
++  bool moonshine_may_switch_monitor(PERM perm) {
++    return !!(perm & PERM::_allow_view) && !!(perm & PERM::input_kbd) && !platf::window_share_get();
++  }
++
+   template<class T>
+   void serverinfo(std::shared_ptr<typename SimpleWeb::ServerBase<T>::Response> response, std::shared_ptr<typename SimpleWeb::ServerBase<T>::Request> request) {
+     print_req<T>(request);
+@@ -928,6 +1016,12 @@ namespace nvhttp {
+       }
+ 
+       tree.put("root.Permission", std::to_string((uint32_t)named_cert_p->perm));
++#ifdef _WIN32
++      // Moonshine: how many monitors this viewer can switch between (0: it may not)
++      if (config::sunshine.moonshine_managed) {
++        tree.put("root.Monitors", moonshine_may_switch_monitor(named_cert_p->perm) ? GetSystemMetrics(SM_CMONITORS) : 0);
++      }
++#endif
+ 
+     #ifdef _WIN32
+       tree.put("root.VirtualDisplayCapable", true);
+@@ -997,6 +1091,15 @@ namespace nvhttp {
        }
        tree.put("root.currentgame", current_appid);
        tree.put("root.currentgameuuid", proc::proc.get_running_app_uuid());
@@ -1876,7 +1901,7 @@ index e6df1c0b..9f2472c2 100644
        tree.put("root.state", current_appid > 0 ? "SUNSHINE_SERVER_BUSY" : "SUNSHINE_SERVER_FREE");
      } else {
        tree.put("root.currentgame", 0);
-@@ -1025,6 +1117,8 @@ namespace nvhttp {
+@@ -1025,6 +1128,8 @@ namespace nvhttp {
        named_cert_node["enable_legacy_ordering"] = named_cert->enable_legacy_ordering;
        named_cert_node["allow_client_commands"] = named_cert->allow_client_commands;
        named_cert_node["always_use_virtual_display"] = named_cert->always_use_virtual_display;
@@ -1885,7 +1910,7 @@ index e6df1c0b..9f2472c2 100644
  
        // Add "do" commands if available
        if (!named_cert->do_cmds.empty()) {
-@@ -1065,6 +1159,29 @@ namespace nvhttp {
+@@ -1065,6 +1170,29 @@ namespace nvhttp {
      return named_cert_nodes;
    }
  
@@ -1915,7 +1940,7 @@ index e6df1c0b..9f2472c2 100644
    void applist(resp_https_t response, req_https_t request) {
      print_req<SunshineHTTPS>(request);
  
-@@ -1098,6 +1215,9 @@ namespace nvhttp {
+@@ -1098,6 +1226,9 @@ namespace nvhttp {
        for (size_t i = 0; i < app_list.size(); i++) {
          auto& app = app_list[i];
          auto appid = util::from_view(app.id);
@@ -1925,7 +1950,7 @@ index e6df1c0b..9f2472c2 100644
          if (should_hide_inactive_apps) {
            if (
              appid != current_appid
-@@ -1147,6 +1267,901 @@ namespace nvhttp {
+@@ -1147,6 +1278,918 @@ namespace nvhttp {
  
    }
  
@@ -2684,6 +2709,23 @@ index e6df1c0b..9f2472c2 100644
 +    moonshine_reply<SunshineHTTPS>(response, found ? SimpleWeb::StatusCode::success_ok : SimpleWeb::StatusCode::client_error_not_found, {{"adaptive", on}, {"found", found}});
 +  }
 +
++  /// GET /moonshine/monitor: show this PC's next monitor in the running stream (everyone watching sees it).
++  void moonshine_monitor(resp_https_t response, req_https_t request) {
++    auto viewer = get_verified_cert(request);
++    if (!config::sunshine.moonshine_managed || !viewer || !moonshine_may_switch_monitor(viewer->perm)) {
++      moonshine_reply<SunshineHTTPS>(response, SimpleWeb::StatusCode::client_error_forbidden, {{"error", "not-allowed"}});
++      return;
++    }
++    const auto streaming = rtsp_stream::get_all_session_uuids();
++    if (std::find(streaming.begin(), streaming.end(), viewer->uuid) == streaming.end()) {
++      moonshine_reply<SunshineHTTPS>(response, SimpleWeb::StatusCode::client_error_not_found, {{"error", "not-streaming"}});
++      return;
++    }
++    BOOST_LOG(info) << "Next monitor asked for by ["sv << viewer->name << ']';
++    mail::man->event<int>(mail::switch_display)->raise(-1);
++    moonshine_reply<SunshineHTTPS>(response, SimpleWeb::StatusCode::success_ok, {{"ok", true}});
++  }
++
 +  /// POST /moonshine/file/offer?name=photo.png&size=12345: ask this PC's user to accept a file.
 +  void moonshine_file_offer(resp_https_t response, req_https_t request) {
 +    auto sender = file_sender(response, request);
@@ -2827,7 +2869,7 @@ index e6df1c0b..9f2472c2 100644
    void launch(bool &host_audio, resp_https_t response, req_https_t request) {
      print_req<SunshineHTTPS>(request);
  
-@@ -1166,6 +2181,13 @@ namespace nvhttp {
+@@ -1166,6 +2209,13 @@ namespace nvhttp {
      auto appid = util::from_view(appid_str);
      auto current_appid = proc::proc.running();
      auto current_app_uuid = proc::proc.get_running_app_uuid();
@@ -2841,7 +2883,7 @@ index e6df1c0b..9f2472c2 100644
      bool is_input_only = config::input.enable_input_only_mode && (appid == proc::input_only_app_id || (appuuid_str == REMOTE_INPUT_UUID));
  
      auto named_cert_p = get_verified_cert(request);
-@@ -1192,6 +2214,29 @@ namespace nvhttp {
+@@ -1192,6 +2242,29 @@ namespace nvhttp {
  
        return;
      }
@@ -2871,7 +2913,7 @@ index e6df1c0b..9f2472c2 100644
      if (
        args.find("rikey"s) == std::end(args) ||
        args.find("rikeyid"s) == std::end(args) ||
-@@ -1267,7 +2312,8 @@ namespace nvhttp {
+@@ -1267,7 +2340,8 @@ namespace nvhttp {
          }
        }
      } else if (appid > 0 || !appuuid_str.empty()) {
@@ -2881,7 +2923,7 @@ index e6df1c0b..9f2472c2 100644
          // We're basically resuming the same app
  
          BOOST_LOG(debug) << "Resuming app [" << proc::proc.get_last_run_app_name() << "] from launch app path...";
-@@ -1368,6 +2414,15 @@ namespace nvhttp {
+@@ -1368,6 +2442,15 @@ namespace nvhttp {
        return;
      }
  
@@ -2897,7 +2939,7 @@ index e6df1c0b..9f2472c2 100644
      auto args = request->parse_query_string();
      if (
        args.find("rikey"s) == std::end(args) ||
-@@ -1380,13 +2435,13 @@ namespace nvhttp {
+@@ -1380,13 +2463,13 @@ namespace nvhttp {
        return;
      }
  
@@ -2916,7 +2958,7 @@ index e6df1c0b..9f2472c2 100644
      auto launch_session = make_launch_session(host_audio, false, args, named_cert_p);
  
      if (!proc::proc.allow_client_commands || !named_cert_p->allow_client_commands) {
-@@ -1462,6 +2517,24 @@ namespace nvhttp {
+@@ -1462,6 +2545,24 @@ namespace nvhttp {
        return;
      }
  
@@ -2941,7 +2983,7 @@ index e6df1c0b..9f2472c2 100644
      tree.put("root.cancel", 1);
      tree.put("root.<xmlattr>.status_code", 200);
  
-@@ -1702,15 +2775,24 @@ namespace nvhttp {
+@@ -1702,15 +2803,25 @@ namespace nvhttp {
      https_server.resource["^/pair$"]["GET"] = pair<SunshineHTTPS>;
      https_server.resource["^/applist$"]["GET"] = applist;
      https_server.resource["^/appasset$"]["GET"] = appasset;
@@ -2963,6 +3005,7 @@ index e6df1c0b..9f2472c2 100644
      https_server.resource["^/actions/clipboard$"]["GET"] = getClipboard;
      https_server.resource["^/actions/clipboard$"]["POST"] = setClipboard;
 +    https_server.resource["^/moonshine/adaptive$"]["GET"] = moonshine_adaptive;
++    https_server.resource["^/moonshine/monitor$"]["GET"] = moonshine_monitor;
 +    https_server.resource["^/moonshine/file/offer$"]["POST"] = moonshine_file_offer;
 +    https_server.resource["^/moonshine/file/status$"]["GET"] = moonshine_file_status;
 +    https_server.resource["^/moonshine/file/chunk$"]["POST"] = moonshine_file_chunk;
@@ -2970,7 +3013,7 @@ index e6df1c0b..9f2472c2 100644
  
      https_server.config.reuse_address = true;
      https_server.config.address = net::af_to_any_address_string(address_family);
-@@ -1719,6 +2801,12 @@ namespace nvhttp {
+@@ -1719,6 +2830,12 @@ namespace nvhttp {
      http_server.default_resource["GET"] = not_found<SimpleWeb::HTTP>;
      http_server.resource["^/serverinfo$"]["GET"] = serverinfo<SimpleWeb::HTTP>;
      http_server.resource["^/pair$"]["GET"] = pair<SimpleWeb::HTTP>;
@@ -2983,7 +3026,7 @@ index e6df1c0b..9f2472c2 100644
  
      http_server.config.reuse_address = true;
      http_server.config.address = net::af_to_any_address_string(address_family);
-@@ -1814,7 +2902,9 @@ namespace nvhttp {
+@@ -1814,7 +2931,9 @@ namespace nvhttp {
      const crypto::PERM newPerm,
      const bool enable_legacy_ordering,
      const bool allow_client_commands,
@@ -2994,7 +3037,7 @@ index e6df1c0b..9f2472c2 100644
    ) {
      find_and_udpate_session_info(uuid, name, newPerm);
  
-@@ -1831,6 +2921,10 @@ namespace nvhttp {
+@@ -1831,6 +2950,10 @@ namespace nvhttp {
          named_cert_p->enable_legacy_ordering = enable_legacy_ordering;
          named_cert_p->allow_client_commands = allow_client_commands;
          named_cert_p->always_use_virtual_display = always_use_virtual_display;
@@ -5607,7 +5650,7 @@ index b7edd025..348d68a1 100644
  
        // Start the mapping thread
 diff --git a/src/video.cpp b/src/video.cpp
-index 6893137c..bb093cf7 100644
+index 6893137c..3e9470bf 100644
 --- a/src/video.cpp
 +++ b/src/video.cpp
 @@ -414,6 +414,10 @@ namespace video {
@@ -5621,7 +5664,29 @@ index 6893137c..bb093cf7 100644
      nvenc::nvenc_encoded_frame encode_frame(uint64_t frame_index) {
        if (!device || !device->nvenc) {
          return {};
-@@ -1935,6 +1939,7 @@ namespace video {
+@@ -1122,6 +1126,11 @@ namespace video {
+     }
+   }
+ 
++  // Moonshine: a negative number asks for the next monitor (round and round), any other one for that monitor
++  int moonshine_pick_display(int wanted, int current, int count) {
++    return wanted < 0 ? (current + 1) % count : std::clamp(wanted, 0, count - 1);
++  }
++
+   void refresh_displays(platf::mem_type_e dev_type, std::vector<std::string> &display_names, int &current_display_index) {
+     static std::string empty_str = "";
+     refresh_displays(dev_type, display_names, current_display_index, empty_str);
+@@ -1362,7 +1371,8 @@ namespace video {
+ 
+               // Process any pending display switch with the new list of displays
+               if (switch_display_event->peek()) {
+-                display_p = std::clamp(*switch_display_event->pop(), 0, (int) display_names.size() - 1);
++                display_p = moonshine_pick_display(*switch_display_event->pop(), display_p, (int) display_names.size());
++                BOOST_LOG(info) << "Switching to monitor "sv << display_p + 1 << " of "sv << display_names.size();  // Moonshine
+               }
+ 
+               // reset_display() will sleep between retries
+@@ -1935,6 +1945,7 @@ namespace video {
      auto packets = mail::man->queue<packet_t>(mail::video_packets);
      auto idr_events = mail->event<bool>(mail::idr);
      auto invalidate_ref_frames_events = mail->event<std::pair<int64_t, int64_t>>(mail::invalidate_ref_frames);
@@ -5629,7 +5694,7 @@ index 6893137c..bb093cf7 100644
  
      {
        // Load a dummy image into the AVFrame to ensure we have something to encode
-@@ -1979,6 +1984,21 @@ namespace video {
+@@ -1979,6 +1990,21 @@ namespace video {
          break;
        }
  
@@ -5651,7 +5716,16 @@ index 6893137c..bb093cf7 100644
        bool requested_idr_frame = false;
  
        while (invalidate_ref_frames_events->peek()) {
-@@ -2363,6 +2383,7 @@ namespace video {
+@@ -2183,7 +2209,7 @@ namespace video {
+ 
+       // Process any pending display switch with the new list of displays
+       if (switch_display_event->peek()) {
+-        display_p = std::clamp(*switch_display_event->pop(), 0, (int) display_names.size() - 1);
++        display_p = moonshine_pick_display(*switch_display_event->pop(), display_p, (int) display_names.size());
+       }
+ 
+       // reset_display() will sleep between retries
+@@ -2363,6 +2389,7 @@ namespace video {
  
      auto touch_port_event = mail->event<input::touch_port_t>(mail::touch_port);
      auto hdr_event = mail->event<hdr_info_t>(mail::hdr);
@@ -5659,7 +5733,7 @@ index 6893137c..bb093cf7 100644
  
      // Encoding takes place on this thread
      platf::adjust_thread_priority(platf::thread_priority_e::high);
-@@ -2386,6 +2407,14 @@ namespace video {
+@@ -2386,6 +2413,14 @@ namespace video {
  
        auto &encoder = *chosen_encoder;
  

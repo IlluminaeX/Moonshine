@@ -11,6 +11,8 @@
 #   npx wrangler secret put TURN_KEY_ID        (the key's ID)
 #   npx wrangler secret put TURN_API_TOKEN     (the key's API token)
 #   npx wrangler secret put DISCORD_SECRET      (paste the Discord app's Client Secret)
+#   npx wrangler secret put GOOGLE_CLIENT_ID    (optional, for Google sign-in: docs/google-sign-in.md)
+#   npx wrangler secret put GOOGLE_SECRET       (its client secret)
 #   npx wrangler secret put REPORT_WEBHOOK      (optional: a Discord channel webhook URL that gets every problem report)
 #   npx wrangler deploy
 name = "moonshine"
@@ -72,6 +74,15 @@ class_name = "WebRoom"
 [[migrations]]
 tag = "v4"
 new_sqlite_classes = ["WebRoom"]
+
+# Counts sign-in tries and does the slow password hashing (one per username and per address)
+[[durable_objects.bindings]]
+name = "GUARD"
+class_name = "SignInGuard"
+
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["SignInGuard"]
 
 # Closes parties whose host went quiet and forgets expired rows
 [triggers]

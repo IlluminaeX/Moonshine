@@ -1101,6 +1101,15 @@ button.friend-pc-name:hover { background: none; color: var(--accent-bright); tex
 .diagnostics-title { font-size: 13.5px; font-weight: 500; }
 .diagnostics-row .hint { margin: 2px 0 0; }
 
+/* Settings > Account */
+.ways-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.ask-dialog { text-align: left; }
+.ask-field { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.ask-error { color: var(--danger); min-height: 1.4em; margin: 0; }
+.recovery-code { font: 600 18px/1.6 Consolas, monospace; letter-spacing: 1px; text-align: center; padding: 12px 8px; border: 1px dashed var(--accent-text); border-radius: 12px; user-select: all; overflow-wrap: anywhere; }
+.gate-actions .gate-ways { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.gate-ways .gate-button { width: 100%; }
+
 /* Stream settings for one PC: the settings it follows from the defaults look dimmer */
 .pc-settings { margin-bottom: 14px; }
 .pc-settings-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
@@ -1296,6 +1305,12 @@ body.sbtn.sb-left .sb-panel { right: auto; left: calc(50% - 20px); }
 .sb-chip { padding: 6px 8px; font-size: 12px; font-weight: 600; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; }
 .sb-chip.on, .sb-chip.on:not(:disabled):hover { background: rgb(210 48 80 / 0.18); border-color: var(--accent); color: var(--text); }
 .sb-chip:disabled { opacity: 0.5; }
+.sb-wide { grid-column: 1 / -1; }
+
+/* Beta tab */
+.beta-list { display: flex; flex-direction: column; gap: 14px; }
+.beta-item .hint { margin: 4px 0 0; font-size: 12.5px; }
+.beta-pill { font-size: 10.5px; padding: 0 7px; margin-left: 8px; line-height: 16px; border-radius: 999px; color: #f0c47d; border: 1px solid rgb(240 196 125 / 0.35); background: rgb(240 196 125 / 0.08); font-weight: 500; }
 .sb-head { display: flex; align-items: center; gap: 8px; }
 .sb-title { flex: 1; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-small { padding: 5px 10px; font-size: 12px; }

@@ -126,6 +126,7 @@ function snapshot() {
     fullscreen: info.fullscreen,
     stats: info.stats,
     adaptive: info.adaptive,
+    monitors: info.monitors,
     call,
     friends: call && call.kind === 'party' ? [] : deps.callable().filter((f) => !inCall.has(f.username)),
   };
@@ -220,6 +221,7 @@ ipcMain.handle('streambutton:control', (event, name, on) => {
   deps.setControl(String(name), on);
   tick(); // show the new state at once, so it isn't clicked twice
 });
+ipcMain.handle('streambutton:monitor', (event) => { if (mine(event)) { note('Next monitor'); deps.nextMonitor(); } });
 ipcMain.handle('streambutton:open', (event) => { if (mine(event)) { note('Open Moonshine'); deps.openMoonshine(); } });
 ipcMain.handle('streambutton:end', (event) => { if (mine(event)) { note('End stream'); deps.endStream(); } });
 

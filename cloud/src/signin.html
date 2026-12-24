@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign in to Moonshine</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; background: radial-gradient(ellipse at top, #2a1020 0%, #0e0a14 55%); color: #f7f1f3; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  main { width: min(380px, 100%); text-align: center; }
+  img { width: 72px; height: 72px; }
+  h1 { margin: 10px 0 4px; font-size: 26px; }
+  p { margin: 0; color: #b6a6bd; }
+  .small { font-size: 13px; }
+  .stack { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; }
+  button, .button { width: 100%; min-height: 46px; padding: 10px 18px; border: 0; border-radius: 12px; font: inherit; font-weight: 600; color: #fff; background: #c42847; cursor: pointer; text-decoration: none; display: flex; align-items: center; justify-content: center; }
+  button:hover, .button:hover { background: #d8335a; }
+  .second { background: #2b2134; border: 1px solid #3d2c40; }
+  .second:hover { background: #3a2d46; }
+  button:disabled { opacity: 0.55; cursor: default; }
+  :focus-visible { outline: 2px solid #ec5a76; outline-offset: 2px; }
+  .or { display: flex; align-items: center; gap: 12px; color: #b6a6bd; font-size: 13px; }
+  .or::before, .or::after { content: ""; flex: 1; border-top: 1px solid #3d2c40; }
+  form { display: flex; flex-direction: column; gap: 12px; text-align: left; }
+  label { font-size: 13px; color: #b6a6bd; }
+  input:not([type="checkbox"]) { width: 100%; margin-top: 4px; min-height: 44px; padding: 9px 12px; border-radius: 10px; border: 1px solid #3d2c40; background: #1e1726; color: #f7f1f3; font: inherit; font-size: 16px; }
+  .links { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .link { width: auto; min-height: 32px; padding: 0; background: none; color: #ec5a76; font-weight: 500; font-size: 14px; }
+  .link:hover { background: none; text-decoration: underline; }
+  .error { color: #ff6b70; min-height: 1.4em; font-size: 14px; text-align: center; }
+  .code { font: 600 19px/1.6 Consolas, monospace; letter-spacing: 1px; padding: 14px 8px; border-radius: 12px; background: #1e1726; border: 1px dashed #ec5a76; user-select: all; overflow-wrap: anywhere; }
+  .check { display: flex; gap: 10px; align-items: center; text-align: left; color: #f7f1f3; font-size: 14px; }
+  .check input { width: 18px; height: 18px; accent-color: #c42847; flex: none; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <img src="/icon.svg" alt="">
+  <h1 id="title">Moonshine</h1>
+  <p id="lead"></p>
+
+  <div id="choose" class="stack hidden">
+    <a id="discord" class="button">Continue with Discord</a>
+    <a id="google" class="button second">Continue with Google</a>
+    <div id="or" class="or">or</div>
+    <form id="form">
+      <label>Username<input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" required></label>
+      <label id="recoveryRow" class="hidden">Recovery code<input id="recovery" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40"></label>
+      <label><span id="passwordLabel">Password</span><input id="password" name="password" type="password" maxlength="128" required></label>
+      <label id="againRow" class="hidden">Password again<input id="again" type="password" autocomplete="new-password" maxlength="128"></label>
+      <div id="error" class="error" role="alert"></div>
+      <button id="submit">Sign in</button>
+    </form>
+    <div class="links">
+      <button type="button" id="toggle" class="link"></button>
+      <button type="button" id="forgot" class="link">Forgot your password?</button>
+    </div>
+    <p id="note" class="small"></p>
+  </div>
+
+  <div id="link" class="stack hidden">
+    <a id="linkGo" class="button">Continue</a>
+    <p class="small">Only continue if you just asked Moonshine to do this. Otherwise, close this tab.</p>
+  </div>
+
+  <div id="saved" class="stack hidden">
+    <div id="code" class="code"></div>
+    <button type="button" id="copy" class="second">Copy the code</button>
+    <label class="check"><input type="checkbox" id="kept"> I’ve saved my recovery code</label>
+    <button type="button" id="go" disabled>Continue</button>
+  </div>
+
+  <div id="done" class="stack hidden"><p>Go back to Moonshine. You can close this tab.</p></div>
+</main>
+<script>
+(() => {
+  const DATA = /*__DATA__*/null;
+  const $ = (id) => document.getElementById(id);
+  const screens = ['choose', 'link', 'saved', 'done'];
+  const show = (id, title, lead) => {
+    for (const s of screens) $(s).classList.toggle('hidden', s !== id);
+    $('title').textContent = title;
+    $('lead').textContent = lead || '';
+  };
+  const start = (provider) => `/auth/${provider}/start?session=${encodeURIComponent(DATA.session)}`;
+
+  if (DATA.link) {
+    show('link', `Link ${DATA.link.name}`, `You’ll be able to sign in to ${DATA.link.username ? `the Moonshine account “${DATA.link.username}”` : 'your Moonshine account'} with ${DATA.link.name}.`);
+    $('linkGo').textContent = `Continue with ${DATA.link.name}`;
+    $('linkGo').href = start(DATA.link.provider);
+    return;
+  }
+
+  $('discord').href = start('discord');
+  $('google').href = start('google');
+  $('discord').classList.toggle('hidden', !DATA.methods.discord);
+  $('google').classList.toggle('hidden', !DATA.methods.google);
+  $('or').classList.toggle('hidden', !DATA.methods.discord && !DATA.methods.google);
+
+  const MODES = {
+    signin: { title: 'Sign in to Moonshine', submit: 'Sign in', toggle: 'Create an account', path: '/auth/password/signin', label: 'Password' },
+    signup: { title: 'Create your account', submit: 'Create account', toggle: 'I already have an account', path: '/auth/password/signup', label: 'Password (at least 8 characters)' },
+    reset: { title: 'Set a new password', submit: 'Set password and sign in', toggle: 'Back to sign in', path: '/auth/password/reset', label: 'New password (at least 8 characters)' },
+  };
+  let mode = 'signin';
+  function setMode(next) {
+    mode = next;
+    const m = MODES[mode];
+    show('choose', m.title, mode === 'reset' ? 'Use the recovery code you saved when you made your password.' : '');
+    $('submit').textContent = m.submit;
+    $('toggle').textContent = m.toggle;
+    $('passwordLabel').textContent = m.label;
+    $('password').autocomplete = mode === 'signin' ? 'current-password' : 'new-password';
+    $('againRow').classList.toggle('hidden', mode === 'signin');
+    $('recoveryRow').classList.toggle('hidden', mode !== 'reset');
+    $('forgot').classList.toggle('hidden', mode !== 'signin');
+    $('note').textContent = mode === 'signup' ? 'Friends add you by your username. Already use Moonshine with Discord or Google? Sign in with that instead, then add a password in Settings.'
+      : mode === 'reset' ? 'No code? If you linked Discord or Google, sign in with that. Then remove the old password in Settings and add a new one.'
+      : DATA.web ? '' : 'This signs in the PC, phone or TV that sent you here. Only go on if you started it yourself.';
+    $('error').textContent = '';
+  }
+  $('toggle').onclick = () => setMode(mode === 'signin' ? 'signup' : 'signin');
+  $('forgot').onclick = () => setMode('reset');
+
+  let next = '';
+  const finish = () => { if (next) location.href = next; else show('done', 'You’re signed in'); };
+  $('form').onsubmit = async (e) => {
+    e.preventDefault();
+    if (mode !== 'signin' && $('password').value !== $('again').value) { $('error').textContent = 'The two passwords aren’t the same.'; return; }
+    $('submit').disabled = true;
+    $('error').textContent = '';
+    try {
+      const res = await fetch(MODES[mode].path, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session: DATA.session, username: $('username').value.trim(), password: $('password').value, recovery: $('recovery').value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Something went wrong. Try again.');
+      next = data.next || '';
+      $('password').value = $('again').value = '';
+      if (!data.recovery) return finish();
+      $('code').textContent = data.recovery;
+      show('saved', 'Save your recovery code', 'If you ever forget your password, this code lets you set a new one. It’s only shown once, so write it down or save it somewhere safe.');
+    } catch (err) {
+      $('error').textContent = err instanceof TypeError ? 'Couldn’t reach Moonshine. Check your internet and try again.' : err.message;
+    } finally {
+      $('submit').disabled = false;
+    }
+  };
+  $('copy').onclick = async () => {
+    try { await navigator.clipboard.writeText($('code').textContent); $('copy').textContent = 'Copied'; } catch { $('copy').textContent = 'Select the code and copy it'; }
+  };
+  $('kept').onchange = () => { $('go').disabled = !$('kept').checked; };
+  $('go').onclick = finish;
+  addEventListener('beforeunload', (e) => { if (!$('saved').classList.contains('hidden') && !$('kept').checked) e.preventDefault(); });
+  setMode(location.hash === '#new' ? 'signup' : 'signin');
+})();
+</script>
+</body>
+</html>

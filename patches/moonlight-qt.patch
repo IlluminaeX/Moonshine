@@ -1,5 +1,5 @@
 diff --git a/app/app.pro b/app/app.pro
-index 1c0661b3..57b148bf 100644
+index 1c0661b3..dfacab19 100644
 --- a/app/app.pro
 +++ b/app/app.pro
 @@ -35,7 +35,15 @@ DEFINES += QT_DEPRECATED_WARNINGS
@@ -33,7 +33,23 @@ index 1c0661b3..57b148bf 100644
      CONFIG += discord-rpc
  }
  macx {
-@@ -512,7 +520,7 @@ else:unix: LIBS += -L$$OUT_PWD/../h264bitstream/ -lh264bitstream
+@@ -192,6 +200,7 @@ SOURCES += \
+     streaming/input/mouse.cpp \
+     streaming/input/reltouch.cpp \
+     streaming/session.cpp \
++    streaming/clipboardsync.cpp \
+     streaming/audio/audio.cpp \
+     streaming/audio/renderers/sdlaud.cpp \
+     gui/computermodel.cpp \
+@@ -229,6 +238,7 @@ HEADERS += \
+     settings/streamingpreferences.h \
+     streaming/input/input.h \
+     streaming/session.h \
++    streaming/clipboardsync.h \
+     streaming/audio/renderers/renderer.h \
+     streaming/audio/renderers/sdl.h \
+     gui/computermodel.h \
+@@ -512,7 +522,7 @@ else:unix: LIBS += -L$$OUT_PWD/../h264bitstream/ -lh264bitstream
  INCLUDEPATH += $$PWD/../h264bitstream
  DEPENDPATH += $$PWD/../h264bitstream
  
@@ -42,7 +58,7 @@ index 1c0661b3..57b148bf 100644
      win32:CONFIG(release, debug|release): LIBS += -L$$OUT_PWD/../AntiHooking/release/ -lAntiHooking
      else:win32:CONFIG(debug, debug|release): LIBS += -L$$OUT_PWD/../AntiHooking/debug/ -lAntiHooking
  
-@@ -545,11 +553,13 @@ unix:!macx: {
+@@ -545,11 +555,13 @@ unix:!macx: {
      INSTALLS += target desktop icons appstream
  }
  win32 {
@@ -60,7 +76,7 @@ index 1c0661b3..57b148bf 100644
      CONFIG -= embed_manifest_exe
      QMAKE_LFLAGS += /MANIFEST:embed /MANIFESTINPUT:$${PWD}/Moonlight.exe.manifest
  }
-@@ -580,3 +590,8 @@ macx {
+@@ -580,3 +592,8 @@ macx {
  
  VERSION = "$$cat(version.txt)"
  DEFINES += VERSION_STR=\\\"$$cat(version.txt)\\\"
@@ -114,7 +130,7 @@ index 60f06e01..1f8d75b0 100644
      // This is an extension which is not present in GFE. It is present for Sunshine to be able
      // to support dynamic HTTP WAN ports without requiring the user to manually enter the port.
 diff --git a/app/backend/nvhttp.cpp b/app/backend/nvhttp.cpp
-index f447b4ff..44a25798 100644
+index f447b4ff..ee3db900 100644
 --- a/app/backend/nvhttp.cpp
 +++ b/app/backend/nvhttp.cpp
 @@ -1,5 +1,6 @@
@@ -143,7 +159,7 @@ index f447b4ff..44a25798 100644
                                     LiGetLaunchUrlQueryParameters(),
                                     LAUNCH_TIMEOUT_MS);
  
-@@ -268,6 +274,15 @@ NvHTTP::quitApp()
+@@ -268,6 +274,33 @@ NvHTTP::quitApp()
      }
  }
  
@@ -156,14 +172,54 @@ index f447b4ff..44a25798 100644
 +                           QUIT_TIMEOUT_MS);
 +}
 +
++void
++NvHTTP::nextMoonshineMonitor()
++{
++    openConnectionToString(m_BaseUrlHttps, "moonshine/monitor", nullptr, REQUEST_TIMEOUT_MS);
++}
++
++QString
++NvHTTP::getClipboardText()
++{
++    return openConnectionToString(m_BaseUrlHttps, "actions/clipboard", "type=text", FAST_FAIL_TIMEOUT_MS, NvLogLevel::NVLL_NONE);
++}
++
++void
++NvHTTP::setClipboardText(const QByteArray& utf8)
++{
++    delete openConnection(m_BaseUrlHttps, "actions/clipboard", "type=text", FAST_FAIL_TIMEOUT_MS, NvLogLevel::NVLL_NONE, &utf8);
++}
++
  QVector<NvDisplayMode>
  NvHTTP::getDisplayModeList(QString serverInfo)
  {
+@@ -483,7 +516,8 @@ NvHTTP::openConnection(QUrl baseUrl,
+                        QString command,
+                        QString arguments,
+                        int timeoutMs,
+-                       NvLogLevel logLevel)
++                       NvLogLevel logLevel,
++                       const QByteArray* postBody)
+ {
+     // Port must be set
+     Q_ASSERT(baseUrl.port(0) != 0);
+@@ -515,7 +549,10 @@ NvHTTP::openConnection(QUrl baseUrl,
+ #endif
+ 
+     auto sslErrorsConnection = connect(m_Nam, &QNetworkAccessManager::sslErrors, this, &NvHTTP::handleSslErrors);
+-    QNetworkReply* reply = m_Nam->get(request);
++    if (postBody != nullptr) {
++        request.setHeader(QNetworkRequest::ContentTypeHeader, "text/plain; charset=utf-8"); // Moonshine
++    }
++    QNetworkReply* reply = postBody != nullptr ? m_Nam->post(request, *postBody) : m_Nam->get(request);
+ 
+     // Run the request with a timeout if requested
+     QEventLoop loop;
 diff --git a/app/backend/nvhttp.h b/app/backend/nvhttp.h
-index ea707801..a7bd84f9 100644
+index ea707801..a0a4f84c 100644
 --- a/app/backend/nvhttp.h
 +++ b/app/backend/nvhttp.h
-@@ -161,6 +161,10 @@ public:
+@@ -161,6 +161,21 @@ public:
      void
      quitApp();
  
@@ -171,9 +227,30 @@ index ea707801..a7bd84f9 100644
 +    void
 +    setMoonshineAdaptive(bool on);
 +
++    // Moonshine: show that PC's next monitor in this stream
++    void
++    nextMoonshineMonitor();
++
++    // Moonshine: the text copied on that PC, and putting text there (only during a stream; the PC checks permissions)
++    QString
++    getClipboardText();
++
++    void
++    setClipboardText(const QByteArray& utf8);
++
      void
      startApp(QString verb,
               bool isGfe,
+@@ -193,7 +208,8 @@ private:
+                    QString command,
+                    QString arguments,
+                    int timeoutMs,
+-                   NvLogLevel logLevel);
++                   NvLogLevel logLevel,
++                   const QByteArray* postBody = nullptr); // Moonshine: sent as a POST when given
+ 
+     NvAddress m_Address;
+     QNetworkAccessManager* m_Nam;
 diff --git a/app/cli/commandlineparser.cpp b/app/cli/commandlineparser.cpp
 index 2acac458..0855ea97 100644
 --- a/app/cli/commandlineparser.cpp
@@ -5615,6 +5692,289 @@ index 4668eec9..b3cb5320 100644
          if (!s_ActiveSession->m_AudioRenderer->submitAudio(desiredBufferSize)) {
              SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
                          "Reinitializing audio renderer after failure");
+diff --git a/app/streaming/clipboardsync.cpp b/app/streaming/clipboardsync.cpp
+new file mode 100644
+index 00000000..4bb29969
+--- /dev/null
++++ b/app/streaming/clipboardsync.cpp
+@@ -0,0 +1,195 @@
++// Moonshine: copy on one PC, paste on the other, while streaming (see clipboardsync.h)
++#include "clipboardsync.h"
++
++#include <utility>
++
++#ifdef _WIN32
++#include <windows.h>
++#endif
++
++ClipboardSync::ClipboardSync(Send send, Fetch fetch)
++    : m_Send(std::move(send)), m_Fetch(std::move(fetch)), m_Thread([this] { run(); })
++{
++}
++
++ClipboardSync::~ClipboardSync()
++{
++    {
++        std::lock_guard<std::mutex> lock(m_Lock);
++        m_Stop = true;
++    }
++    m_Wake.notify_all();
++    m_Thread.join();
++}
++
++// Windows writes line ends as CR LF and SDL as LF: compared in one form, the same text never bounces back and forth
++std::string ClipboardSync::plain(const std::string& text)
++{
++    std::string out;
++    out.reserve(text.size());
++    for (size_t i = 0; i < text.size(); i++) {
++        if (text[i] != '\r' || i + 1 >= text.size() || text[i + 1] != '\n') {
++            out += text[i];
++        }
++    }
++    return out;
++}
++
++std::string ClipboardSync::localText()
++{
++    std::string out;
++    if (SDL_HasClipboardText()) {
++        char* text = SDL_GetClipboardText();
++        if (text != nullptr) {
++            out = plain(text);
++            SDL_free(text);
++        }
++    }
++    return out;
++}
++
++// Password managers mark what they copy, so that it is not passed on by itself
++bool ClipboardSync::isPrivate()
++{
++#ifdef _WIN32
++    static const UINT exclude = RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing");
++    static const UINT ignore = RegisterClipboardFormatW(L"Clipboard Viewer Ignore");
++    return IsClipboardFormatAvailable(exclude) || IsClipboardFormatAvailable(ignore);
++#else
++    return false;
++#endif
++}
++
++void ClipboardSync::add(Job job)
++{
++    {
++        std::lock_guard<std::mutex> lock(m_Lock);
++        if (job.kind == Job::FETCH && !m_Jobs.empty() && m_Jobs.back().kind == Job::FETCH) {
++            m_Jobs.pop_back(); // one look at the newest is enough
++        }
++        m_Jobs.push_back(std::move(job));
++        m_Added++;
++    }
++    m_Wake.notify_all();
++}
++
++void ClipboardSync::onFocusGained()
++{
++    std::string text = localText();
++    if (!text.empty() && text.size() <= MAX_BYTES && (text != m_LastShared || m_SendFailed) && !isPrivate()) {
++        m_LastShared = text;
++        add({ Job::SEND, text, 0 });
++    }
++    else {
++        add({ Job::BASELINE, "", 0 });
++    }
++}
++
++void ClipboardSync::onFocusLost()
++{
++    add({ Job::FETCH, localText(), 0 });
++}
++
++void ClipboardSync::onLocalChange()
++{
++    std::string text = localText();
++    if (!text.empty() && text.size() <= MAX_BYTES && text != m_LastShared && !isPrivate()) {
++        m_LastShared = text;
++        add({ Job::SEND, text, 0 });
++    }
++}
++
++void ClipboardSync::onCopyKey()
++{
++    add({ Job::FETCH, localText(), 400 }); // the program over there needs a moment to copy
++}
++
++void ClipboardSync::onIncoming(void* data)
++{
++    Incoming* incoming = (Incoming*)data;
++    if (localText() == incoming->localThen) { // else something newer was copied here meanwhile
++        m_LastShared = incoming->text;
++        SDL_SetClipboardText(incoming->text.c_str());
++    }
++    delete incoming;
++}
++
++void ClipboardSync::run()
++{
++    std::unique_lock<std::mutex> lock(m_Lock);
++    while (!m_Stop) {
++        if (m_Jobs.empty()) {
++            m_Wake.wait(lock);
++            continue;
++        }
++        if (m_Jobs.front().delayMs > 0) {
++            // Anything new (or the end of the stream) cuts the wait short
++            unsigned added = m_Added;
++            int delay = m_Jobs.front().delayMs;
++            m_Jobs.front().delayMs = 0;
++            m_Wake.wait_for(lock, std::chrono::milliseconds(delay), [&] { return m_Stop || m_Added != added; });
++            continue;
++        }
++        Job job = std::move(m_Jobs.front());
++        m_Jobs.pop_front();
++        lock.unlock();
++        work(job);
++        lock.lock();
++    }
++}
++
++// Never logs what was copied
++void ClipboardSync::failed(const char* what, const char* why)
++{
++    if (!m_Complained) {
++        m_Complained = true;
++        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Copy and paste: couldn't %s that PC (%s)", what, why);
++    }
++}
++
++void ClipboardSync::work(const Job& job)
++{
++    const char* what = job.kind == Job::SEND ? "copy to" : "read from";
++    try {
++        if (job.kind == Job::SEND) {
++            m_SendFailed = !m_Send(job.text);
++            if (m_SendFailed) {
++                failed(what, "refused");
++                return;
++            }
++            m_OnPc = job.text;
++            m_OnPcKnown = true;
++            m_Complained = false;
++            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Copy and paste: sent %d bytes", (int)job.text.size());
++            return;
++        }
++        if (job.kind == Job::BASELINE && m_OnPcKnown) {
++            return;
++        }
++        std::string text = plain(m_Fetch());
++        bool known = m_OnPcKnown;
++        m_OnPcKnown = true;
++        if (text.empty() || text == m_OnPc) {
++            return;
++        }
++        m_OnPc = text;
++        if (job.kind == Job::BASELINE || !known || text.size() > MAX_BYTES) {
++            return;
++        }
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Copy and paste: received %d bytes", (int)text.size());
++        SDL_Event event = {};
++        event.type = SDL_USEREVENT;
++        event.user.code = EVENT_CODE;
++        Incoming* incoming = new Incoming { text, job.text };
++        event.user.data1 = incoming;
++        if (SDL_PushEvent(&event) != 1) {
++            delete incoming;
++        }
++    } catch (const std::exception& e) {
++        m_SendFailed = m_SendFailed || job.kind == Job::SEND;
++        failed(what, e.what());
++    } catch (...) {
++        m_SendFailed = m_SendFailed || job.kind == Job::SEND;
++        failed(what, "no answer");
++    }
++}
+diff --git a/app/streaming/clipboardsync.h b/app/streaming/clipboardsync.h
+new file mode 100644
+index 00000000..498416e4
+--- /dev/null
++++ b/app/streaming/clipboardsync.h
+@@ -0,0 +1,76 @@
++// Moonshine: copy on one PC, paste on the other, while streaming
++#pragma once
++
++#include <SDL.h>
++
++#include <atomic>
++#include <chrono>
++#include <condition_variable>
++#include <deque>
++#include <functional>
++#include <mutex>
++#include <string>
++#include <thread>
++
++/**
++ * This PC's copied text goes to the streamed PC when its window comes to the front; text copied over there comes back
++ * after Ctrl+C / Ctrl+X in the stream and when the window loses focus. Only text, only during a stream, and the host
++ * checks the clipboard permissions itself.
++ */
++class ClipboardSync
++{
++public:
++    static constexpr int EVENT_CODE = 110; // SDL_USEREVENT code: text from the PC, for onIncoming()
++    static constexpr size_t MAX_BYTES = 1024 * 1024;
++
++    // Both run on this class's own thread and throw (or send returns false) when the PC says no
++    using Send = std::function<bool(const std::string&)>;
++    using Fetch = std::function<std::string()>;
++
++    ClipboardSync(Send send, Fetch fetch);
++    ~ClipboardSync();
++
++    // All of these on the main (SDL) thread
++    void onFocusGained();
++    void onFocusLost();
++    void onLocalChange();
++    void onCopyKey();
++    void onIncoming(void* data);
++
++private:
++    struct Job {
++        enum { SEND, BASELINE, FETCH } kind;
++        std::string text; // SEND: what to send. FETCH: this PC's text when it was asked for
++        int delayMs;
++    };
++    struct Incoming {
++        std::string text;
++        std::string localThen;
++    };
++
++    static std::string localText();
++    static bool isPrivate();
++    static std::string plain(const std::string& text);
++    void add(Job job);
++    void run();
++    void work(const Job& job);
++    void failed(const char* what, const char* why);
++
++    Send m_Send;
++    Fetch m_Fetch;
++    std::string m_LastShared; // main thread: the text both PCs were last given
++    std::atomic<bool> m_SendFailed { false };
++
++    // Worker thread: the text last seen on the PC. Only text that differs from it was copied there since, so an old
++    // clipboard over there never replaces a newer one (or a picture) here.
++    std::string m_OnPc;
++    bool m_OnPcKnown = false;
++    bool m_Complained = false;
++
++    std::mutex m_Lock;
++    std::condition_variable m_Wake;
++    std::deque<Job> m_Jobs;
++    unsigned m_Added = 0; // counts jobs, so a wait notices a new one
++    bool m_Stop = false;
++    std::thread m_Thread; // last, so everything it uses exists first
++};
 diff --git a/app/streaming/input/gamepad.cpp b/app/streaming/input/gamepad.cpp
 index b649971b..f79421b2 100644
 --- a/app/streaming/input/gamepad.cpp
@@ -5657,7 +6017,7 @@ index b649971b..f79421b2 100644
          // Clear buttons down on this gamepad
          LiSendMultiControllerEvent(state->index, m_GamepadMask,
 diff --git a/app/streaming/input/input.cpp b/app/streaming/input/input.cpp
-index 2597f998..ced77c37 100644
+index 2597f998..4c763e27 100644
 --- a/app/streaming/input/input.cpp
 +++ b/app/streaming/input/input.cpp
 @@ -1,6 +1,7 @@
@@ -5755,7 +6115,7 @@ index 2597f998..ced77c37 100644
  }
  
  bool SdlInputHandler::isCaptureActive()
-@@ -299,9 +345,238 @@ bool SdlInputHandler::isCaptureActive()
+@@ -299,9 +345,254 @@ bool SdlInputHandler::isCaptureActive()
      return m_FakeMouseCaptureActive;
  }
  
@@ -5821,6 +6181,13 @@ index 2597f998..ced77c37 100644
 +                    e.user.code = 109; // SDL_CODE_MOONSHINE_PERMISSION (session.cpp)
 +                    e.user.data1 = (void*)(uintptr_t)perm.toUInt();
 +                    SDL_PushEvent(&e);
++                }
++                // Moonshine: tells the stream button whether there is another monitor to switch to
++                int monitors = NvHTTP::getXmlString(info, "Monitors").toInt();
++                if (monitors != m_Monitors) {
++                    m_Monitors = monitors;
++                    fprintf(stderr, "MOONSHINE_MONITORS %d\n", monitors);
++                    fflush(stderr);
 +                }
 +                if (!custom.isEmpty() && custom.toInt() != lastCustom) {
 +                    lastCustom = custom.toInt();
@@ -5950,6 +6317,15 @@ index 2597f998..ced77c37 100644
 +            Session::s_ActiveSession->setMoonshineAdaptive(adaptive);
 +        }
 +    }
++    // The stream button counts "monitor=" up by one for every press
++    int at = now.indexOf("monitor=");
++    int asked = at < 0 ? 0 : atoi(now.constData() + at + 8);
++    if (asked > m_MonitorAsked) {
++        m_MonitorAsked = asked;
++        if (m_Window != nullptr) {
++            Session::s_ActiveSession->nextMoonshineMonitor();
++        }
++    }
 +    if (absolute != m_AbsoluteMouseMode) {
 +        if (m_Window == nullptr) {
 +            m_AbsoluteMouseMode = absolute; // read before the window exists: the stream then starts in this mode
@@ -5995,7 +6371,7 @@ index 2597f998..ced77c37 100644
      if (shouldGrab) {
          Uint32 windowFlags = SDL_GetWindowFlags(m_Window);
          if (m_CaptureSystemKeysMode == StreamingPreferences::CSK_FULLSCREEN &&
-@@ -352,11 +627,32 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
+@@ -352,11 +643,32 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
  
  void SdlInputHandler::setCaptureActive(bool active)
  {
@@ -6031,7 +6407,7 @@ index 2597f998..ced77c37 100644
          }
  
 diff --git a/app/streaming/input/input.h b/app/streaming/input/input.h
-index 151c69c4..873c8cfd 100644
+index 151c69c4..5d339e31 100644
 --- a/app/streaming/input/input.h
 +++ b/app/streaming/input/input.h
 @@ -5,6 +5,9 @@
@@ -6101,7 +6477,7 @@ index 151c69c4..873c8cfd 100644
      bool m_MultiController;
      bool m_GamepadMouse;
      bool m_SwapMouseButtons;
-@@ -220,6 +250,22 @@ private:
+@@ -220,6 +250,24 @@ private:
      GamepadState m_GamepadState[MAX_GAMEPADS];
      QSet<uint32_t> m_KeysDown;
      bool m_FakeMouseCaptureActive;
@@ -6118,6 +6494,8 @@ index 151c69c4..873c8cfd 100644
 +    Uint32 m_ControlAnnounceAt = 0; // Moonshine
 +    bool m_AdaptiveOn = qEnvironmentVariableIsSet("MOONSHINE_ADAPTIVE_BITRATE"); // Moonshine: automatic quality, as the host has it
 +    std::thread m_CursorThread; // Moonshine
++    std::atomic<int> m_Monitors { 0 }; // Moonshine: how many monitors of that PC this viewer can switch between
++    int m_MonitorAsked = 0; // Moonshine: the last "monitor=" number in the control file
 +    std::atomic<bool> m_CursorStop { false };
 +    bool m_AutoRelative = false;
 +    bool m_HostCursorCustom = false; // the PC shows a pointer its game made: it stays in the picture, so ours hides
@@ -6125,7 +6503,7 @@ index 151c69c4..873c8cfd 100644
      QString m_OldIgnoreDevices;
      QString m_OldIgnoreDevicesExcept;
 diff --git a/app/streaming/input/keyboard.cpp b/app/streaming/input/keyboard.cpp
-index 29e218da..ebbff494 100644
+index 29e218da..26137901 100644
 --- a/app/streaming/input/keyboard.cpp
 +++ b/app/streaming/input/keyboard.cpp
 @@ -63,8 +63,8 @@ void SdlInputHandler::performSpecialKeyCombo(KeyCombo combo)
@@ -6177,7 +6555,7 @@ index 29e218da..ebbff494 100644
          break;
  
      default:
-@@ -195,6 +209,54 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
+@@ -195,6 +209,63 @@ void SdlInputHandler::handleKeyEvent(SDL_KeyboardEvent* event)
          return;
      }
  
@@ -6193,6 +6571,15 @@ index 29e218da..ebbff494 100644
 +            Session::s_ActiveSession->toggleFullscreen();
 +            raiseAllKeys();
 +            writeMoonshineControl(); // Moonshine
++        }
++        return;
++    }
++
++    // Moonshine: Shift+F11 shows that PC's next monitor (when it has another one)
++    if (m_Monitors > 1 && event->keysym.scancode == SDL_SCANCODE_F11 &&
++            (event->keysym.mod & KMOD_SHIFT) && !(event->keysym.mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI))) {
++        if (event->state == SDL_PRESSED) {
++            Session::s_ActiveSession->nextMoonshineMonitor();
 +        }
 +        return;
 +    }
@@ -6287,12 +6674,14 @@ index c5bd1fdd..76f75942 100644
          Uint32 fullscreenFlags = SDL_GetWindowFlags(m_Window) & SDL_WINDOW_FULLSCREEN_DESKTOP;
          m_PointerRegionLockActive = (fullscreenFlags == SDL_WINDOW_FULLSCREEN) ||
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59c..863ef4d9 100644
+index 40c1e59c..1b25bbdb 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
-@@ -1,9 +1,11 @@
+@@ -1,9 +1,13 @@
 +#include <cstdio>
  #include "session.h"
++#include "clipboardsync.h" // Moonshine
++#include <memory>
  #include "settings/streamingpreferences.h"
  #include "streaming/streamutils.h"
  #include "backend/richpresencemanager.h"
@@ -6302,7 +6691,7 @@ index 40c1e59c..863ef4d9 100644
  #include "SDL_compat.h"
  #include "utils.h"
  
-@@ -90,6 +92,29 @@ void Session::clConnectionTerminated(int errorCode)
+@@ -90,6 +94,29 @@ void Session::clConnectionTerminated(int errorCode)
      unsigned int portFlags = LiGetPortFlagsFromTerminationErrorCode(errorCode);
      s_ActiveSession->m_PortTestResults = LiTestClientConnectivity(CONN_TEST_SERVER, 443, portFlags);
  
@@ -6332,7 +6721,7 @@ index 40c1e59c..863ef4d9 100644
      // Display the termination dialog if this was not intended
      switch (errorCode) {
      case ML_ERROR_GRACEFUL_TERMINATION:
-@@ -102,7 +127,7 @@ void Session::clConnectionTerminated(int errorCode)
+@@ -102,7 +129,7 @@ void Session::clConnectionTerminated(int errorCode)
          SDL_assert(portFlags != 0);
          LiStringifyPortFlags(portFlags, ", ", ports, sizeof(ports));
          emit s_ActiveSession->displayLaunchError(tr("No video received from host.") + "\n\n"+
@@ -6341,7 +6730,7 @@ index 40c1e59c..863ef4d9 100644
          break;
  
      case ML_ERROR_NO_VIDEO_FRAME:
-@@ -972,7 +997,7 @@ void Session::emitLaunchWarning(QString text)
+@@ -972,7 +999,7 @@ void Session::emitLaunchWarning(QString text)
  bool Session::validateLaunch(SDL_Window* testWindow)
  {
      if (!m_Computer->isSupportedServerVersion) {
@@ -6350,7 +6739,44 @@ index 40c1e59c..863ef4d9 100644
          return false;
      }
  
-@@ -1201,7 +1226,7 @@ bool Session::validateLaunch(SDL_Window* testWindow)
+@@ -1137,7 +1164,7 @@ bool Session::validateLaunch(SDL_Window* testWindow)
+ 
+     if (m_Preferences->enableYUV444) {
+         if (!(m_Computer->serverCodecModeSupport & SCM_MASK_YUV444)) {
+-            emitLaunchWarning(tr("Your host PC doesn't support YUV 4:4:4 streaming."));
++            emitLaunchWarning(tr("That PC can't send full color, so this stream uses normal color."));
+             m_SupportedVideoFormats.removeByMask(VIDEO_FORMAT_MASK_YUV444);
+         }
+         else {
+@@ -1145,7 +1172,7 @@ bool Session::validateLaunch(SDL_Window* testWindow)
+ 
+             if (!m_SupportedVideoFormats.isEmpty() &&
+                 !(m_SupportedVideoFormats.front() & VIDEO_FORMAT_MASK_YUV444)) {
+-                emitLaunchWarning(tr("Your host PC doesn't support YUV 4:4:4 streaming for selected video codec."));
++                emitLaunchWarning(tr("That PC can't send full color with this video codec, so this stream uses normal color."));
+             }
+             else if (m_Preferences->videoDecoderSelection != StreamingPreferences::VDS_FORCE_SOFTWARE) {
+                 while (!m_SupportedVideoFormats.isEmpty() &&
+@@ -1156,7 +1183,8 @@ bool Session::validateLaunch(SDL_Window* testWindow)
+                                               m_StreamConfig.width,
+                                               m_StreamConfig.height,
+                                               m_StreamConfig.fps) != DecoderAvailability::Hardware) {
+-                    if (m_Preferences->videoDecoderSelection == StreamingPreferences::VDS_FORCE_HARDWARE) {
++                    // Moonshine: without graphics card support, normal colour beats a stream the processor can't keep up with
++                    if (m_Preferences->videoDecoderSelection == StreamingPreferences::VDS_FORCE_HARDWARE || qEnvironmentVariableIsSet("MOONSHINE_CONTROL_FILE")) {
+                         m_SupportedVideoFormats.removeFirst();
+                     }
+                     else {
+@@ -1166,7 +1194,7 @@ bool Session::validateLaunch(SDL_Window* testWindow)
+                 }
+                 if (!m_SupportedVideoFormats.isEmpty() &&
+                     !(m_SupportedVideoFormats.front() & VIDEO_FORMAT_MASK_YUV444)) {
+-                    emitLaunchWarning(tr("This PC's GPU doesn't support YUV 4:4:4 decoding for selected video codec."));
++                    emitLaunchWarning(tr("This PC's graphics card can't show full color, so this stream uses normal color."));
+                 }
+             }
+         }
+@@ -1201,7 +1229,7 @@ bool Session::validateLaunch(SDL_Window* testWindow)
  
      // Check for unmapped gamepads
      if (!SdlInputHandler::getUnmappedGamepads().isEmpty()) {
@@ -6359,7 +6785,7 @@ index 40c1e59c..863ef4d9 100644
      }
  
      // If we removed all codecs with the checks above, use H.264 as the codec of last resort.
-@@ -1502,6 +1527,19 @@ void Session::updateOptimalWindowDisplayMode()
+@@ -1502,6 +1530,33 @@ void Session::updateOptimalWindowDisplayMode()
      SDL_SetWindowDisplayMode(m_Window, &bestMode);
  }
  
@@ -6376,10 +6802,24 @@ index 40c1e59c..863ef4d9 100644
 +    }).detach();
 +}
 +
++// Moonshine: show the streamed PC's next monitor
++void Session::nextMoonshineMonitor()
++{
++    NvComputer* computer = m_Computer;
++    std::thread([computer]() {
++        try {
++            NvHTTP http(computer);
++            http.nextMoonshineMonitor();
++        } catch (...) {
++            SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Next monitor: that PC refused or didn't answer");
++        }
++    }).detach();
++}
++
  void Session::toggleFullscreen()
  {
      bool fullScreen = !(SDL_GetWindowFlags(m_Window) & m_FullScreenFlag);
-@@ -1611,6 +1649,19 @@ bool Session::startConnectionAsync()
+@@ -1611,6 +1666,19 @@ bool Session::startConnectionAsync()
  
      try {
          NvHTTP http(m_Computer);
@@ -6399,7 +6839,7 @@ index 40c1e59c..863ef4d9 100644
          http.startApp(m_Computer->currentGameId != 0 ? "resume" : "launch",
                        m_Computer->isNvidiaServerSoftware,
                        m_App.id, &m_StreamConfig,
-@@ -1620,7 +1671,17 @@ bool Session::startConnectionAsync()
+@@ -1620,7 +1688,17 @@ bool Session::startConnectionAsync()
                        !m_Preferences->multiController,
                        rtspSessionUrl);
      } catch (const GfeHttpResponseException& e) {
@@ -6418,7 +6858,7 @@ index 40c1e59c..863ef4d9 100644
          return false;
      } catch (const QtNetworkReplyException& e) {
          emit displayLaunchError(e.toQString());
-@@ -1685,6 +1746,17 @@ bool Session::startConnectionAsync()
+@@ -1685,6 +1763,17 @@ bool Session::startConnectionAsync()
          }
      }
  
@@ -6436,7 +6876,7 @@ index 40c1e59c..863ef4d9 100644
      // If the user has chosen YUV444 without adjusting the bitrate but the host doesn't
      // support YUV444 streaming, use the default non-444 bitrate for the stream instead.
      // This should provide equivalent image quality for YUV420 as the stream would have
-@@ -1843,7 +1915,7 @@ void Session::exec()
+@@ -1843,7 +1932,7 @@ void Session::exec()
  #ifdef Q_OS_DARWIN
      std::string windowName = QString(m_Computer->name).toStdString();
  #else
@@ -6445,7 +6885,28 @@ index 40c1e59c..863ef4d9 100644
  #endif
  
      m_Window = SDL_CreateWindow(windowName.c_str(),
-@@ -2001,6 +2073,22 @@ void Session::exec()
+@@ -1960,6 +2049,20 @@ void Session::exec()
+     // Switch to async logging mode when we enter the SDL loop
+     StreamUtils::enterAsyncLoggingMode();
+ 
++    // Moonshine: copy here, paste there (and back), when Moonshine turned it on for this PC
++    std::unique_ptr<ClipboardSync> clipboard;
++    if (qEnvironmentVariableIsSet("MOONSHINE_CLIPBOARD")) {
++        NvComputer* computer = m_Computer;
++        clipboard = std::make_unique<ClipboardSync>(
++            [computer](const std::string& text) {
++                NvHTTP(computer).setClipboardText(QByteArray(text.data(), (int)text.size()));
++                return true;
++            },
++            [computer]() { return NvHTTP(computer).getClipboardText().toStdString(); });
++        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "Copy and paste: on for this PC");
++        clipboard->onFocusGained();
++    }
++
+     // Hijack this thread to be the SDL main thread. We have to do this
+     // because we want to suspend all Qt processing until the stream is over.
+     SDL_Event event;
+@@ -2001,6 +2104,22 @@ void Session::exec()
                          "Quit event received");
              goto DispatchDeferredCleanup;
  
@@ -6468,7 +6929,7 @@ index 40c1e59c..863ef4d9 100644
          case SDL_USEREVENT:
              switch (event.user.code) {
              case SDL_CODE_FRAME_READY:
-@@ -2011,6 +2099,18 @@ void Session::exec()
+@@ -2011,6 +2130,23 @@ void Session::exec()
              case SDL_CODE_FLUSH_WINDOW_EVENT_BARRIER:
                  m_FlushingWindowEventsRef--;
                  break;
@@ -6484,10 +6945,33 @@ index 40c1e59c..863ef4d9 100644
 +            case 109: // Moonshine: that PC changed what this viewer may do (mouse, keyboard)
 +                m_InputHandler->applyHostPermission((unsigned int)(uintptr_t)event.user.data1);
 +                break;
++            case ClipboardSync::EVENT_CODE: // Moonshine: text was copied on that PC
++                if (clipboard) {
++                    clipboard->onIncoming(event.user.data1);
++                }
++                break;
              case SDL_CODE_GAMECONTROLLER_RUMBLE:
                  m_InputHandler->rumble((uint16_t)(uintptr_t)event.user.data1,
                                         (uint16_t)((uintptr_t)event.user.data2 >> 16),
-@@ -2061,6 +2161,22 @@ void Session::exec()
+@@ -2049,18 +2185,40 @@ void Session::exec()
+                     m_AudioMuted = true;
+                 }
+                 m_InputHandler->notifyFocusLost();
++                if (clipboard) {
++                    clipboard->onFocusLost(); // Moonshine
++                }
+                 break;
+             case SDL_WINDOWEVENT_FOCUS_GAINED:
+                 if (m_Preferences->muteOnFocusLoss) {
+                     m_AudioMuted = false;
+                 }
+                 m_InputHandler->notifyFocusGained();
++                if (clipboard) {
++                    clipboard->onFocusGained(); // Moonshine
++                }
+                 break;
+             case SDL_WINDOWEVENT_LEAVE:
+                 m_InputHandler->notifyMouseLeave();
                  break;
              }
  
@@ -6510,8 +6994,34 @@ index 40c1e59c..863ef4d9 100644
              presence.runCallbacks();
  
              // Capture the mouse on SDL_WINDOWEVENT_ENTER if needed
+@@ -2249,6 +2407,17 @@ void Session::exec()
+         case SDL_KEYDOWN:
+             presence.runCallbacks();
+             m_InputHandler->handleKeyEvent(&event.key);
++            // Moonshine: Ctrl+C or Ctrl+X in the stream: bring the text here
++            if (clipboard && event.type == SDL_KEYDOWN && !event.key.repeat && (event.key.keysym.mod & KMOD_CTRL) &&
++                !(event.key.keysym.mod & (KMOD_ALT | KMOD_GUI)) &&
++                (event.key.keysym.sym == SDLK_c || event.key.keysym.sym == SDLK_x)) {
++                clipboard->onCopyKey();
++            }
++            break;
++        case SDL_CLIPBOARDUPDATE: // Moonshine
++            if (clipboard && (SDL_GetWindowFlags(m_Window) & SDL_WINDOW_INPUT_FOCUS)) {
++                clipboard->onLocalChange();
++            }
+             break;
+         case SDL_MOUSEBUTTONDOWN:
+         case SDL_MOUSEBUTTONUP:
+@@ -2328,6 +2497,7 @@ DispatchDeferredCleanup:
+     // interfere with SDLGamepadKeyNavigation.
+     delete m_InputHandler;
+     m_InputHandler = nullptr;
++    clipboard.reset(); // Moonshine: its thread uses this PC's record
+ 
+     // Destroy the decoder, since this must be done on the main thread
+     // NB: This must happen before LiStopConnection() for pull-based
 diff --git a/app/streaming/session.h b/app/streaming/session.h
-index 53ac9e06..c68d4e31 100644
+index 53ac9e06..5eb42f9d 100644
 --- a/app/streaming/session.h
 +++ b/app/streaming/session.h
 @@ -111,6 +111,9 @@ public:
@@ -6524,12 +7034,13 @@ index 53ac9e06..c68d4e31 100644
      static Session* get()
      {
          return s_ActiveSession;
-@@ -167,6 +170,9 @@ private:
+@@ -167,6 +170,10 @@ private:
  
      void toggleFullscreen();
  
 +    // Moonshine: tell the host to turn automatic quality on or off for this stream
 +    void setMoonshineAdaptive(bool on);
++    void nextMoonshineMonitor(); // Moonshine
 +
      void notifyMouseEmulationMode(bool enabled);
  

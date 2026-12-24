@@ -6,13 +6,13 @@
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%2224%2024%20208%20208%22%20width%3D%22256%22%20height%3D%22256%22%3E%3Cdefs%3E%3CradialGradient%20id%3D%22corona%22%20cx%3D%2250%25%22%20cy%3D%2250%25%22%20r%3D%2250%25%22%3E%3Cstop%20offset%3D%220.55%22%20stop-color%3D%22%23cf3a5a%22%2F%3E%3Cstop%20offset%3D%220.68%22%20stop-color%3D%22%23972847%22%20stop-opacity%3D%220.75%22%2F%3E%3Cstop%20offset%3D%220.82%22%20stop-color%3D%22%23611a33%22%20stop-opacity%3D%220.3%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%234f1228%22%20stop-opacity%3D%220%22%2F%3E%3C%2FradialGradient%3E%3CradialGradient%20id%3D%22moon%22%20cx%3D%2240%25%22%20cy%3D%2238%25%22%20r%3D%2270%25%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%231d1019%22%2F%3E%3Cstop%20offset%3D%220.7%22%20stop-color%3D%22%230c0810%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%2308050c%22%2F%3E%3C%2FradialGradient%3E%3CradialGradient%20id%3D%22flare%22%20cx%3D%2250%25%22%20cy%3D%2250%25%22%20r%3D%2250%25%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23fff2f3%22%2F%3E%3Cstop%20offset%3D%220.25%22%20stop-color%3D%22%23f27b93%22%2F%3E%3Cstop%20offset%3D%220.6%22%20stop-color%3D%22%23cf3a5a%22%20stop-opacity%3D%220.5%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23cf3a5a%22%20stop-opacity%3D%220%22%2F%3E%3C%2FradialGradient%3E%3Cfilter%20id%3D%22soft%22%20x%3D%22-30%25%22%20y%3D%22-30%25%22%20width%3D%22160%25%22%20height%3D%22160%25%22%3E%3CfeGaussianBlur%20stdDeviation%3D%224%22%2F%3E%3C%2Ffilter%3E%3C%2Fdefs%3E%3Ccircle%20cx%3D%22128%22%20cy%3D%22128%22%20r%3D%22104%22%20fill%3D%22url(%23corona)%22%2F%3E%3Ccircle%20cx%3D%22128%22%20cy%3D%22128%22%20r%3D%2266%22%20fill%3D%22none%22%20stroke%3D%22%23d63f60%22%20stroke-width%3D%227%22%20filter%3D%22url(%23soft)%22%2F%3E%3Ccircle%20cx%3D%22128%22%20cy%3D%22128%22%20r%3D%2264%22%20fill%3D%22none%22%20stroke%3D%22%23f06f89%22%20stroke-width%3D%222.5%22%2F%3E%3Ccircle%20cx%3D%22124%22%20cy%3D%22132%22%20r%3D%2263%22%20fill%3D%22url(%23moon)%22%2F%3E%3Ccircle%20cx%3D%22173%22%20cy%3D%2284%22%20r%3D%2224%22%20fill%3D%22url(%23flare)%22%2F%3E%3Ccircle%20cx%3D%22173%22%20cy%3D%2284%22%20r%3D%224.5%22%20fill%3D%22%23fff6f7%22%2F%3E%3C%2Fsvg%3E">
 <title>Moonshine: play in your browser</title>
-<meta name="description" content="Play a friend’s PC from a Chrome or Edge tab. Sign in with Discord, pick a PC, press play. Nothing to install.">
+<meta name="description" content="Play a friend’s PC from a Chrome or Edge tab. Sign in, pick a PC, press play. Nothing to install.">
 <meta name="theme-color" content="#0e0a14">
 <meta property="og:site_name" content="Moonshine">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://moonshine.illuminaex.workers.dev/web">
 <meta property="og:title" content="Moonshine: play in your browser">
-<meta property="og:description" content="Play a friend’s PC from a Chrome or Edge tab. Sign in with Discord, pick a PC, press play. Nothing to install.">
+<meta property="og:description" content="Play a friend’s PC from a Chrome or Edge tab. Sign in, pick a PC, press play. Nothing to install.">
 <meta property="og:image" content="https://moonshine.illuminaex.workers.dev/og-web.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
@@ -20,7 +20,7 @@
 <meta property="og:image:alt" content="Moonshine: play in your browser">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Moonshine: play in your browser">
-<meta name="twitter:description" content="Play a friend’s PC from a Chrome or Edge tab. Sign in with Discord, pick a PC, press play. Nothing to install.">
+<meta name="twitter:description" content="Play a friend’s PC from a Chrome or Edge tab. Sign in, pick a PC, press play. Nothing to install.">
 <meta name="twitter:image" content="https://moonshine.illuminaex.workers.dev/og-web.png">
 <link rel="canonical" href="https://moonshine.illuminaex.workers.dev/web">
 <style>
@@ -108,8 +108,12 @@
     <h1>Moonshine</h1>
     <p class="gate-tag">Play your own PC from anywhere.<br>Your friends’ PCs too, right in this tab.</p>
     <div class="gate-actions">
-      <button id="signinBtn" class="gate-button">Sign in with Discord</button>
-      <p class="hint">Moonshine uses your Discord account only to know it’s you. Got an invite link? Just open it: you don’t need to sign in.</p>
+      <div class="gate-ways">
+        <button type="button" class="gate-button" data-way="discord">Continue with Discord</button>
+        <button type="button" id="signinGoogle" class="gate-button secondary hidden" data-way="google">Continue with Google</button>
+        <button type="button" class="gate-button secondary" data-way="password">Username and password</button>
+      </div>
+      <p class="hint">New here? Any of these makes your account. Discord and Google are only used to know it’s you. Got an invite link? Just open it: you don’t need to sign in.</p>
       <p class="hint error" id="signinError"></p>
     </div>
   </div>
@@ -280,6 +284,7 @@
                 <button id="signoutBtn" class="secondary">Sign out</button>
               </div>
             </div>
+            <div id="account-ways"></div>
             <h2 class="settings-heading">Your other devices</h2>
             <p class="hint">Signed in to your account. Lost one, or gave it away? Sign it out here: it disappears for everyone.</p>
             <div class="panel"><div id="account-devices" class="list account-devices"></div></div>
@@ -329,6 +334,7 @@
     <button id="barMouse" class="secondary"></button>
     <button id="barPad" class="secondary hidden">Controller: on</button>
     <button id="barStats" class="secondary">Stats</button>
+    <button id="barMonitor" class="secondary hidden" title="Shows that PC’s other monitor, for everyone watching">Next monitor</button>
     <button id="barFull" class="secondary">Full screen</button>
     <button id="barLeave" class="main">Leave</button>
   </div>
@@ -507,10 +513,20 @@
     auth = null;
   }
 
-  $('signinBtn').onclick = () => {
+  for (const b of document.querySelectorAll('[data-way]')) b.onclick = () => {
+    const way = b.dataset.way;
     // A "web-" sign-in comes back to this page with the login after the #, and is never handed to anyone else
-    location.href = `/auth/discord/start?session=web-${location.hostname === SHORT_SITE ? 'p-' : ''}${randomId(24)}`;
+    location.href = `/auth/${way === 'password' ? 'signin' : `${way}/start`}?session=web-${location.hostname === SHORT_SITE ? 'p-' : ''}${randomId(24)}`;
   };
+
+  let askedMethods = false;
+  /** The Google button shows once the service says it is set up. */
+  function showSignIn() {
+    show('signin');
+    if (askedMethods) return;
+    askedMethods = true;
+    fetch('/auth/methods').then((r) => r.json()).then((m) => $('signinGoogle').classList.toggle('hidden', !m.google)).catch(() => { askedMethods = false; });
+  }
 
   async function signOutNow() {
     calls.shutdown();
@@ -778,6 +794,38 @@
       el('div', { className: 'friend-pc-text' }, label, el('div', { className: 'friend-pc-status', textContent: `Browser · ${deviceState({ offline })}` })));
   }
 
+  /** Settings > Account (shared with the PC app). Linking opens its own tab, so a call here goes on. */
+  const loadWays = accountWays($('account-ways'), {
+    info: () => api('/me/account'),
+    link: async (provider) => {
+      const w = window.open('', '_blank'); // opened by the click itself, or the browser blocks it
+      if (!w) throw new Error('Your browser blocked the new tab. Allow pop-ups for this page and try again.');
+      try {
+        const res = await api('/me/account/link', { provider });
+        w.opener = null;
+        w.location.href = res.url;
+        return res.session;
+      } catch (err) {
+        w.close();
+        throw err;
+      }
+    },
+    linkState: (session) => api(`/me/account/link?session=${encodeURIComponent(session)}`),
+    unlink: async (provider) => { const info = await api('/me/account/unlink', { provider }); loadFriends(); return info; },
+    password: (v) => api('/me/account/password', v),
+    recovery: (password) => api('/me/account/recovery', { password }),
+    remove: async (v) => {
+      await api('/me/account/delete', v);
+      accountGone('Your Moonshine account is deleted.');
+    },
+  });
+  function accountGone(text) {
+    forgetLogin();
+    currentTab = 'friends';
+    leaveAccount();
+    toast(text);
+  }
+
   let devicesView = '';
   /** Settings > Account: every other device signed in to your account, with Sign out. */
   function renderAccountDevices(data) {
@@ -825,6 +873,11 @@
     await loadFriends();
   });
 
+  function signOutLink() {
+    const out = el('button', { type: 'button', className: 'link-button neutral', textContent: 'Sign out' });
+    out.addEventListener('click', signOutNow);
+    return out;
+  }
   /** Your account: pick a username first, then add friends by theirs (the PC app's account card). */
   function renderAccount(me) {
     $('meName').textContent = me.username || '';
@@ -847,8 +900,9 @@
       box.replaceChildren(
         el('div', { className: 'account-text' },
           el('div', { className: 'account-title', textContent: 'Pick your username' }),
-          el('div', { className: 'account-hint', textContent: 'Friends add you with it, and it’s the same one in the PC and phone apps. 3–20 letters, numbers, dots, dashes or underscores.' })),
-        el('div', { className: 'account-row' }, input, save));
+          el('div', { className: 'account-hint', textContent: 'Friends add you with it, and it’s the same one in the PC and phone apps. 3–20 letters, numbers, dots, dashes or underscores.' }),
+          el('div', { className: 'account-hint', textContent: 'Already have a Moonshine account? Sign out, sign in the way you did before, then link this one in Settings > Account.' })),
+        el('div', { className: 'account-row' }, input, save, signOutLink()));
       return;
     }
     input.placeholder = 'Friend’s username';
@@ -863,14 +917,12 @@
     });
     add.addEventListener('click', submit);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
-    const out = el('button', { type: 'button', className: 'link-button neutral', textContent: 'Sign out' });
-    out.addEventListener('click', signOutNow);
     box.replaceChildren(
       avatarFor(me.username, me.username, me.avatar ? { user: me.username, version: me.avatar } : null),
       el('div', { className: 'account-text' },
         el('div', { className: 'account-title' }, 'You’re ', el('span', { className: 'account-name', textContent: me.username })),
         el('div', { className: 'account-hint', textContent: 'Friends add you by this username.' })),
-      el('div', { className: 'account-row' }, input, add, out));
+      el('div', { className: 'account-row' }, input, add, signOutLink()));
   }
 
   function renderRequests(friends) {
@@ -1123,6 +1175,7 @@
       let m;
       try { m = JSON.parse(e.data); } catch { return; }
       if (m.type === 'are-you-there') socket.send('here');
+      else if (m.type === 'account-deleted') accountGone('Your Moonshine account was deleted from another device.');
       else if (m.type === 'friends-changed') loadIfShown();
       else if (m.type === 'message') onMessage(m);
       else if (m.type === 'play-invite') onPlayInvite(m);
@@ -1533,6 +1586,7 @@
     document.querySelectorAll('#tab-settings .pane').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== name));
     if (name === 'streaming') setTimeout(() => paintRange($('setRate')), 0);
     if (name === 'voice') callUi.loadVoice();
+    if (name === 'account') loadWays();
     if (name === 'account' && !$('meName').textContent) api('/me').then((d) => { $('meName').textContent = d.username || ''; }).catch(() => {});
   }
   document.querySelectorAll('#settingsNav button').forEach((b) => b.addEventListener('click', () => showPane(b.dataset.pane)));
@@ -1915,6 +1969,7 @@
           if (!this.started) $('waitText').textContent = String(m.text || '');
           break;
         case 'started': this.onStarted(m); break;
+        case 'monitors': $('barMonitor').classList.toggle('hidden', !(Number(m.count) > 1)); break;
         case 'error': this.fail(m.title || 'Couldn’t play', String(m.text || '')); break;
         case 'ended': this.fail('The stream ended', String(m.text || ''), true); break;
         default: break;
@@ -1956,6 +2011,7 @@
     onStarted(m) {
       if (this.started || this.done) return;
       this.started = true;
+      $('barMonitor').classList.add('hidden'); // until the PC says it has another one
       // Older PCs don't say; then nothing is assumed blocked
       this.limits = m && 'mouse' in m ? { mouse: Boolean(m.mouse), keys: Boolean(m.keys), pad: Boolean(m.pad) } : null;
       this.cancel(this.answerTimer);
@@ -2105,6 +2161,7 @@
       $('menuBtn').onclick = () => { if ($('bar').classList.contains('faded')) this.showBar(true); else { this.cancel(this.barTimer); $('bar').classList.add('faded'); } };
       $('barMouse').onclick = () => { this.setMouseMode(this.mouse === 'game' ? 'desktop' : 'game'); pushSetting('mouse'); };
       $('barStats').onclick = () => { $('stats').classList.toggle('hidden'); this.updateStats(); };
+      $('barMonitor').onclick = () => this.signal({ type: 'monitor' });
       $('barFull').onclick = () => this.toggleFullscreen();
       $('barLeave').onclick = () => this.leave();
       // After a bar button, keys go back to the game (not to the button)
@@ -2462,7 +2519,7 @@
       chatBoxEl = null;
       connectChat(); // signed out: leave the party's chat
       closeLink();
-      return show('signin');
+      return showSignIn();
     }
     show('home');
     syncSettings();

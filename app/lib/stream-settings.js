@@ -1,5 +1,6 @@
 // Stream settings Moonshine shows in its Settings tab, turned into Moonlight CLI flags.
 const store = require('./store');
+const beta = require('./beta');
 
 const defaults = {
   resolution: '', // '' = Moonlight's default; otherwise "WIDTHxHEIGHT"
@@ -21,6 +22,7 @@ const defaults = {
   immersive: false, // Windows key, Alt+Tab, Alt+F4 and the like go to the PC you are streaming (read by the player: MOONSHINE_CONTROL_FILE)
   quitAfter: false,
   virtualDisplay: false, // ask the host to stream from its own virtual display at this resolution, not its real monitor (read by the player: MOONSHINE_VIRTUAL_DISPLAY)
+  copyPaste: 'own', // text copied on one PC can be pasted on the other: 'own' (only your own PCs), 'all' or 'off' (read by the player: MOONSHINE_CLIPBOARD)
   autoReconnect: true, // Moonshine reconnects a dropped stream by itself (not a player flag)
 };
 
@@ -102,18 +104,20 @@ function toArgs(s = get()) {
   for (const [key, flag] of Object.entries(toggles)) {
     args.push(s[key] ? `--${flag}` : `--no-${flag}`);
   }
+  args.push(beta.isOn('fullColor') ? '--yuv444' : '--no-yuv444');
   args.push(s.muteHostAudio ? '--no-audio-on-host' : '--audio-on-host');
   args.push(s.overlayMode === 'off' ? '--no-performance-overlay' : '--performance-overlay');
   return args;
 }
 
-// How the player draws the stats (read by Moonshine's player when it starts)
-function toEnv(s = get()) {
+// Read by Moonshine's player when it starts. ownPc: the PC is on your own account
+function toEnv(s = get(), ownPc = false) {
   return {
     MOONSHINE_OVERLAY_MODE: s.overlayMode === 'compact' ? 'compact' : 'full',
     MOONSHINE_OVERLAY_CORNER: s.overlayCorner,
     MOONSHINE_OVERLAY_OPACITY: String(s.overlayOpacity),
     ...(s.virtualDisplay ? { MOONSHINE_VIRTUAL_DISPLAY: '1' } : {}),
+    ...(s.copyPaste === 'all' || (s.copyPaste === 'own' && ownPc) ? { MOONSHINE_CLIPBOARD: '1' } : {}),
     ...(s.autoQuality ? { MOONSHINE_ADAPTIVE_BITRATE: '1' } : {}),
   };
 }
