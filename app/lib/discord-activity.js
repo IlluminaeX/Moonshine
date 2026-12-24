@@ -46,4 +46,4 @@ function activity(s) {
   return null;
 }
 
-module.exports = { activity, buttons, isDesktop };
+module.exports = { activity, buttons };

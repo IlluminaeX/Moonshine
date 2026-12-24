@@ -11,14 +11,23 @@
 //   GET  /auth/discord/callback          browser: Discord sends you back here
 //   GET  /auth/poll?session=S            app: { token, username } once signed in
 //   POST /auth/signout                   app: forget this PC's token
+//   POST /auth/tv/start {session}        TV: a short code to sign in with; GET /tv[/<code>] is where it's typed
 //   GET  /me                             { username }
 //   POST /me/username {name}             pick or change your username
+//   GET  /me/settings, POST /me/settings {changes}   settings that follow your account
+//   POST /pcnames, /pcvolume             your own name and volume boost for a PC
+//   POST /report-problem                 a problem report from inside the app
 //   POST /presence {name, hostUuid, port, addrs, hosting, busy, guests, tunnel, version, game}
 //   GET  /friends                        { me, friends: [{ username, nickname, status, online, pcs }] }
 //   POST /friends/request {username}
 //   POST /friends/respond {username, accept}
 //   POST /friends/remove {username}
 //   POST /friends/nickname {username, nickname}   your name for a friend ('' clears it); only you see it
+//   POST /friends/check                  ask linked devices whether they are still there
+//   GET  /friends/profile, /friends/avatar?username=U
+//   POST /friends/play-invite, /friends/play-answer   "join my game" and the reply
+//   POST /friends/file-offer, /friends/file-answer    "send you a file" (only the offer passes through)
+//   POST /me/play-on                     tell your own TV to start a stream
 //   POST /messages/send {username, text}          a quick message to a friend; held for them if they are offline
 //   POST /hub/ticket                     { ticket }: a one-time pass for the live link below
 //   GET  /hub?ticket=T                   WebSocket: the service pushes direct-connection requests and
@@ -38,6 +47,7 @@
 //   GET  /party                          the party you host or are in, with members (the host also sees who is asking)
 //   POST /party/join {id | code}         { status: in | pending }
 //   POST /party/leave, /party/answer {user, allow}, /party/kick {user, block}, /party/report {party, user, reason}
+//   POST /party/mute {user, muted}       the host silences someone in the chat
 //   POST /me/block {user}                never see (or be seen by) that person's parties
 //   GET  /party/chat?ticket=T            WebSocket chat of your party (ticket from /hub/ticket). Say {hello:true} first
 //                                        (the room only reliably delivers its own close after the client has spoken)
@@ -46,7 +56,7 @@
 //   POST /call/decline {call}            don't take a ringing call (your other devices stop ringing too)
 //   GET  /call/ws?ticket=T&call=C        WebSocket of one call: who's in it, and the voice set-up between them.
 //                                        Party voice is call "p<party id>", open to the party's host and members
-//   GET  /join/<secret>                  the page a link opens in a browser
+//   GET  /join/<secret>                  the page a link opens in a browser (/play and /p: Discord and party links)
 //   GET  /web                            the browser player (#invite=<secret>, #party=<code>; #t=<token> after sign-in)
 //   POST /web/start {device, name}       browser: ask a PC for a stream { room }; the PC is told "web-start"
 //   GET  /web/ws?ticket=T&room=R         WebSocket: that stream's set-up between the browser and the PC
@@ -58,7 +68,7 @@
 // Live friends list: whenever something friends see changes (a PC comes online or goes offline, starts
 // or stops hosting or streaming, a guest joins or leaves, a friend request is sent or answered, a
 // username changes), the service pushes {type: "friends-changed"} to those friends' connected PCs, and
-// they fetch /friends again. So PCs only need to report every few minutes, and a PC that quits or
+// they fetch /friends again. So a PC with its link up doesn't check in at all, and one that quits or
 // loses its link shows offline within seconds instead of after the reporting window.
 
 import { DurableObject } from 'cloudflare:workers';
@@ -70,17 +80,28 @@ import OG_WEB from './og-web.png';
 import APP_CSS from '../../app/renderer/style.css';
 import APP_SELECT from '../../app/renderer/select.js';
 import APP_TOOLTIP from '../../app/renderer/tooltip.js';
+import APP_SOUNDS from '../../app/renderer/sounds.js';
+import APP_SHARED from '../../app/renderer/shared.js';
+import APP_CALLBAR from '../../app/renderer/callbar.js';
+import APP_CALL_ENGINE from '../../app/renderer/call.js';
+import APP_CALLS from '../../app/lib/calls.js';
+import APP_SPEEDTEST from '../../app/lib/speedtest.js';
 import APP_LOGO from '../../app/assets/moonshine.svg';
 
-// A PC with its live link up reports every 5 minutes (every minute without it), and at once when
-// something changes. Missing reports for this long counts as offline even if no "bye" came.
+// A device reports at once when something changes. Without a live link it also reports every minute, and
+// going this long without a report counts as offline even if no "bye" came.
 const ONLINE_MS = 6 * 60 * 1000;
+// An open browser page calls at least once a minute: it counts as online this long after its last call
+const WEB_ONLINE_MS = 3 * 60 * 1000;
+const WEB_SEEN_WRITE_MS = 60 * 1000;
 const PRESENCE_WRITE_MS = 3 * 60 * 1000; // an unchanged presence report is written at most this often
 // A device whose live link is up has no check-ins: its last_seen is set far ahead (so it counts as online) and the
 // link closing, or a failed "are you there?", sets it back (markOffline). Only apps that send live:true get this.
 const LINKED_SEEN = 4102444800000; // 2100-01-01
 const LINKED_FLOOR = 4000000000000;
-const ASK_EVERY_MS = 10 * 60 * 1000; // a device is asked "are you there?" at most this often (an answer counts for as long)
+const HEARD_MS = 35 * 1000; // a device pings every 20 to 30 seconds: heard from this recently, it is there and isn't asked
+const SILENT_MS = 80 * 1000; // no ping for this long: it lost power, fell asleep or was frozen, and its link is dead
+const SWEEP_MS = 3 * 60 * 1000; // how often a user's links are looked over for dead ones
 const ASK_WAIT_MS = 5000;
 const ASK_MAX = 24;
 const OFFLINE_GRACE_MS = 20 * 1000; // a link that drops without "bye" may just be reconnecting
@@ -106,13 +127,16 @@ const TICKET_TTL_MS = 60 * 1000;
 const USERNAME = /^[A-Za-z0-9_.-]{3,20}$/;
 const RESERVED = new Set(['admin', 'moonshine', 'support', 'system', 'everyone', 'here']);
 
+/** The look of the little pages (sign-in results, invite and join links). */
+const PAGE_STYLE = 'font:16px system-ui,sans-serif;background:#0e0a14;color:#f7f1f3;display:grid;place-items:center;min-height:90vh;margin:0';
+
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
 });
 const fail = (status, error) => json({ error }, status);
 const page = (title, text, status = 200) => new Response(
   `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>
-<body style="font:16px system-ui,sans-serif;background:#0e0a14;color:#f7f1f3;display:grid;place-items:center;min-height:90vh;margin:0">
+<body style="${PAGE_STYLE}">
 <div style="text-align:center;max-width:420px;padding:24px"><h1 style="color:#f0708c;font-size:24px">${title}</h1><p style="color:#b6a6bd">${text}</p></div>`,
   { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } },
 );
@@ -145,9 +169,14 @@ async function authenticate(env, request) {
   const auth = request.headers.get('Authorization') || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
   if (!token) return null;
-  return env.DB.prepare(
-    `SELECT d.id AS device_id, d.user_id, u.username, u.avatar, u.guest, u.banned FROM devices d JOIN users u ON u.id = d.user_id WHERE d.token_hash = ?`,
+  const me = await env.DB.prepare(
+    `SELECT d.id AS device_id, d.user_id, d.kind, d.last_seen, u.username, u.avatar, u.guest, u.banned FROM devices d JOIN users u ON u.id = d.user_id WHERE d.token_hash = ?`,
   ).bind(await sha256(token)).first();
+  // A browser sends no presence of its own: any call from it shows it is open
+  if (me && me.kind === 'web' && Date.now() - me.last_seen > WEB_SEEN_WRITE_MS) {
+    await env.DB.prepare('UPDATE devices SET last_seen = ? WHERE id = ?').bind(Date.now(), me.device_id).run();
+  }
+  return me;
 }
 
 /**
@@ -211,7 +240,7 @@ async function tvPage(env, url, code) {
   const typed = cleanTvCode(code || url.searchParams.get('code'));
   if (!typed) {
     return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Moonshine on TV</title>
-<body style="font:16px system-ui,sans-serif;background:#0e0a14;color:#f7f1f3;display:grid;place-items:center;min-height:90vh;margin:0">
+<body style="${PAGE_STYLE}">
 <form method="get" action="/tv" style="text-align:center;max-width:420px;padding:24px"><h1 style="color:#f0708c;font-size:24px">Sign in on your TV</h1>
 <p style="color:#b6a6bd">Type the code your TV is showing.</p>
 <input name="code" autofocus autocomplete="off" autocapitalize="characters" maxlength="12" style="font-size:28px;letter-spacing:4px;text-align:center;width:100%;box-sizing:border-box;padding:12px;border-radius:14px;border:1px solid #3d2c40;background:#2b2134;color:#f7f1f3">
@@ -348,7 +377,7 @@ async function presence(env, ctx, me, body, request) {
     addrs: JSON.stringify(cleanAddrs(body.addrs)),
     public_ip: publicIp,
     hosting: !phone && body.hosting ? 1 : 0,
-    busy: !phone && body.busy ? 1 : 0,
+    busy: (phone ? body.idle : body.busy) ? 1 : 0, // a phone or TV: Moonshine is running, but not on screen
     guests: phone ? 0 : Math.min(Math.max(Number(body.guests) || 0, 0), 64),
     tunnel: body.tunnel ? 1 : 0,
     version: /^\d{1,4}(\.\d{1,4}){2,7}(-[\w.]{1,20})?$/.test(String(body.version || '')) ? String(body.version) : '',
@@ -368,11 +397,17 @@ async function presence(env, ctx, me, body, request) {
      WHERE id = ? RETURNING ${cols}`,
   ).bind(
     next.name, next.host_uuid, next.port, next.addrs, next.public_ip, next.hosting, next.busy, next.guests, next.tunnel,
-    next.version, next.game, next.kind, next.dnd, live ? LINKED_SEEN : now, me.device_id,
+    next.version, next.game, next.kind, next.dnd, live && await hasLink(env, me) ? LINKED_SEEN : now, me.device_id,
   ).first();
   if (!before || !after || deviceView(before, now) !== deviceView(after, now)) ctx.waitUntil(notifyFriends(env, me.user_id));
   if (next.game && (!before || before.game !== next.game)) ctx.waitUntil(rememberGame(env, me.user_id, next.game, now));
   return json({ ok: true, publicIp });
+}
+
+/** Whether this device's live link is really up (one that dropped a moment ago must not count as online until 2100). */
+async function hasLink(env, me) {
+  const res = await env.HUB.get(env.HUB.idFromName(String(me.user_id))).fetch(`https://hub/linked?device=${me.device_id}`);
+  return (await res.json()).linked;
 }
 
 const GAMES_KEPT = 40;
@@ -402,7 +437,7 @@ async function friendProfile(env, me, url) {
 async function reportProblem(env, ctx, me, body) {
   const recent = await env.DB.prepare('SELECT COUNT(*) AS n FROM problem_reports WHERE user_id = ? AND created > ?').bind(me.user_id, Date.now() - 3600000).first();
   if (recent.n >= 5) return fail(429, 'You have sent a few reports already. Try again in a while.');
-  const platform = ['pc', 'phone', 'tv'].includes(body.platform) ? body.platform : 'pc';
+  const platform = ['pc', 'phone', 'tv', 'web'].includes(body.platform) ? body.platform : 'pc';
   const version = /^\d{1,4}(\.\d{1,4}){2,7}$/.test(String(body.version || '')) ? String(body.version) : '';
   await env.DB.prepare('INSERT INTO problem_reports (user_id, platform, version, note, log, created) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(me.user_id, platform, version, cleanText(body.note, 1000), String(body.log || '').slice(-20000), Date.now()).run(); // the database keeps the end; Discord gets it all
@@ -415,7 +450,7 @@ async function sendReportToDiscord(env, me, platform, version, body) {
   try {
     const note = cleanText(body.note, 1000) || '(no note)';
     const log = String(body.log || '').slice(-8 * 1024 * 1024);
-    const device = { pc: '🖥️ PC', phone: '📱 Phone', tv: '📺 TV' }[platform] || platform;
+    const device = { pc: '🖥️ PC', phone: '📱 Phone', tv: '📺 TV', web: '🌐 Browser' }[platform] || platform;
     const fields = [
       { name: 'From', value: me.username || 'unknown', inline: true },
       { name: 'Device', value: device, inline: true },
@@ -540,13 +575,16 @@ async function removeFriend(env, ctx, me, body) {
   return json({ ok: true });
 }
 
+async function areFriends(env, a, b) {
+  return Boolean(await env.DB.prepare(
+    "SELECT 1 AS ok FROM friends WHERE status = 'accepted' AND ((a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1))",
+  ).bind(a, b).first());
+}
+
 async function acceptedFriend(env, me, username) {
   const them = await userByName(env, username);
   if (!them || them.id === me.user_id) return null;
-  const ok = await env.DB.prepare(
-    "SELECT 1 AS ok FROM friends WHERE status = 'accepted' AND ((a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1))",
-  ).bind(me.user_id, them.id).first();
-  return ok ? them : null;
+  return (await areFriends(env, me.user_id, them.id)) ? them : null;
 }
 
 async function setNickname(env, ctx, me, body) {
@@ -566,6 +604,19 @@ async function setNickname(env, ctx, me, body) {
 const PENDING_MAX = 50; // held messages per person
 const PENDING_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
 
+/** Messages, invites, file offers and "play on TV" share one limit per person. */
+async function sentTooMuch(env, userId, now) {
+  const sent = await env.DB.prepare('SELECT COUNT(*) AS n FROM message_log WHERE sender = ? AND at > ?').bind(userId, now - 60000).first();
+  return sent.n >= MESSAGES_PER_MINUTE;
+}
+
+async function countSend(env, userId, now) {
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM message_log WHERE at < ?').bind(now - 60000),
+    env.DB.prepare('INSERT INTO message_log (sender, at) VALUES (?, ?)').bind(userId, now),
+  ]);
+}
+
 /** A quick message, pushed to the friend's online PCs. If they're offline it waits (a few days) until Moonshine connects. */
 async function sendMessage(env, me, body) {
   if (!me.username) return fail(400, 'Pick a username first.');
@@ -574,17 +625,13 @@ async function sendMessage(env, me, body) {
   const text = cleanText(body.text, MESSAGE_MAX);
   if (!text) return fail(400, 'Type a message first.');
   const now = Date.now();
-  const sent = await env.DB.prepare('SELECT COUNT(*) AS n FROM message_log WHERE sender = ? AND at > ?').bind(me.user_id, now - 60000).first();
-  if (sent.n >= MESSAGES_PER_MINUTE) return fail(429, 'That’s a lot of messages. Wait a minute.');
+  if (await sentTooMuch(env, me.user_id, now)) return fail(429, 'That’s a lot of messages. Wait a minute.');
   const { results: pcs } = await env.DB.prepare('SELECT version FROM devices WHERE user_id = ? AND tunnel = 1 AND last_seen > ?')
     .bind(them.id, now - ONLINE_MS).all();
   if (pcs.length && !pcs.some((p) => compareVersions(p.version, MESSAGES_SINCE) >= 0)) {
     return fail(409, `${them.username}’s Moonshine is too old for messages. Ask them to update it.`);
   }
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM message_log WHERE at < ?').bind(now - 60000),
-    env.DB.prepare('INSERT INTO message_log (sender, at) VALUES (?, ?)').bind(me.user_id, now),
-  ]);
+  await countSend(env, me.user_id, now);
   const hub = env.HUB.get(env.HUB.idFromName(String(them.id)));
   const res = await hub.fetch('https://hub/broadcast', {
     method: 'POST', body: JSON.stringify({ type: 'message', from: me.username, text, at: now }),
@@ -613,9 +660,11 @@ async function onlineDevices(env, userIds, since, tvs = false) {
   return results.filter((d) => compareVersions(d.version, since) >= 0 && (tvs || d.kind !== 'tv'));
 }
 
+/** SQL: the user in this placeholder hosts party p or has been let into it. */
+const inParty = (user) => `(p.host_user = ${user} OR EXISTS (SELECT 1 FROM party_members m WHERE m.party = p.id AND m.user = ${user} AND m.status = 'in'))`;
+
 /** Someone in a party with `me` (either way round: the host and a member, or two members). */
 async function partyMate(env, me, userId) {
-  const inParty = (user) => `(p.host_user = ${user} OR EXISTS (SELECT 1 FROM party_members m WHERE m.party = p.id AND m.user = ${user} AND m.status = 'in'))`;
   return Boolean(await env.DB.prepare(`SELECT 1 AS ok FROM parties p WHERE ${inParty('?1')} AND ${inParty('?2')} LIMIT 1`).bind(me.user_id, userId).first());
 }
 
@@ -636,12 +685,11 @@ async function watcherFileOffer(env, me, body) {
   const name = cleanText(body.name, 120);
   if (!/^[A-Za-z0-9]{8,40}$/.test(id) || !/^[0-9A-Za-z-]{8,64}$/.test(hostUuid) || !/^[A-Za-z0-9_-]{16,64}$/.test(key)
     || !Number.isFinite(size) || size <= 0 || !Number.isInteger(port) || port < 1 || port > 65535 || !name) return fail(400, 'bad request');
-  const targets = await onlineDevices(env, [them.id], CALLS_SINCE, true);
+  const targets = (await onlineDevices(env, [them.id], CALLS_SINCE, true)).filter((d) => d.kind !== 'web'); // a browser can't fetch one
   if (!targets.length) return fail(409, `${them.username}’s Moonshine is too old to be sent files while watching. Ask them to update it.`);
   const now = Date.now();
-  const sent = await env.DB.prepare('SELECT COUNT(*) AS n FROM message_log WHERE sender = ? AND at > ?').bind(me.user_id, now - 60000).first();
-  if (sent.n >= MESSAGES_PER_MINUTE) return fail(429, 'That’s a lot of files. Wait a minute.');
-  await env.DB.prepare('INSERT INTO message_log (sender, at) VALUES (?, ?)').bind(me.user_id, now).run();
+  if (await sentTooMuch(env, me.user_id, now)) return fail(429, 'That’s a lot of files. Wait a minute.');
+  await countSend(env, me.user_id, now);
   const message = { type: 'file-offer', id, hostUuid, port, key, name, size, watching: hostUuid, from: { username: me.username || '', device: me.device_id } };
   const delivered = (await Promise.all(targets.map((t) => pushTo(env, t, message).catch(() => false)))).some(Boolean);
   if (!delivered) return fail(409, `${them.username} isn’t connected right now.`);
@@ -684,12 +732,8 @@ async function fileOffer(env, me, body) {
   if (!/^[A-Za-z0-9]{8,40}$/.test(id) || (!direct && !/^[0-9A-Za-z-]{8,64}$/.test(hostUuid)) || !/^[A-Za-z0-9_-]{16,64}$/.test(key)
     || !Number.isFinite(size) || size <= 0 || !Number.isInteger(port) || port < 1 || port > 65535 || !name) return fail(400, 'bad request');
   const now = Date.now();
-  const sent = await env.DB.prepare('SELECT COUNT(*) AS n FROM message_log WHERE sender = ? AND at > ?').bind(me.user_id, now - 60000).first();
-  if (sent.n >= MESSAGES_PER_MINUTE) return fail(429, 'That’s a lot of files. Wait a minute.');
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM message_log WHERE at < ?').bind(now - 60000),
-    env.DB.prepare('INSERT INTO message_log (sender, at) VALUES (?, ?)').bind(me.user_id, now),
-  ]);
+  if (await sentTooMuch(env, me.user_id, now)) return fail(429, 'That’s a lot of files. Wait a minute.');
+  await countSend(env, me.user_id, now);
   const delivered = await pushTo(env, target, {
     type: 'file-offer', id, hostUuid, port, key, name, size, ...(direct ? { addrs } : {}),
     from: { username: me.username || '', device: me.device_id },
@@ -729,12 +773,8 @@ async function playOn(env, me, body) {
     if (!inParty) return fail(409, 'Join a party first.');
   }
   const now = Date.now();
-  const sent = await env.DB.prepare('SELECT COUNT(*) AS n FROM message_log WHERE sender = ? AND at > ?').bind(me.user_id, now - 60000).first();
-  if (sent.n >= MESSAGES_PER_MINUTE) return fail(429, 'Slow down a little.');
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM message_log WHERE at < ?').bind(now - 60000),
-    env.DB.prepare('INSERT INTO message_log (sender, at) VALUES (?, ?)').bind(me.user_id, now),
-  ]);
+  if (await sentTooMuch(env, me.user_id, now)) return fail(429, 'Slow down a little.');
+  await countSend(env, me.user_id, now);
   const delivered = await pushTo(env, dev, {
     type: 'play-on', hostUuid, party, app: cleanText(body.app, 80), host: cleanText(body.host, 60),
     from: { username: me.username || '', device: me.device_id },
@@ -758,18 +798,14 @@ async function playInvite(env, me, body) {
   const hostUuid = String(body.hostUuid || '');
   if (!/^[A-Za-z0-9]{8,40}$/.test(id) || !/^[0-9A-Za-z-]{8,64}$/.test(hostUuid)) return fail(400, 'bad request');
   const now = Date.now();
-  const sent = await env.DB.prepare('SELECT COUNT(*) AS n FROM message_log WHERE sender = ? AND at > ?').bind(me.user_id, now - 60000).first();
-  if (sent.n >= MESSAGES_PER_MINUTE) return fail(429, 'That’s a lot of invites. Wait a minute.');
-  const { results: pcs } = await env.DB.prepare('SELECT version FROM devices WHERE user_id = ? AND tunnel = 1 AND last_seen > ?')
+  if (await sentTooMuch(env, me.user_id, now)) return fail(429, 'That’s a lot of invites. Wait a minute.');
+  const { results: pcs } = await env.DB.prepare("SELECT version FROM devices WHERE user_id = ? AND (tunnel = 1 OR kind = 'web') AND last_seen > ?")
     .bind(them.id, now - ONLINE_MS).all();
   if (!pcs.length) return fail(409, `${them.username} isn’t online right now.`);
   if (!pcs.some((p) => compareVersions(p.version, PLAY_INVITES_SINCE) >= 0)) {
     return fail(409, `${them.username}’s Moonshine is too old for invites. Ask them to update it.`);
   }
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM message_log WHERE at < ?').bind(now - 60000),
-    env.DB.prepare('INSERT INTO message_log (sender, at) VALUES (?, ?)').bind(me.user_id, now),
-  ]);
+  await countSend(env, me.user_id, now);
   const hub = env.HUB.get(env.HUB.idFromName(String(them.id)));
   const res = await hub.fetch('https://hub/broadcast', {
     method: 'POST',
@@ -801,7 +837,6 @@ async function pictureOwner(env, me, name) {
   if (friend) return friend;
   const them = await userByName(env, name);
   if (!them || them.id === me.user_id) return null;
-  const inParty = (user) => `(p.host_user = ${user} OR EXISTS (SELECT 1 FROM party_members m WHERE m.party = p.id AND m.user = ${user} AND m.status = 'in'))`;
   const seen = await env.DB.prepare(
     `SELECT 1 AS ok FROM parties p WHERE (p.host_user = ?1 AND p.visibility = 'public') OR (${inParty('?1')} AND ${inParty('?2')})
        OR (p.host_user = ?2 AND EXISTS (SELECT 1 FROM party_members m WHERE m.party = p.id AND m.user = ?1)) LIMIT 1`,
@@ -838,6 +873,8 @@ async function listFriends(env, me, request) {
   const accepted = rows.filter((r) => r.status === 'accepted').map((r) => r.other);
   const devices = new Map();
   const phones = new Map(); // user id -> their online phones
+  const webCalls = new Set(); // the ones among `web` whose page can take a call
+  const web = new Set(); // users with Moonshine open in a browser: listed once however many browsers or addresses they use
   // Friends' devices, and (not for a guest) the signed-in person's own other PCs, reachable with no friend step
   const owners = me.guest ? accepted : [...accepted, me.user_id];
   if (owners.length) {
@@ -856,6 +893,13 @@ async function listFriends(env, me, request) {
     for (const d of results) {
       if (!d.kind && d.last_seen < newest.get(pcKey(d))) continue;
       if (d.last_seen < newestByName.get(nameKey(d)) && Date.now() - d.last_seen >= ONLINE_MS) continue;
+      if (d.kind === 'web') {
+        if (d.id !== me.device_id && Date.now() - d.last_seen < WEB_ONLINE_MS) {
+          web.add(d.user_id);
+          if (compareVersions(d.version, CALLS_SINCE) >= 0) webCalls.add(d.user_id);
+        }
+        continue;
+      }
       if (d.kind === 'phone' || d.kind === 'tv') {
         // Phones only watch: listed apart from PCs (so no Moonshine shows them as a PC to connect to), with
         // the addresses their owner's friends may see them pair from (Tailscale, or the same network)
@@ -863,7 +907,7 @@ async function listFriends(env, me, request) {
         if (offline && d.user_id !== me.user_id) continue; // only your own TV or phone stays listed while it is closed
         const sameNetwork = d.public_ip && d.public_ip === myIp;
         const list = phones.get(d.user_id) || [];
-        list.push({ device: d.id, name: d.name, kind: d.kind, addrs: JSON.parse(d.addrs).filter((a) => isTailnet(a) || sameNetwork), version: d.version, dnd: Boolean(d.dnd), offline });
+        list.push({ device: d.id, name: d.name, kind: d.kind, addrs: JSON.parse(d.addrs).filter((a) => isTailnet(a) || sameNetwork), version: d.version, dnd: Boolean(d.dnd), offline, idle: !offline && Boolean(d.busy) });
         phones.set(d.user_id, list);
         continue;
       }
@@ -874,6 +918,8 @@ async function listFriends(env, me, request) {
       if (d.public_ip) addrs.push(d.public_ip);
       const list = devices.get(d.user_id) || [];
       const online = Date.now() - d.last_seen < ONLINE_MS;
+      // The host keeps the desktop "running" after the last viewer leaves: with nobody connected, that PC is free
+      const leftOpen = /^desktop$/i.test(d.game) && !d.guests;
       list.push({
         device: d.id,
         name: d.name,
@@ -883,10 +929,10 @@ async function listFriends(env, me, request) {
         online,
         tunnel: online && Boolean(d.tunnel),
         hosting: Boolean(d.hosting),
-        busy: Boolean(d.busy),
+        busy: Boolean(d.busy) && !leftOpen,
         guests: d.guests,
         version: d.version,
-        game: online ? d.game : '',
+        game: online && !leftOpen ? d.game : '',
         dnd: online && Boolean(d.dnd),
       });
       devices.set(d.user_id, list);
@@ -910,17 +956,22 @@ async function listFriends(env, me, request) {
     me: { username: me.username, avatar: me.avatar || '' },
     mine: me.guest ? [] : (devices.get(me.user_id) || []).filter((p) => p.name && p.device !== me.device_id),
     minePhones: me.guest ? [] : (phones.get(me.user_id) || []).filter((p) => p.device !== me.device_id),
+    mineWeb: !me.guest && web.has(me.user_id),
     friends: rows.map((r) => {
       const status = r.status === 'accepted' ? 'accepted' : r.a === me.user_id ? 'outgoing' : 'incoming';
       const pcs = status === 'accepted' ? (devices.get(r.other) || []).filter((p) => p.name) : [];
       const phoneList = status === 'accepted' ? phones.get(r.other) || [] : [];
+      const onlinePcs = pcs.filter((p) => p.online);
+      const inUse = phoneList.filter((p) => !p.idle); // a TV on standby can take a file, but nobody is there
+      const open = [...onlinePcs, ...inUse];
       return {
         username: r.username, nickname: r.nick || '', avatar: status === 'accepted' ? r.avatar || '' : '', status,
-        online: pcs.some((p) => p.online) || phoneList.length > 0, pcs, phones: phoneList,
-        // A PC or phone (not a TV) online with a Moonshine that has calls
-        canCall: [...pcs.filter((p) => p.online), ...phoneList.filter((p) => p.kind !== 'tv')].some((p) => compareVersions(p.version, CALLS_SINCE) >= 0),
+        online: open.length > 0 || (status === 'accepted' && web.has(r.other)), pcs, phones: phoneList,
+        web: status === 'accepted' && web.has(r.other),
+        // A PC, phone or browser (not a TV) online with a Moonshine that has calls
+        canCall: (status === 'accepted' && webCalls.has(r.other)) || [...onlinePcs, ...inUse.filter((p) => p.kind !== 'tv')].some((p) => compareVersions(p.version, CALLS_SINCE) >= 0),
         // Do not disturb: shown when everything of theirs that is online has it on
-        dnd: [...pcs.filter((p) => p.online), ...phoneList].length > 0 && [...pcs.filter((p) => p.online), ...phoneList].every((p) => p.dnd),
+        dnd: open.length > 0 && open.every((p) => p.dnd),
       };
     }).filter((f) => f.username),
   });
@@ -968,10 +1019,7 @@ async function reachableDevice(env, me, deviceId) {
      WHERE (p.host_device = ?1 AND m.user = ?2) OR (p.host_user = ?2 AND m.user = ?3) LIMIT 1`,
   ).bind(id, me.user_id, target.user_id).first();
   if (party) return { ...target, party: party.id };
-  const friends = await env.DB.prepare(
-    "SELECT 1 AS ok FROM friends WHERE status = 'accepted' AND ((a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1))",
-  ).bind(me.user_id, target.user_id).first();
-  return friends ? target : null;
+  return (await areFriends(env, me.user_id, target.user_id)) ? target : null;
 }
 
 /**
@@ -994,24 +1042,24 @@ async function notifyUsers(env, userIds) {
   }));
 }
 
-/** Tell everyone on this user's friends list (accepted or asked) that something about them changed. */
+/** Tell everyone on this user's friends list (accepted or asked), and their own other devices, that something about them changed. */
 async function notifyFriends(env, userId) {
   const { results } = await env.DB.prepare(
     'SELECT CASE WHEN a = ?1 THEN b ELSE a END AS other FROM friends WHERE a = ?1 OR b = ?1',
   ).bind(userId).all();
-  await notifyUsers(env, results.map((r) => r.other));
+  await notifyUsers(env, [...results.map((r) => r.other), userId]);
 }
 
 /**
  * "Are you there?" for friends' (and your own) devices that show online only because their live link is up: asked
  * over the link, and any that don't answer show offline. Run by the refresh buttons and after a stream drops by
- * itself. Each device is asked at most every ASK_EVERY_MS (see Hub /ask), so repeated refreshes cost nothing more.
+ * itself. A device whose ping was just heard isn't asked (see Hub /ask), so repeated refreshes cost nothing more.
  */
 async function checkFriends(env, me, body) {
+  if (me.guest) return json({ asked: 0, offline: 0 });
   const { results: rows } = await env.DB.prepare(
     "SELECT CASE WHEN a = ?1 THEN b ELSE a END AS other FROM friends WHERE status = 'accepted' AND (a = ?1 OR b = ?1)",
   ).bind(me.user_id).all();
-  if (me.guest) return json({ asked: 0, offline: 0 });
   const owners = [...rows.map((r) => r.other), me.user_id];
   const only = Number(body.device) || 0;
   const { results: devices } = await env.DB.prepare(
@@ -1053,7 +1101,7 @@ async function hubTicket(env, me) {
   return json({ ticket });
 }
 
-async function hubConnect(env, request, url) {
+async function hubConnect(env, ctx, request, url) {
   if ((request.headers.get('Upgrade') || '').toLowerCase() !== 'websocket') return fail(426, 'WebSocket only');
   const ticket = url.searchParams.get('ticket') || '';
   if (!validSession(ticket)) return fail(401, 'Sign in again.');
@@ -1061,7 +1109,11 @@ async function hubConnect(env, request, url) {
   const row = await env.DB.prepare('DELETE FROM hub_tickets WHERE ticket = ? RETURNING device_id, user_id, created').bind(ticket).first();
   if (!row || Date.now() - row.created > TICKET_TTL_MS) return fail(401, 'Sign in again.');
   const hub = env.HUB.get(env.HUB.idFromName(String(row.user_id)));
-  return hub.fetch(`https://hub/connect?device=${row.device_id}&user=${row.user_id}`, { headers: request.headers });
+  const res = await hub.fetch(`https://hub/connect?device=${row.device_id}&user=${row.user_id}`, { headers: request.headers });
+  // A browser reports no presence or version of its own: its live link says it is here, and can take calls and invites
+  const web = await env.DB.prepare("UPDATE devices SET version = ?, last_seen = ? WHERE id = ? AND kind = 'web'").bind(CALLS_SINCE, Date.now(), row.device_id).run();
+  if (web.meta.changes) ctx.waitUntil(notifyFriends(env, row.user_id));
+  return res;
 }
 
 async function tunnelOffer(env, me, body) {
@@ -1189,9 +1241,9 @@ export class Hub extends DurableObject {
       }
       const pair = new WebSocketPair();
       this.ctx.acceptWebSocket(pair[1], [device]);
-      pair[1].serializeAttachment({ device: Number(device), user: Number(user) });
+      pair[1].serializeAttachment({ device: Number(device), user: Number(user), at: Date.now() });
       await this.ctx.storage.delete([`offline:${device}`, `bye:${device}`]); // back before its grace period ran out
-      await this.ctx.storage.put(`heard:${device}`, Date.now());
+      await this.wakeBy(Date.now() + SWEEP_MS);
       // Messages that came in while nobody was connected (taken from the list as they're sent, so two PCs never both get them)
       const { results: held } = await this.env.DB.prepare('DELETE FROM pending_messages WHERE recipient = ? RETURNING sender, text, at').bind(Number(user)).all();
       for (const m of held.sort((a, b) => a.at - b.at)) pair[1].send(JSON.stringify({ type: 'message', from: m.sender, text: m.text, at: m.at }));
@@ -1208,19 +1260,18 @@ export class Hub extends DurableObject {
       }
       return Response.json({ sent });
     }
+    if (url.pathname === '/linked') return Response.json({ linked: this.openLinks(url.searchParams.get('device')).length > 0 });
     if (url.pathname === '/ask' && request.method === 'POST') { // "are you there?": answered over the link within a few seconds
       const { device } = await request.json();
-      const key = `heard:${device}`;
-      if (Date.now() - ((await this.ctx.storage.get(key)) || 0) < ASK_EVERY_MS) return Response.json({ alive: true, skipped: true });
-      const sockets = this.ctx.getWebSockets(String(device));
+      const sockets = this.openLinks(device);
       if (!sockets.length) return Response.json({ alive: false });
+      if (sockets.some((ws) => Date.now() - this.heardAt(ws) < HEARD_MS)) return Response.json({ alive: true });
       const answered = new Promise((resolve) => { this.asking.set(String(device), resolve); setTimeout(() => resolve(false), ASK_WAIT_MS); });
       for (const ws of sockets) { try { ws.send('{"type":"are-you-there"}'); } catch { /* closing */ } }
       const alive = await answered;
       this.asking.delete(String(device));
-      if (alive) await this.ctx.storage.put(key, Date.now());
       // No answer: cut the link, so a device that was only slow reconnects and reports itself online again
-      else for (const ws of sockets) { try { ws.close(4002, 'no answer'); } catch { /* closed */ } }
+      if (!alive) for (const ws of sockets) { try { ws.close(4002, 'no answer'); } catch { /* closed */ } }
       return Response.json({ alive });
     }
     if (url.pathname === '/broadcast' && request.method === 'POST') {
@@ -1238,7 +1289,9 @@ export class Hub extends DurableObject {
   async webSocketMessage(ws, message) {
     if (message === 'here') { // the answer to "are you there?"
       const who = ws.deserializeAttachment();
-      const answer = who && this.asking.get(String(who.device));
+      if (!who) return;
+      ws.serializeAttachment({ ...who, at: Date.now() });
+      const answer = this.asking.get(String(who.device));
       if (answer) answer(true);
       return;
     }
@@ -1262,9 +1315,42 @@ export class Hub extends DurableObject {
     await this.linkGone(ws, 1011);
   }
 
+  /** The open links of one device, or of all of them. */
+  openLinks(device) {
+    return (device ? this.ctx.getWebSockets(String(device)) : this.ctx.getWebSockets()).filter((w) => w.readyState === WebSocket.READY_STATE_OPEN);
+  }
+
   /** Another open link from the same PC (it reconnected). */
   otherLink(ws, device) {
-    return this.ctx.getWebSockets(String(device)).some((w) => w !== ws && w.readyState === WebSocket.READY_STATE_OPEN);
+    return this.openLinks(device).some((w) => w !== ws);
+  }
+
+  /** When this link last showed a sign of life: its last ping (answered without waking this object), or connecting. */
+  heardAt(ws) {
+    const ping = this.ctx.getWebSocketAutoResponseTimestamp(ws);
+    return Math.max(ping ? ping.getTime() : 0, (ws.deserializeAttachment() || {}).at || 0);
+  }
+
+  /** Make sure the alarm goes off by then. */
+  async wakeBy(time) {
+    const alarm = await this.ctx.storage.getAlarm();
+    if (!alarm || alarm > time) await this.ctx.storage.setAlarm(time);
+  }
+
+  /**
+   * A device that loses power, falls asleep or is frozen by Android never closes its link, and nothing here would
+   * notice: show the ones that stopped pinging offline.
+   */
+  async sweep() {
+    for (const ws of this.openLinks()) {
+      if (Date.now() - this.heardAt(ws) < SILENT_MS) continue;
+      const who = ws.deserializeAttachment();
+      try { ws.close(4002, 'silent'); } catch { /* closed */ }
+      if (!who || this.otherLink(ws, who.device)) continue;
+      await this.ctx.storage.put(`bye:${who.device}`, true); // its close, if one ever comes, needs no grace period
+      await this.ctx.storage.delete(`offline:${who.device}`);
+      await markOffline(this.env, who.device, who.user, Date.now());
+    }
   }
 
   async linkGone(ws, code) {
@@ -1279,11 +1365,11 @@ export class Hub extends DurableObject {
     if (await this.ctx.storage.get(key)) return;
     const due = Date.now() + OFFLINE_GRACE_MS;
     await this.ctx.storage.put(key, { user: who.user, since: Date.now(), due });
-    const alarm = await this.ctx.storage.getAlarm();
-    if (!alarm || alarm > due) await this.ctx.storage.setAlarm(due);
+    await this.wakeBy(due);
   }
 
   async alarm() {
+    await this.sweep();
     const pending = await this.ctx.storage.list({ prefix: 'offline:' });
     let next = 0;
     for (const [key, p] of pending) {
@@ -1295,6 +1381,7 @@ export class Hub extends DurableObject {
       await this.ctx.storage.delete(key);
       if (!this.otherLink(null, device)) await markOffline(this.env, device, p.user, p.since);
     }
+    if (this.openLinks().length) next = Math.min(next || Infinity, Date.now() + SWEEP_MS);
     if (next) await this.ctx.storage.setAlarm(next);
   }
 }
@@ -1419,15 +1506,19 @@ async function redeemInvite(env, body) {
   });
 }
 
+/** A page for someone who followed a link. Never cached or passed on as a referrer: the address can hold a secret. */
+const linkPage = (title, inner) => new Response(
+  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>
+<body style="${PAGE_STYLE}"><div style="text-align:center;max-width:440px;padding:24px">${inner}</div>`,
+  { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } },
+);
+
+/** Opens the app by itself; the #fallback buttons appear only if nothing took the link over. */
+const openApp = (link) => `<script>var left=false;function gone(){left=true}addEventListener('blur',gone);addEventListener('pagehide',gone);document.addEventListener('visibilitychange',function(){if(document.hidden)gone()});location.href=${JSON.stringify(link).replace(/</g, '\u003c')};setTimeout(function(){if(!left)document.getElementById('fallback').style.display='block'},2500)</script>`;
+
 /** The page a link opens in the browser: who invited you, and a button that opens Moonshine. It does not use the link up. */
 async function joinPage(env, secret) {
-  const style = 'font:16px system-ui,sans-serif;background:#0e0a14;color:#f7f1f3;display:grid;place-items:center;min-height:90vh;margin:0';
-  const wrap = (inner) => new Response(
-    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Moonshine invite</title>
-<body style="${style}"><div style="text-align:center;max-width:440px;padding:24px">${inner}</div>`,
-    { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } },
-  );
-  const button = 'display:inline-block;margin:6px;padding:12px 22px;border-radius:12px;font-weight:600;text-decoration:none;';
+  const wrap = (inner) => linkPage('Moonshine invite', inner);
   if (!validInviteSecret(secret)) return wrap('<h1 style="color:#f0708c;font-size:24px">Invite not found</h1><p style="color:#b6a6bd">This link isn’t right. Ask for a new one.</p>');
   const row = await env.DB.prepare(
     `SELECT i.status, i.expires, u.username FROM invites i JOIN users u ON u.id = i.host_user WHERE i.token_hash = ?`,
@@ -1438,8 +1529,8 @@ async function joinPage(env, secret) {
   const who = row.username ? esc(row.username) : 'Someone';
   return wrap(`<h1 style="color:#f0708c;font-size:24px">${who} invited you to play</h1>
 <p style="color:#b6a6bd">Moonshine streams a game from their PC to yours. This link works once.</p>
-<p><a href="moonshine://join/${secret}" style="${button}background:#d6405f;color:#fff">Open in Moonshine</a></p>
-<p><a href="/web#invite=${secret}" style="${button}background:#271e30;color:#f7f1f3">Play in your browser</a></p>
+<p><a href="moonshine://join/${secret}" style="${BUTTON}background:#d6405f;color:#fff">Open in Moonshine</a></p>
+<p><a href="/web#invite=${secret}" style="${BUTTON}background:#271e30;color:#f7f1f3">Play in your browser</a></p>
 <p style="color:#b6a6bd;font-size:13px">No install: the game streams into a browser tab (best in Chrome or Edge).</p>
 ${getMoonshine()}`);
 }
@@ -1450,51 +1541,39 @@ function playPage(url) {
   const u = url.searchParams.get('u') || '';
   const a = (url.searchParams.get('a') || '').slice(0, 100);
   const ok = /^[\w-]{8,64}$/.test(h) && /^[\w.-]{1,40}$/.test(u);
-  const style = 'font:16px system-ui,sans-serif;background:#0e0a14;color:#f7f1f3;display:grid;place-items:center;min-height:90vh;margin:0';
-  const button = 'display:inline-block;margin:6px;padding:12px 22px;border-radius:12px;font-weight:600;text-decoration:none;';
   const open = ok ? `moonshine://play?${new URLSearchParams({ h, u, a })}` : '';
-  // No question here: Moonshine is opened at once and joins by itself. The buttons only show if nothing
-  // took the link over (Moonshine isn't installed, or the browser blocked it): the page can't tell which.
+  // No question here: Moonshine is opened at once and joins by itself. If it doesn't open (not installed,
+  // or the browser blocked it: the page can't tell which), the buttons show.
   const inner = ok
     ? `<h1 style="color:#f0708c;font-size:24px">Opening Moonshine…</h1>
 <p style="color:#b6a6bd">Joining ${esc(u)}’s stream${a && !/^desktop$/i.test(a) ? ` (${esc(a)})` : ''}.</p>
 <div id="fallback" style="display:none">
 <p style="color:#b6a6bd;font-size:14px">Nothing opened? Moonshine may not be installed here yet, or it needs updating (joining needs 0.8.0 or newer).</p>
-<p><a href="${esc(open)}" style="${button}background:#d6405f;color:#fff">Open Moonshine</a></p>
+<p><a href="${esc(open)}" style="${BUTTON}background:#d6405f;color:#fff">Open Moonshine</a></p>
 ${getMoonshine()}
 </div>
-<script>var left=false;function gone(){left=true}addEventListener('blur',gone);addEventListener('pagehide',gone);document.addEventListener('visibilitychange',function(){if(document.hidden)gone()});location.href=${JSON.stringify(open).replace(/</g, '\u003c')};setTimeout(function(){if(!left)document.getElementById('fallback').style.display='block'},2500)</script>`
+${openApp(open)}`
     : '<h1 style="color:#f0708c;font-size:24px">Link not right</h1><p style="color:#b6a6bd">Ask your friend to share their status again.</p>';
-  return new Response(
-    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Join in Moonshine</title>
-<body style="${style}"><div style="text-align:center;max-width:440px;padding:24px">${inner}</div>`,
-    { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } },
-  );
+  return linkPage('Join in Moonshine', inner);
 }
 
 /** A party invite link: opens Moonshine with the party's code filled in (nothing secret beyond the code the host shared). */
 function partyPage(url) {
   const c = (url.searchParams.get('c') || '').toUpperCase();
   const ok = /^[A-Z0-9]{4,10}$/.test(c);
-  const style = 'font:16px system-ui,sans-serif;background:#0e0a14;color:#f7f1f3;display:grid;place-items:center;min-height:90vh;margin:0';
-  const button = 'display:inline-block;margin:6px;padding:12px 22px;border-radius:12px;font-weight:600;text-decoration:none;';
   const open = ok ? 'moonshine://party?c=' + c : '';
   const inner = ok
     ? `<h1 style="color:#f0708c;font-size:24px">Opening Moonshine…</h1>
 <p style="color:#b6a6bd">Joining a party. Its code is <b>${esc(c)}</b>.</p>
 <div id="fallback" style="display:none">
 <p style="color:#b6a6bd;font-size:14px">Nothing opened? Moonshine may not be installed here yet, or it needs updating.</p>
-<p><a href="${esc(open)}" style="${button}background:#d6405f;color:#fff">Open Moonshine</a></p>
-<p><a href="/web#party=${c}" style="${button}background:#271e30;color:#f7f1f3">Play in your browser</a></p>
-<p><a href="${RELEASES_URL}" style="${button}background:#271e30;color:#f7f1f3">Get Moonshine</a></p>
+<p><a href="${esc(open)}" style="${BUTTON}background:#d6405f;color:#fff">Open Moonshine</a></p>
+<p><a href="/web#party=${c}" style="${BUTTON}background:#271e30;color:#f7f1f3">Play in your browser</a></p>
+<p><a href="${RELEASES_URL}" style="${BUTTON}background:#271e30;color:#f7f1f3">Get Moonshine</a></p>
 </div>
-<script>var left=false;function gone(){left=true}addEventListener('blur',gone);addEventListener('pagehide',gone);document.addEventListener('visibilitychange',function(){if(document.hidden)gone()});location.href=${JSON.stringify(open).replace(/</g, '\u003c')};setTimeout(function(){if(!left)document.getElementById('fallback').style.display='block'},2500)</script>`
+${openApp(open)}`
     : '<h1 style="color:#f0708c;font-size:24px">Link not right</h1><p style="color:#b6a6bd">Ask the host to share the party link again.</p>';
-  return new Response(
-    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Join a party in Moonshine</title>
-<body style="${style}"><div style="text-align:center;max-width:440px;padding:24px">${inner}</div>`,
-    { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } },
-  );
+  return linkPage('Join a party in Moonshine', inner);
 }
 
 /**
@@ -1615,9 +1694,8 @@ async function closeMyParty(env, me) {
 /** Public parties, the same for everybody (cached for 20 s), minus the ones whose host blocked you. */
 async function listParties(env, me, ctx) {
   const cache = caches.default;
-  const key = LIST_KEY;
   let rows;
-  const hit = await cache.match(key);
+  const hit = await cache.match(LIST_KEY);
   if (hit) {
     rows = await hit.json();
   } else {
@@ -1628,14 +1706,14 @@ async function listParties(env, me, ctx) {
        WHERE p.visibility = 'public' AND p.beat > ? ORDER BY p.created DESC LIMIT ?`,
     ).bind(Date.now() - PARTY_STALE_MS, PARTY_LIST_MAX).all();
     rows = results;
-    ctx.waitUntil(cache.put(key, new Response(JSON.stringify(rows), { headers: { 'Cache-Control': 'public, max-age=20' } })));
+    ctx.waitUntil(cache.put(LIST_KEY, new Response(JSON.stringify(rows), { headers: { 'Cache-Control': 'public, max-age=20' } })));
   }
   const { results: blockers } = await env.DB.prepare('SELECT owner FROM blocks WHERE blocked = ?').bind(me.user_id).all();
   const hidden = new Set(blockers.map((b) => b.owner));
   const { results: mine } = await env.DB.prepare('SELECT party, status FROM party_members WHERE user = ?').bind(me.user_id).all();
   const status = new Map(mine.map((m) => [m.party, m.status]));
   return json({
-    friends: await friendParties(env, me),
+    friends: await friendParties(env, me, hidden),
     parties: rows.filter((p) => !hidden.has(p.host_user) && p.host_user !== me.user_id).map((p) => ({
       id: p.id, title: p.title, game: p.game, host: p.host || '', hostAvatar: p.host_avatar || '',
       players: p.players, maxPlayers: p.max_players, askFirst: Boolean(p.ask_first), mine: status.get(p.id) || '',
@@ -1644,15 +1722,15 @@ async function listParties(env, me, ctx) {
 }
 
 /** Private parties of the host's accepted friends are listed to those friends, not to everyone. */
-async function friendParties(env, me) {
+async function friendParties(env, me, hidden) {
   const { results } = await env.DB.prepare(
-    `SELECT p.id, p.title, p.game, p.max_players, p.ask_first, u.username AS host, u.avatar AS host_avatar,
+    `SELECT p.id, p.title, p.game, p.max_players, p.ask_first, p.host_user, u.username AS host, u.avatar AS host_avatar,
        (SELECT COUNT(*) FROM party_members m WHERE m.party = p.id AND m.status = 'in') AS players
      FROM parties p JOIN users u ON u.id = p.host_user
      WHERE p.visibility = 'private' AND p.beat > ?1 AND p.host_user IN
        (SELECT CASE WHEN a = ?2 THEN b ELSE a END FROM friends WHERE status = 'accepted' AND (a = ?2 OR b = ?2))`,
   ).bind(Date.now() - PARTY_STALE_MS, me.user_id).all();
-  return results.map((p) => ({
+  return results.filter((p) => !hidden.has(p.host_user)).map((p) => ({
     id: p.id, title: p.title, game: p.game, host: p.host || '', hostAvatar: p.host_avatar || '',
     players: p.players, maxPlayers: p.max_players, askFirst: Boolean(p.ask_first), private: true,
   }));
@@ -1705,12 +1783,7 @@ async function joinParty(env, me, body) {
     found = await env.DB.prepare('SELECT id FROM parties WHERE code = ?').bind(code).first();
   } else if (Number.isInteger(body.id)) {
     found = await env.DB.prepare('SELECT id, visibility, host_user FROM parties WHERE id = ?').bind(body.id).first();
-    if (found && found.visibility !== 'public') {
-      const friend = await env.DB.prepare(
-        "SELECT 1 AS ok FROM friends WHERE status = 'accepted' AND ((a = ?1 AND b = ?2) OR (a = ?2 AND b = ?1))",
-      ).bind(me.user_id, found.host_user).first();
-      if (!friend) found = null;
-    }
+    if (found && found.visibility !== 'public' && !(await areFriends(env, me.user_id, found.host_user))) found = null;
   }
   const party = found && await partyById(env, found.id);
   if (!party || party.beat < Date.now() - PARTY_STALE_MS) return fail(404, 'That party isn’t open, or the code is wrong.');
@@ -1952,8 +2025,8 @@ async function startCall(env, me, body) {
   const { ok, unavailable } = await callTargets(env, me, names);
   if (!ok.length) {
     return fail(409, names.length === 1
-      ? `${unavailable[0] || 'They'} can’t take a call right now: they need Moonshine open on a PC or phone, updated to ${CALLS_SINCE} or newer.`
-      : 'None of them can take a call right now: they need Moonshine open on a PC or phone, updated to the newest version.');
+      ? `${unavailable[0] || 'They'} can’t take a call right now: they need Moonshine open on a PC, on a phone or in a browser, updated to ${CALLS_SINCE} or newer.`
+      : 'None of them can take a call right now: they need Moonshine open on a PC, on a phone or in a browser, updated to the newest version.');
   }
   const call = `f${randomToken(16)}`;
   await callRoom(env, call).fetch('https://call/invite', { method: 'POST', body: JSON.stringify({ users: [me.user_id, ...ok.map((t) => t.user.id)] }) });
@@ -2007,9 +2080,7 @@ async function callConnect(env, request, url) {
   if (!user || user.banned || user.guest) return fail(403, 'Not available.');
   if (call.startsWith('p')) {
     const party = Number(call.slice(1));
-    const ok = await env.DB.prepare(
-      "SELECT 1 AS ok FROM parties p WHERE p.id = ?1 AND (p.host_user = ?2 OR EXISTS (SELECT 1 FROM party_members m WHERE m.party = p.id AND m.user = ?2 AND m.status = 'in'))",
-    ).bind(party, row.user_id).first();
+    const ok = await env.DB.prepare(`SELECT 1 AS ok FROM parties p WHERE p.id = ?1 AND ${inParty('?2')}`).bind(party, row.user_id).first();
     if (!ok) return fail(403, 'You aren’t in that party.');
   }
   const q = new URLSearchParams({ user: String(row.user_id), name: user.username || 'Player', avatar: user.avatar || '', call, party: call.startsWith('p') ? '1' : '0' });
@@ -2171,7 +2242,12 @@ const validRoom = (r) => typeof r === 'string' && /^[A-Za-z0-9_-]{20,32}$/.test(
 /** The browser player. Everything it shows is set as text by its own script, and it only talks to this service. */
 const WEB_HTML = WEB_PAGE.replaceAll('__WEB_SINCE__', WEB_SINCE)
   .replace('/*__APP_CSS__*/', () => APP_CSS)
-  .replace('/*__APP_SCRIPTS__*/', () => `${APP_SELECT}\n${APP_TOOLTIP}`)
+  .replace('/*__APP_SCRIPTS__*/', () => `${APP_SELECT}\n${APP_TOOLTIP}\n${APP_SOUNDS}`)
+  .replace('/*__APP_SHARED__*/', () => APP_SHARED)
+  .replace('/*__APP_CALLBAR__*/', () => APP_CALLBAR)
+  .replace('/*__APP_CALL_ENGINE__*/', () => APP_CALL_ENGINE)
+  .replace('/*__APP_CALLS__*/', () => APP_CALLS)
+  .replace('/*__APP_SPEEDTEST__*/', () => APP_SPEEDTEST)
   .replaceAll('__APP_LOGO__', `data:image/svg+xml,${encodeURIComponent(APP_LOGO)}`);
 const webPage = (url) => new Response(WEB_HTML, {
   headers: {
@@ -2179,8 +2255,8 @@ const webPage = (url) => new Response(WEB_HTML, {
     'Cache-Control': 'no-store',
     'Referrer-Policy': 'no-referrer',
     'X-Frame-Options': 'DENY',
-    'Content-Security-Policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' ${url.protocol === 'https:' ? 'wss' : 'ws'}://${url.host}; img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
-    'Permissions-Policy': 'gamepad=(self), fullscreen=(self)',
+    'Content-Security-Policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' ${url.protocol === 'https:' ? 'wss' : 'ws'}://${url.host} https://speed.cloudflare.com; img-src 'self' data: blob:; media-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+    'Permissions-Policy': 'gamepad=(self), fullscreen=(self), microphone=(self)',
   },
 });
 
@@ -2356,7 +2432,7 @@ export default {
         case 'POST /auth/tv/start': return await tvStart(env, await readJson(request));
         case 'GET /tv': return await tvPage(env, url, '');
         case 'POST /invites/redeem': return await redeemInvite(env, await readJson(request));
-        case 'GET /hub': return await hubConnect(env, request, url);
+        case 'GET /hub': return await hubConnect(env, ctx, request, url);
         case 'GET /party/chat': return await partyChatConnect(env, request, url);
         case 'GET /call/ws': return await callConnect(env, request, url);
         case 'GET /play': return playPage(url);

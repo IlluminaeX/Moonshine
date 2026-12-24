@@ -45,20 +45,21 @@ const defaults = {
   // stand-in address (127.77.x.y:port) the same, so the player's saved PC stays valid.
   tunnelHosts: {},
   updateEvery: 'day', // how often to look for a new version besides at startup: day, 3days, week or launch
-  updateNotified: '',
-  whatsNewSeen: '', // the version whose "What's new" note was shown (none yet: a fresh install shows none) // the newest version a "new version" balloon was shown for
+  updateNotified: '', // the newest version a "new version" balloon was shown for
+  whatsNewSeen: '', // the version whose "What's new" note was last shown (none yet: a fresh install shows none)
   // What a newly paired device may do: 'controller' (start apps, controller only), 'full', 'watch'
   newDevicePerm: 'controller',
   // Host device uuids seen so far; any other device is new and gets newDevicePerm (null: not looked yet)
   knownDevices: null,
   // Permissions changed for the length of one stream (uuid -> the saved permission to go back to once they disconnect)
   sessionPerm: {},
+  inviteShareSaved: {}, // device uuid -> what it had before a one-window share limited it
   // This PC's host name and id as last seen running, so friends still see them while the host is starting or off
   lastHost: { name: '', uuid: '' },
   hostingOff: false, // hosting turned off by hand: the host keeps running but is closed to everyone
-  // The devices that could stream without asking before hosting was turned off (uuid -> true), to let them again afterwards
   launchApps: {}, // account name (lower case) -> true: that person may launch any app, not just join the whole PC (off by default)
   fileBypass: {}, // account name (lower case) -> true: that person's files need no asking and may be accepted by themselves
+  // The devices that could stream without asking before hosting was turned off (uuid -> true), to let them again afterwards
   pauseSkipped: {},
   // Do not disturb: until when (ms; -1 until turned off; 0 off)
   dndUntil: 0,

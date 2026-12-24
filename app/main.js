@@ -6,7 +6,7 @@ const os = require('os');
 const { execFile } = require('child_process');
 const { pathToFileURL } = require('url');
 const {
-  app, BrowserWindow, Tray, Menu, WebContentsView, ipcMain, dialog, nativeImage, nativeTheme, session, shell, protocol, net,
+  app, BrowserWindow, Tray, ipcMain, dialog, nativeImage, nativeTheme, shell, protocol, net,
   powerMonitor, clipboard, desktopCapturer,
 } = require('electron');
 
@@ -18,7 +18,7 @@ const beta = require('./lib/beta');
 const wol = require('./lib/wol');
 const gameDetect = require('./lib/game-detect');
 const discord = require('./lib/discord-presence');
-const { activity: discordActivityFor, isDesktop } = require('./lib/discord-activity');
+const { activity: discordActivityFor } = require('./lib/discord-activity');
 const files = require('./lib/files');
 const wifi = require('./lib/wifi');
 const streamSettings = require('./lib/stream-settings');
@@ -107,15 +107,6 @@ function showWindow() {
   mainWindow.webContents.focus();
 }
 
-// A native confirm() (Remove, Delete…) leaves the page without the keyboard on Windows: the window has to
-// lose and regain focus before text boxes take typing again. The page asks for that right after it closes.
-ipcMain.on('app:refocus', () => {
-  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isFocused()) return;
-  mainWindow.blur();
-  mainWindow.focus();
-  mainWindow.webContents.focus();
-});
-
 function notifyRenderer(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 }
@@ -143,7 +134,7 @@ async function refreshTray() {
     ...(['available', 'downloading', 'ready'].includes(update.status) ? [{
       label: update.status === 'downloading' ? `Downloading Moonshine ${update.version}…` : `Update to Moonshine ${update.version}`,
       enabled: update.status !== 'downloading',
-      click: () => { showWindow(); installUpdate().catch(() => {}); },
+      click: installUpdate,
     }] : []),
     { type: 'separator' },
     dndItem,
@@ -197,8 +188,7 @@ let managedChecked = false;
 
 /** Tailscale's { name, user } for a tailnet address; null for any other address. */
 async function tailnetDevice(address) {
-  const onTailnet = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(address) || /^fd7a:115c:a1e0:/i.test(address);
-  return onTailnet ? tailscale.whois(address).catch(() => null) : null;
+  return isTailnetAddress(address) ? tailscale.whois(address).catch(() => null) : null;
 }
 
 function fromLine(address, device) {
@@ -477,7 +467,7 @@ async function limitFriendDevices() {
   if (!desktop) return;
   for (const c of await apollo.listClients().catch(() => [])) {
     const user = deviceUser(c.uuid);
-    if (!user || isOwnDevice(c.uuid) || (c.only_app && c.only_app !== desktop.uuid)) continue;
+    if (!user || isOwnDevice(c.uuid) || lentOut(c.uuid) || (c.only_app && c.only_app !== desktop.uuid)) continue;
     const want = launchApps(user) ? '' : desktop.uuid;
     // Pressing play starts (or joins) the Desktop entry, which the host treats like any app: it needs the "start" bit too
     const perm = ((c.perm | P.list | P.view | P.launch) >>> 0);
@@ -911,8 +901,10 @@ async function enforcePause(clients) {
   for (const uuid of stayDevices.keys()) if (!mayStay(uuid)) stayDevices.delete(uuid);
   for (const c of clients) {
     if (c.require_approval) continue;
-    skipped[c.uuid] = true;
-    store.set('pauseSkipped', skipped);
+    if (!lentOut(c.uuid)) { // a share's or party's "don't ask" is temporary: nothing to bring back afterwards
+      skipped[c.uuid] = true;
+      store.set('pauseSkipped', skipped);
+    }
     await apollo.updateClient(c, { require_approval: true }).catch(() => {});
   }
   for (const c of clients) if (c.connected && !stayDevices.has(c.uuid) && !isOwnDevice(c.uuid)) await apollo.disconnectClient(c.uuid).catch(() => {});
@@ -1058,7 +1050,6 @@ async function noticeLeave(uuid) {
   });
 }
 
-/** Someone joined a stream on this PC without being asked about: say so, with a Kick button. */
 /** The name you gave a friend's PC, if this device is one of their PCs (matched by its name; a friend with one PC needs no match). */
 function renamedGuestPc(user, deviceName) {
   const friend = ((friendsCache.data && friendsCache.data.friends) || []).find((f) => f.username === user);
@@ -1067,6 +1058,7 @@ function renamedGuestPc(user, deviceName) {
   return (pc && store.get('pcNames')[pc.hostUuid]) || '';
 }
 
+/** Someone joined a stream on this PC without being asked about: say so, with a Kick button. */
 async function noticeJoin(guest) {
   if (store.get('joinNotice') === false) return;
   const key = `joined:${guest.uuid}:${Date.now()}`;
@@ -1098,7 +1090,6 @@ async function noticeJoin(guest) {
   notifyRenderer('host:changed');
 }
 
-/** Every 2 seconds: notice devices joining, and tell friends straight away when the count changes. */
 let hostingSeen = null; // whether the host service was running at the last look
 let hostGame = ''; // the app running on this PC's host for a stream ('' when none)
 let streamApp = ''; // the app this PC is streaming from another PC ('' when not streaming)
@@ -1166,6 +1157,7 @@ function currentGame() {
   return store.get('shareGame') ? (streamApp || hostGame) : '';
 }
 
+/** Every 2 seconds: notice devices joining, and tell friends straight away when the count changes. */
 async function watchGuests() {
   try {
     const running = (await apollo.serviceState().catch(() => '')) === 'running';
@@ -1178,6 +1170,9 @@ async function watchGuests() {
     if (running) {
       const clients = await apollo.listClients();
       await setUpUnknownDevices(clients);
+      // Left over from a Moonshine that closed or crashed while a window was shared or a party was open
+      if (!invShare) await restoreInvitedDevices();
+      await arcade.cleanUp();
       if (isHostingOff()) await enforcePause(clients);
       const apps = await apollo.getApps().catch(() => null);
       const current = apps && (apps.apps || []).find((a) => a.uuid && a.uuid === apps.current_app);
@@ -1345,53 +1340,6 @@ async function pollHostRequests() {
   setTimeout(pollHostRequests, delay);
 }
 
-// ---- Host: the host engine's own web page, shown inside the window --------------------------
-// Kept for anything Moonshine's own pages don't cover. It is a separate view laid over the page, so
-// the renderer tells us where to put it and hides it whenever something else needs the space.
-
-let webUi = null;
-let webUiShown = false;
-const WEB_UI_ORIGIN = `https://localhost:${apollo.API_PORT}`;
-
-function webUiView() {
-  if (webUi) return webUi;
-  const ses = session.fromPartition('moonshine-webui');
-  // The host engine uses a certificate it made itself; trust it for this PC only.
-  ses.setCertificateVerifyProc((request, callback) => callback(request.hostname === 'localhost' ? 0 : -3));
-  // The host's key signs the page in, so there's no login to type (lib/apollo.js).
-  ses.webRequest.onBeforeSendHeaders({ urls: [`${WEB_UI_ORIGIN}/*`] }, (details, callback) => {
-    const token = apollo.webToken();
-    callback({ requestHeaders: token ? { ...details.requestHeaders, 'X-Moonshine-Token': token } : details.requestHeaders });
-  });
-  webUi = new WebContentsView({ webPreferences: { session: ses } });
-  webUi.setBackgroundColor('#0e0a14');
-  webUi.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://') && !url.startsWith(WEB_UI_ORIGIN)) shell.openExternal(url);
-    return { action: 'deny' };
-  });
-  return webUi;
-}
-
-ipcMain.handle('webui:show', (_e, bounds) => {
-  if (!mainWindow) return;
-  const view = webUiView();
-  view.setBounds({
-    x: Math.round(bounds.x), y: Math.round(bounds.y), width: Math.round(bounds.width), height: Math.round(bounds.height),
-  });
-  if (!webUiShown) {
-    mainWindow.contentView.addChildView(view);
-    webUiShown = true;
-    if (!view.webContents.getURL().startsWith(WEB_UI_ORIGIN)) view.webContents.loadURL(WEB_UI_ORIGIN).catch(() => {});
-  }
-});
-
-ipcMain.handle('webui:hide', () => {
-  if (webUiShown && mainWindow) mainWindow.contentView.removeChildView(webUi);
-  webUiShown = false;
-});
-
-ipcMain.handle('webui:reload', () => { if (webUi) webUi.webContents.loadURL(WEB_UI_ORIGIN).catch(() => {}); });
-
 // ---- IPC: Host ---------------------------------------------------------------
 
 ipcMain.handle('host:status', async () => {
@@ -1430,16 +1378,6 @@ function wakeHost(tries) {
   }).catch(() => {});
 }
 ipcMain.handle('host:wake', () => wakeHost(3));
-
-/** Stop hosting = closed (the host keeps running); start hosting = open, starting the host first if it's stopped. */
-ipcMain.handle('host:setService', async (_e, running) => {
-  if (running) {
-    const why = await ensureHosting();
-    if (why) throw new Error(why);
-    hostingChanged();
-  }
-  refreshTray();
-});
 
 ipcMain.handle('host:login', (_e, user, password) => apollo.setCredentials(user, password));
 
@@ -1580,7 +1518,6 @@ ipcMain.handle('host:getMinFps', async () => Number((await apollo.getConfig().ca
 ipcMain.handle('host:setMinFps', async (_e, fps) => {
   await apollo.saveConfig({ minimum_fps_target: Math.max(0, Math.min(1000, Math.round(Number(fps) || 0))) });
 });
-ipcMain.handle('host:setPlayerOrder', (_e, uuids) => apollo.setPlayerOrder(uuids));
 ipcMain.handle('host:setPadOrder', (_e, pads) => apollo.setPadOrder(pads));
 ipcMain.handle('host:disconnectClient', (_e, uuid) => { markKicked(uuid); return apollo.disconnectClient(uuid); });
 
@@ -1607,10 +1544,7 @@ async function apolloCall(fn) {
 }
 
 ipcMain.handle('apollo:getConfig', () => apolloCall(() => apollo.getConfig()));
-ipcMain.handle('apollo:saveConfig', async (_e, changes) => {
-  const res = await apolloCall(() => apollo.updateConfig(changes));
-  return res;
-});
+ipcMain.handle('apollo:saveConfig', (_e, changes) => apolloCall(() => apollo.updateConfig(changes)));
 ipcMain.handle('apollo:getApps', () => apolloCall(() => apollo.getApps()));
 ipcMain.handle('apollo:saveApp', (_e, entry) => apolloCall(() => apollo.saveApp(entry)));
 ipcMain.handle('apollo:deleteApp', async (_e, uuid) => {
@@ -1670,6 +1604,7 @@ async function buildDiagnostics() {
     } catch { lines.push('Paired devices: (could not read)'); }
   }
   push('Do not disturb', isDnd() ? `on${untilText(store.get('dndUntil'))}` : 'off');
+  push('Last told friends', lastHostingSent || 'nothing yet');
   push('Join notifications', `${store.get('joinNotice') !== false ? 'on' : 'off'}, sound ${store.get('joinSoundOn') !== false ? 'on' : 'off'}`);
 
   push('Friends service', service.signedIn() ? `signed in, live link ${hub.isConnected() ? 'up' : 'down'}` : 'not signed in');
@@ -1751,7 +1686,6 @@ async function prepareUpdate() {
 function installUpdate() {
   showWindow();
   notifyRenderer('update:ask');
-  return Promise.resolve();
 }
 
 // Besides at startup, Moonshine looks for a new version this often (Settings picks which)
@@ -1881,10 +1815,6 @@ async function searchHosts() {
 let lastHosts = []; // what the Connect tab last showed
 
 /**
- * Your own PC names are kept by the friends service, so a PC renamed on your phone is renamed here too.
- * The service's list wins; a name only this PC has is sent up once, and one the service dropped is dropped here.
- */
-/**
  * Merge a per-PC list the friends service keeps for you (names, volume boosts) into the one stored here.
  * The service's list wins; an entry only this PC has is sent up once; one the service dropped is dropped here.
  * Returns the new list when something changed here, else null.
@@ -1907,6 +1837,7 @@ function mergeSynced(remote, valueKey, syncedKey, send, eligible = () => true) {
   return local;
 }
 
+/** Your own PC names are kept by the friends service, so a PC renamed on your phone is renamed here too. */
 function syncPcNames(remote) {
   const local = mergeSynced(remote, 'pcNames', 'pcNamesSynced', (uuid, name) => service.setPcName(uuid, name).catch(() => {}));
   if (!local) return;
@@ -2015,7 +1946,6 @@ function setVolume(key, value) {
   return v;
 }
 
-/** While streaming: pick up a boost changed with the player's keys. */
 // Files dropped onto the stream window: the player appends each path to this file, and they're
 // sent to the PC being streamed (the stream itself carries no files).
 const dropFile = () => path.join(app.getPath('userData'), 'stream-drops.txt');
@@ -2136,6 +2066,7 @@ function holdWifi(on) {
   stopWifi = on ? wifi.hold() : null;
 }
 
+/** While streaming: pick up a boost changed with the player's keys. */
 function watchVolumeFile(on) {
   fs.unwatchFile(volumeFile());
   if (!on) return;
@@ -2280,7 +2211,8 @@ async function startStream(host, appName, { resumed = false } = {}) {
     if (!resumed) notifyRenderer('app:toast', `Starting at ${remembered.mbps} Mbps, because that worked better on this network last time.`);
   }
   playerLogStart(host.address, appName);
-  streamProcess = moonlight.stream(host.address, appName, streamSettings.toArgs(forThisPc), {
+  // --absolute-mouse: your own pointer on the stream from the first moment (no key combo needed)
+  streamProcess = moonlight.stream(host.address, appName, [...streamSettings.toArgs(forThisPc), '--absolute-mouse'], {
     ...streamSettings.toEnv(forThisPc), MOONSHINE_STATS_FILE: statsFile(), MOONSHINE_VOLUME_FILE: volumeFile(), MOONSHINE_CONTROL_FILE: controlFile(), MOONSHINE_DROP_FILE: dropFile(), ...(reconnects ? { MOONSHINE_RECONNECT: '1' } : {}),
     MOONSHINE_ESC_MENU: '1', // Shift+Esc opens the Moonshine button on every stream
   });
@@ -2428,9 +2360,7 @@ function probeHost(address, port) {
 }
 
 async function friendsStatus(full, manual = false) {
-  // The first look takes a while (it searches the network), so the list shows what the service knows meanwhile;
-  // the search keeps going and the next refresh has its results. Later searches are waited for.
-  // Nothing waits for the search: the list shows what is known at once, and a change shows when it finishes.
+  // A search takes a while, so nothing waits for it: the list shows what is known at once, and a change shows when it finishes.
   if (full || !lastHosts.length) {
     const had = lastHosts.length;
     findHosts().then(() => { if (!had || lastHosts.length !== had) notifyRenderer('friends:changed'); }).catch(() => {});
@@ -2509,8 +2439,6 @@ async function serviceFriends(fresh = false) {
   }
 }
 
-/** The address without its port: "1.2.3.4", "fe80::1". */
-
 const isIpLiteral = (h) => /^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes(':');
 // Addresses that only work from the same network (home ranges, loopback, link-local, IPv6 private)
 const isLocalHost = (h) => isPrivateAddress(h) || /^(127\.|169\.254\.|::1$|fe[89ab][0-9a-f]:|f[cd][0-9a-f]{2}:)/i.test(h);
@@ -2547,6 +2475,10 @@ function rememberMac(info, address) {
 }
 const canWake = (uuid) => Boolean(uuid && (store.get('hostMacs') || {})[uuid]);
 
+/** Ask one of your own TVs to open a PC's games, or to join the party you're in (the TV starts it by itself). */
+ipcMain.handle('pc:playOnTv', (_e, t) => service.playOnTv({
+  device: Number(t.device), hostUuid: String(t.hostUuid || ''), host: String(t.host || ''), app: '', party: Boolean(t.party),
+}));
 ipcMain.handle('pc:wake', async (_e, uuid) => {
   const mac = (store.get('hostMacs') || {})[String(uuid)];
   if (!mac) throw new Error('Moonshine hasn’t seen that PC on this network yet, so it can’t wake it.');
@@ -2583,7 +2515,6 @@ async function reachFriendPc(pc) {
 
 async function accountFriends(fresh = false) {
   const state = {
-    configured: service.configured(),
     signedIn: service.signedIn(),
     username: service.username(),
     requests: [],
@@ -2604,11 +2535,13 @@ async function accountFriends(fresh = false) {
   const unread = store.get('unread');
   state.friends = data.friends.filter((f) => f.status === 'accepted').map((f) => ({
     username: f.username, nickname: f.nickname || '', avatar: f.avatar || '', online: f.online, unread: unread[f.username] || 0,
-    mobileOnly: Boolean(f.online && !(f.pcs || []).some((p) => p.online) && (f.phones || []).length), // online on a phone only
+    mobileOnly: Boolean(f.online && !(f.pcs || []).some((p) => p.online) && (f.phones || []).some((p) => !p.idle)), // online on a phone only
     canCall: Boolean(f.canCall), // has a PC or phone open that is new enough for voice calls
-    phones: (f.phones || []).filter((p) => p.device && updater.compareVersions(p.version, '0.8.0') >= 0).map((p) => ({ device: p.device, name: p.name, kind: p.kind === 'tv' ? 'tv' : 'phone' })),
+    web: Boolean(f.web), // Moonshine open in a browser
+    phones: (f.phones || []).filter((p) => p.device && updater.compareVersions(p.version, '0.8.0') >= 0).map((p) => ({ device: p.device, name: p.name, kind: p.kind === 'tv' ? 'tv' : 'phone', idle: Boolean(p.idle), dnd: Boolean(p.dnd) })),
   }));
-  state.myPhones = (data.minePhones || []).filter((p) => p.device && updater.compareVersions(p.version, '0.8.0') >= 0).map((p) => ({ device: p.device, name: p.name, kind: p.kind === 'tv' ? 'tv' : 'phone', offline: Boolean(p.offline) }));
+  state.myWeb = Boolean(data.mineWeb);
+  state.myPhones = (data.minePhones || []).filter((p) => p.device && updater.compareVersions(p.version, '0.8.0') >= 0).map((p) => ({ device: p.device, name: p.name, kind: p.kind === 'tv' ? 'tv' : 'phone', offline: Boolean(p.offline), idle: Boolean(p.idle), dnd: Boolean(p.dnd) }));
   const names = store.get('pcNames');
   // A PC the player has a saved pairing with counts as paired before, even if this list never saw it online
   const savedPaired = new Set((await library.readSavedHosts().catch(() => [])).filter((h) => h.paired).map((h) => String(h.uuid).toUpperCase()));
@@ -2730,6 +2663,24 @@ async function autoPairOne(pc) {
 /** This PC's own name, as sent to friends: the Windows name. Each viewer can rename it for themselves (pcNames). */
 let hostName = (store.get('lastHost') || {}).name || '';
 
+// What friends were last told about hosting here (goes into problem reports)
+let lastHostingSent = '';
+let hostWait = null;
+
+/** The host can take a while to answer after starting (15 s on some PCs): tell friends the moment it does. */
+function reportWhenHostAnswers() {
+  if (hostWait) return;
+  hostWait = setInterval(async () => {
+    const running = (await apollo.serviceState().catch(() => '')) === 'running';
+    const cfg = running ? await apollo.getConfig().catch(() => ({})) : {};
+    const up = running ? await library.serverInfo('127.0.0.1', Number(cfg.port) || library.DEFAULT_PORT) : null;
+    if (running && !up) return;
+    clearInterval(hostWait);
+    hostWait = null;
+    if (up) presenceOnce();
+  }, 3000);
+}
+
 /** Tell the service how friends can reach this PC's host. */
 async function presenceOnce() {
   try {
@@ -2737,6 +2688,10 @@ async function presenceOnce() {
       const running = (await apollo.serviceState().catch(() => '')) === 'running';
       const cfg = running ? await apollo.getConfig().catch(() => ({})) : {};
       const self = running ? await library.serverInfo('127.0.0.1', Number(cfg.port) || library.DEFAULT_PORT) : null;
+      if (running && !self) reportWhenHostAnswers();
+      // Hosting follows Do not disturb, also after a restart (a PC could be left closed with it off). Only once the
+      // host's settings answer, since opening it again puts each device's "ask first" back
+      if (self && Object.keys(cfg).length) syncHostingToDnd();
       const ts = await tailscale.status();
       const guests = running ? await apollo.guests().catch(() => []) : [];
       if (self && self.uuid && self.uuid !== hostUuidSeen) { hostUuidSeen = self.uuid; updateDiscord(); }
@@ -2757,6 +2712,7 @@ async function presenceOnce() {
         dnd: isDnd(),
         live: hub.isConnected(),
       });
+      lastHostingSent = `${Boolean(self) && !isHostingOff() ? 'hosting' : 'not hosting'}${running && !self ? ' (host not answering yet)' : ''} at ${new Date().toLocaleTimeString()}`;
       // With the live link up, a change to friends arrives as a notice; without it, check now
       await serviceFriends(!hub.isConnected());
     }
@@ -3015,31 +2971,46 @@ function onPlayAnswer(msg) {
 // While a window is shared everyone who connects sees only that window (the host program masks the rest, and keeps
 // their mouse and keyboard on it). Invited friends' devices are also limited to the Desktop entry (controller only)
 // for the share, and get their old settings back after.
-let invShare = null; // { hwnd, appUuid, users: Set, saved: Map(uuid -> { perm, only_app }), started, hadGuest }
+let invShare = null; // { hwnd, title, appUuid, users: Set, started, hadGuest }
 
 const windowShareBusy = () => Boolean(invShare);
 
+/** A device that a window share or a party has limited for the time being; its own settings come back afterwards. */
+const lentOut = (uuid) => Boolean(store.get('inviteShareSaved')[uuid] || (store.get('partyDevices') || {})[uuid]);
+
+// What each invited device had before the share is kept on disk, so it gets it back even if Moonshine closes mid-share
 async function limitInvitedDevices(clients) {
   for (const c of clients) {
     const who = (store.get('pairedDevices')[c.uuid] || {}).user;
-    if (!who || !invShare.users.has(who) || c.only_app === invShare.appUuid) continue;
-    invShare.saved.set(c.uuid, { perm: c.perm, only_app: c.only_app || '' });
+    if (!who || !invShare.users.has(who) || store.get('inviteShareSaved')[c.uuid]) continue;
+    const before = { perm: c.perm, only_app: c.only_app || '', require_approval: c.require_approval };
+    store.set('inviteShareSaved', { ...store.get('inviteShareSaved'), [c.uuid]: before });
     await apollo.updateClient(c, { perm: (P.list | P.view | P.controller) >>> 0, only_app: invShare.appUuid, require_approval: false }).catch(() => {});
+  }
+}
+
+/** Disconnect the devices a window share limited and give them their own settings back. */
+async function restoreInvitedDevices() {
+  if (!Object.keys(store.get('inviteShareSaved')).length) return;
+  const clients = await apollo.listClients().catch(() => null);
+  if (!clients) return; // the host isn't answering: tried again once it does
+  for (const [uuid, before] of Object.entries(store.get('inviteShareSaved'))) {
+    const c = clients.find((x) => x.uuid === uuid);
+    if (c) {
+      await apollo.disconnectClient(uuid).catch(() => {});
+      if (!(await apollo.updateClient(c, before).then(() => true, () => false))) continue;
+    }
+    const left = { ...store.get('inviteShareSaved') };
+    delete left[uuid];
+    store.set('inviteShareSaved', left);
   }
 }
 
 async function endInviteShare(reason) {
   if (!invShare) return;
-  const share = invShare;
   invShare = null;
+  await restoreInvitedDevices(); // guests are gone before the share is, so they never see the whole PC
   await apollo.setWindowShare(0).catch(() => {});
-  const clients = await apollo.listClients().catch(() => []);
-  for (const [uuid, old] of share.saved) {
-    const c = clients.find((x) => x.uuid === uuid);
-    if (!c) continue;
-    await apollo.disconnectClient(uuid).catch(() => {});
-    await apollo.updateClient(c, { perm: old.perm, only_app: old.only_app }).catch(() => {});
-  }
   if (reason) say(reason);
   notifyRenderer('host:changed');
 }
@@ -3094,7 +3065,7 @@ async function startInviteShare(hwnd, user) {
   if (!win) throw new Error('That window closed. Choose another.');
   if (apps.current_app !== desktop.uuid) await apollo.launchApp(desktop.uuid);
   await apollo.setWindowShare(win.hwnd);
-  if (!invShare) invShare = { hwnd: win.hwnd, title: win.title, appUuid: desktop.uuid, users: new Set(), saved: new Map(), started: Date.now(), hadGuest: false };
+  if (!invShare) invShare = { hwnd: win.hwnd, title: win.title, appUuid: desktop.uuid, users: new Set(), started: Date.now(), hadGuest: false };
   invShare.users.add(user);
   invShare.started = Date.now();
   return win.title;
@@ -3135,7 +3106,7 @@ async function inviteFriend(pc, game = '', hwnd = 0) {
       }, 2 * 60 * 1000) });
       return { app };
     } catch (err) {
-      if (!pc.address || pc.direct || /Turn on hosting/.test(err.message)) throw err;
+      if (!pc.address || pc.direct || /Hosting isn’t on/.test(err.message)) throw err;
       // otherwise: fall back to their address below
     }
   }
@@ -3253,7 +3224,7 @@ async function inviteFriends(friends, game = '') {
       invited.push(name);
     } catch (err) {
       error = err.message;
-      if (/Turn on hosting/.test(error)) break; // the same for everyone
+      if (/Hosting isn’t on/.test(error)) break; // the same for everyone
     }
   }
   return { ok: invited.length > 0, invited, error };
@@ -3464,7 +3435,7 @@ ipcMain.handle('settings:getForHost', (_e, key) => {
 ipcMain.handle('settings:setForHost', (_e, key, name, settings) => streamSettings.setFor(String(key), String(name || ''), settings || {}));
 ipcMain.handle('settings:resetForHost', (_e, key, field) => streamSettings.resetFor(String(key), field ? String(field) : ''));
 ipcMain.handle('settings:hostsWithOverrides', () => {
-  const all = require('./lib/store').get('hostStreamSettings') || {};
+  const all = store.get('hostStreamSettings') || {};
   return Object.entries(all).map(([key, o]) => ({ key, name: o.name || key }));
 });
 
@@ -3608,7 +3579,6 @@ async function syncInvites() {
   }
 }
 
-ipcMain.handle('invites:list', () => inviteList());
 ipcMain.handle('invites:create', async () => {
   const made = await createInviteLink();
   clipboard.writeText(made.url);
@@ -3787,7 +3757,7 @@ app.on('second-instance', (_e, argv) => {
 
 app.whenReady().then(() => {
   if (!primary) return;
-  // Moonshine is dark; this makes Apollo's embedded web UI follow suit.
+  // Moonshine is dark, so Windows' own dialogs and menus it opens are too.
   nativeTheme.themeSource = 'dark';
 
   protocol.handle('boxart', (request) => {
@@ -3854,6 +3824,7 @@ app.whenReady().then(() => {
     mainHidden: () => !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || mainWindow.isMinimized(),
     info: () => ({ host: streamHost, app: streamApp, volume: volumeFor(streamVolumeKey), ...streamControl }),
     setControl: (name, on) => { if (name in streamControl) { streamControl[name] = Boolean(on); if (name === 'immersive') streamSettings.set({ immersive: Boolean(on) }); writeStreamControl(); } },
+    log: (line) => playerLogAdd(`Button: ${line}`),
     setBoost: (v) => { const value = setVolume(streamVolumeKey, v); notifyRenderer('stream:volume', { key: streamVolumeKey, value }); return value; },
     callable: () => ((friendsCache.data && friendsCache.data.friends) || []).filter((f) => f.status === 'accepted' && f.online && f.canCall)
       .map((f) => ({ username: f.username, nickname: f.nickname || '', avatar: f.avatar || '' })),
@@ -3920,21 +3891,23 @@ app.whenReady().then(() => {
 
 let saidBye = false;
 app.on('before-quit', (event) => {
+  if (!primary) return; // a second copy handing over its link: the running one (and its host) stays
   quitting = true;
+  if (saidBye) {
+    apollo.stopServiceOnExit(); // the host only runs while Moonshine is open
+    return;
+  }
+  saidBye = true;
+  event.preventDefault();
   if (stopLocalApi) { stopLocalApi(); stopLocalApi = null; }
   tunnels.closeAll();
   webplay.stopAll();
-  apollo.stopServiceOnExit(); // the host only runs while Moonshine is open
-  // Say "bye" on the live link first, so friends see this PC go offline straight away
-  if (!saidBye && hub.isConnected()) {
-    saidBye = true;
-    event.preventDefault();
-    // A party this PC hosts is closed first (a few seconds at most), so nobody waits on one that's gone
-    partyBar.shutdown();
-    streamButton.shutdown();
-    calls.shutdown();
-    Promise.race([Promise.all([arcade.shutdown(), endInviteShare('')]), new Promise((r) => setTimeout(r, 3000))]).catch(() => {})
-      .then(() => hub.stop({ bye: true })).finally(() => app.quit());
-  }
+  partyBar.shutdown();
+  streamButton.shutdown();
+  calls.shutdown();
+  // A party or a shared window is ended first (a few seconds at most), while the host is still there to put
+  // devices back. Then "bye" on the live link, so friends see this PC go offline straight away.
+  Promise.race([Promise.all([arcade.shutdown(), endInviteShare('')]), new Promise((r) => setTimeout(r, 3000))]).catch(() => {})
+    .then(() => hub.stop({ bye: true })).finally(() => app.quit());
 });
 app.on('window-all-closed', () => { /* stay in the tray */ });

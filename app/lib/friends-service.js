@@ -12,10 +12,6 @@ const AVATAR_MAX_BYTES = 512 * 1024;
 
 let loginAttempt = null; // { session, cancelled }
 
-function configured() {
-  return Boolean(SERVICE_URL);
-}
-
 function token() {
   try {
     return store.getSecret('serviceToken');
@@ -148,6 +144,7 @@ const saveSettings = (changes) => call('POST', '/me/settings', { changes });
 const setNickname = (username, nickname) => call('POST', '/friends/nickname', { username, nickname });
 const reportProblem = (body) => call('POST', '/report-problem', body);
 const profile = (username) => call('GET', `/friends/profile?username=${encodeURIComponent(username)}`);
+const playOnTv = (body) => call('POST', '/me/play-on', body);
 const sendMessage = (username, text) => call('POST', '/messages/send', { username, text });
 // "Join my game" invites, carried by the live link so they work however two PCs are connected
 const sendPlayInvite = (body) => call('POST', '/friends/play-invite', body);
@@ -207,7 +204,7 @@ async function avatar(username) {
 }
 
 module.exports = {
-  configured, signedIn, signIn, cancelSignIn, signOut, setUsername, reportPresence, forgetPresence, checkFriends, setPcName, setPcVolume, getSettings, saveSettings, friends, request, respond, remove,
+  signedIn, signIn, cancelSignIn, signOut, setUsername, reportPresence, forgetPresence, checkFriends, playOnTv, setPcName, setPcVolume, getSettings, saveSettings, friends, request, respond, remove,
   setNickname, reportProblem, profile, sendMessage, sendPlayInvite, answerPlayInvite, sendFileOffer, answerFileOffer, avatar,
   hubTicket, tunnelOffer, tunnelAnswer, tunnelRelay, turnCredentials, SERVICE_URL,
   createInvite, listInvites, revokeInvite, endInvite, redeemInvite,

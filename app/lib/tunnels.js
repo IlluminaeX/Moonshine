@@ -168,6 +168,17 @@ tunnel.events.on('relay-wanted', (id) => {
   }
 });
 
+tunnel.events.on('no-reply', (id) => {
+  const host = hosts.get(id);
+  if (host) {
+    hooks.log(`${host.username || 'A friend'} is connecting, but the host program here didn’t answer the control connection`);
+    return;
+  }
+  for (const entry of clients.values()) {
+    if (entry.id === id) hooks.log(`Nothing came back from ${entry.name || 'the other PC'} on the control connection`);
+  }
+});
+
 /** Is the open connection to this host going through the relay? */
 function isRelayed(hostUuid) {
   const e = clients.get(hostUuid);
@@ -359,22 +370,7 @@ function closeAll() {
   for (const id of [...hosts.keys()]) closedHost(id);
 }
 
-/**
- * "Can this PC connect directly?" Asks two STUN servers what this PC's public address looks like: the
- * same port both times means a friendly router (direct works), a different one each time means it
- * doesn't (the relay takes over), and no answer at all means UDP is blocked. Resolves { nat }.
- */
-async function checkNetwork() {
-  const id = newId();
-  try {
-    const prep = await tunnel.call('prepare', { id, role: 'client' });
-    return { nat: prep.nat };
-  } finally {
-    tunnel.call('close', { id, reason: 'checked' }).catch(() => {});
-  }
-}
-
 module.exports = {
   init, connect, ensureFor, openAddress, isRelayed, recordFor, closeFor, playerEnv, isTunnelAddress, isTunnelSource, friendForSource, closeAll,
-  diagnostics, checkNetwork,
+  diagnostics,
 };

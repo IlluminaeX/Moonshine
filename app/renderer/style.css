@@ -355,7 +355,6 @@ input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 5px 
 
 .inline { display: flex; gap: 8px; margin-top: 10px; }
 .inline input { flex: 1; }
-.radio-group { display: flex; flex-direction: column; gap: 6px; }
 /* Only the box itself is clickable, not the text beside it. */
 .check { display: flex; align-items: center; gap: 10px; cursor: default; user-select: none; }
 .check input { cursor: pointer; }
@@ -449,7 +448,6 @@ button.icon { padding: 7px 13px; font-size: 16px; }
   border: 1px solid var(--border);
   color: var(--muted);
 }
-.badges { display: flex; flex-wrap: wrap; gap: 6px; }
 .card button { margin-top: auto; }
 
 .games { display: grid; grid-template-columns: repeat(auto-fill, 150px); justify-content: start; gap: 18px; } /* fixed card width: cards never grow and snap back as the window resizes */
@@ -563,6 +561,7 @@ button.icon { padding: 7px 13px; font-size: 16px; }
   border-top: 1px solid var(--border);
 }
 .toggles .check:first-child { border-top: 0; }
+.toggles .check.select-row { flex-direction: row; }
 .toggles.compact .check { flex-direction: row; justify-content: flex-start; border: 0; padding: 4px 0; }
 
 /* ---- Host settings: embedded pages ---- */
@@ -789,7 +788,6 @@ body.prompt.compact .actions button { padding: 5px 12px; font-size: 12px; }
 
 /* Host settings: tools and the host engine's web page */
 #apollo-sub-webui .row-actions { margin-bottom: 10px; }
-.webui-frame { flex: 1; min-height: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
 
 /* Connect: the small "Remove" under a saved PC's button */
 .link-button { background: none; border: none; padding: 4px 0 0; color: var(--muted); font-size: 12px; align-self: center; box-shadow: none; }
@@ -892,7 +890,6 @@ body.prompt.compact .actions button { padding: 5px 12px; font-size: 12px; }
 .guests-panel { position: relative; z-index: 3; }
 
 /* Connect cards: Rename / Remove under the button, and the inline name editor */
-.card-links { display: flex; justify-content: center; gap: 16px; }
 .link-button.neutral:not(:disabled):hover { color: var(--text); }
 .card .name-edit { font-size: 15px; font-weight: 700; padding: 6px 10px; width: 100%; }
 
@@ -934,7 +931,6 @@ body.prompt.compact .actions button { padding: 5px 12px; font-size: 12px; }
 /* The invite button on the "This PC" row appears when you point at the row (or tab to it) */
 .friend-pc .reveal { opacity: 0; transition: opacity 0.15s; }
 .friend-pc:hover .reveal, .friend-pc .reveal:focus-visible { opacity: 1; }
-.self-card .friend-pc.self-pc .friend-pc-name { cursor: default; }
 .dot.hosting { background: #b07cff; box-shadow: 0 0 8px #b07cff; }
 
 /* Guests: player numbers, presets */
@@ -1052,7 +1048,6 @@ body.prompt.compact .actions button { padding: 5px 12px; font-size: 12px; }
 .volume-boost input[type=range] { width: 160px; accent-color: var(--accent, #d6405f); }
 .volume-boost output { min-width: 34px; color: var(--text); font-variant-numeric: tabular-nums; }
 #stream-overlay .volume-boost { justify-content: center; margin: 14px 0 0; }
-#stream-overlay .volume-keys { margin: 6px 0 14px; font-size: 12px; text-align: center; }
 
 /* Prompt that closes by itself: a bar runs down along the top */
 .prompt-timer { height: 3px; background: var(--accent, #d6405f); transform-origin: left; }
@@ -1158,8 +1153,6 @@ button.friend-pc-name:hover { background: none; color: var(--accent-bright); tex
 
 /* A busy button: dim, not clickable, with three dots pulsing in turn */
 button.working { opacity: 0.55; cursor: default; box-shadow: none; pointer-events: none; min-width: 120px; }
-.dot-anim { display: inline-block; font-weight: 800; font-size: 1.2em; line-height: 1; margin: 0 2px; animation: dot-pulse 1s ease-in-out infinite; }
-@keyframes dot-pulse { 0%, 100% { opacity: 0.25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
 
 /* ---- Settings: one tab with a list of sections ---- */
 #tab-settings .settings-layout { margin-top: 16px; }
@@ -1210,6 +1203,8 @@ body:not(.prompt) > .gate { position: fixed; z-index: 40; }
 .arcade-row .sub { font-size: 12px; color: var(--muted, #b6a6bd); }
 .arcade-letter { width: 34px; height: 34px; border-radius: 28%; display: grid; place-items: center; font-weight: 750; color: #fff; background: var(--accent, #d6405f); flex-shrink: 0; }
 .arcade-title { font-size: 18px; font-weight: 700; }
+#arcade-party .row > .actions { flex-wrap: wrap; justify-content: flex-end; }
+#arcade-party .party-manage { justify-content: flex-start; padding-bottom: 6px; }
 .arcade-code-big { font-family: ui-monospace, Consolas, monospace; letter-spacing: 3px; font-weight: 700; }
 .arcade-chat { display: flex; flex-direction: column; height: 260px; margin-top: 12px; border: 1px solid rgb(255 255 255 / 0.08); border-radius: 10px; overflow: hidden; }
 .arcade-log { flex: 1; overflow-y: auto; padding: 8px 10px; font-size: 13px; display: flex; flex-direction: column; gap: 3px; }
@@ -1263,7 +1258,9 @@ body.partybar.pb-min .pb-dot { display: block; }
 .call-person.clickable { cursor: pointer; border-radius: 10px; }
 .call-person.clickable:hover { background: var(--surface-2); }
 .call-person.dim { color: var(--muted); font-size: 13px; }
-.call-person .avatar { width: 30px; height: 30px; flex: none; font-size: 13px; box-shadow: 0 0 0 2px transparent; transition: box-shadow 0.12s; }
+.call-bar button.small { padding: 7px 12px; }
+.call-bar button.small:not(.secondary, .danger) { color: var(--accent-text); }
+.call-person .avatar { width: 30px; height: 30px; flex: none; border-radius: 28%; display: grid; place-items: center; font-size: 13px; font-weight: 750; color: #fff; box-shadow: 0 0 0 2px transparent; transition: box-shadow 0.12s; }
 .call-person .avatar.speaking { box-shadow: 0 0 0 2px var(--ok); }
 .call-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .call-flags { color: var(--muted); font-size: 12px; }
@@ -1298,7 +1295,6 @@ body.sbtn.sb-left .sb-panel { right: auto; left: calc(50% - 20px); }
 .sb-chip { padding: 6px 8px; font-size: 12px; font-weight: 600; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; }
 .sb-chip.on, .sb-chip.on:not(:disabled):hover { background: rgb(232 70 110 / 0.18); border-color: var(--accent); color: var(--text); }
 .sb-chip:disabled { opacity: 0.5; }
-.sb-friends { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; }
 .sb-head { display: flex; align-items: center; gap: 8px; }
 .sb-title { flex: 1; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-small { padding: 5px 10px; font-size: 12px; }

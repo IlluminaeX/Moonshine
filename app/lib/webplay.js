@@ -79,6 +79,7 @@ async function identity(key) {
     } catch { /* made under another Windows account: make a new one */ }
   }
   const made = await makeCert();
+  Object.assign(all, deps.store.get('webViewers')); // others may have been added while it was made
   all[key] = { cert: made.cert, key: safeStorage.encryptString(made.key).toString('base64'), at: Date.now() };
   // Keep the most recent ones only (guests' and party members' browsers are never used again)
   const keys = Object.keys(all).sort((a, b) => (all[b].at || 0) - (all[a].at || 0));

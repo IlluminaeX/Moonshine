@@ -114,6 +114,9 @@ function snapshot() {
 
 const shown = () => (deps.store.get('streamButtonOn') === true || pinned) && !hidden;
 
+// What happens to the button goes in the player log, so a report shows why a click did nothing
+const note = (line) => { if (deps.log && deps.isStreaming()) deps.log(line); };
+
 function tick() {
   if (!deps) return;
   const streaming = deps.isStreaming();
@@ -128,6 +131,7 @@ function tick() {
     return;
   }
   wantShown = on;
+  if (expanded && !on) note('panel closed: the stream window is no longer in front');
   if (!win) create();
   if (win && !win.isDestroyed()) {
     if (!on) expanded = false;
@@ -150,6 +154,7 @@ const mine = (event) => win && !win.isDestroyed() && event.sender === win.webCon
 
 ipcMain.handle('streambutton:expand', (event, on, height) => {
   if (!mine(event)) return;
+  if (expanded !== Boolean(on)) note(on ? 'panel opened' : 'panel closed');
   expanded = Boolean(on);
   if (!expanded) peek = false;
   if (height) panelHeight = Math.min(470, Math.max(120, Math.round(Number(height)) || panelHeight));
@@ -190,9 +195,14 @@ ipcMain.handle('streambutton:call', async (event, username) => {
 });
 ipcMain.handle('streambutton:avatar', (event, username, version) => (mine(event) ? deps.avatar(String(username), String(version)) : null));
 ipcMain.handle('streambutton:boost', (event, value) => { if (mine(event)) return deps.setBoost(Number(value)); });
-ipcMain.handle('streambutton:control', (event, name, on) => { if (mine(event)) deps.setControl(String(name), on); });
-ipcMain.handle('streambutton:open', (event) => { if (mine(event)) deps.openMoonshine(); });
-ipcMain.handle('streambutton:end', (event) => { if (mine(event)) deps.endStream(); });
+ipcMain.handle('streambutton:control', (event, name, on) => {
+  if (!mine(event)) return;
+  note(`${name} turned ${on ? 'on' : 'off'}`);
+  deps.setControl(String(name), on);
+  tick(); // show the new state at once, so it isn't clicked twice
+});
+ipcMain.handle('streambutton:open', (event) => { if (mine(event)) { note('Open Moonshine'); deps.openMoonshine(); } });
+ipcMain.handle('streambutton:end', (event) => { if (mine(event)) { note('End stream'); deps.endStream(); } });
 
 // The player reports where its window is (screen pixels) and whether it is in front
 function setPlayerRect(r) {
@@ -207,6 +217,7 @@ function setOpen(on) {
   if (!on) peek = false;
   tick();
   if (!win || win.isDestroyed() || expanded === Boolean(on)) return;
+  note(on ? 'panel opened by the player' : 'panel closed: the stream took the mouse back');
   expanded = Boolean(on);
   win.setBounds(bounds());
   lastSent = '';

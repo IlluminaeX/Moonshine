@@ -10,6 +10,9 @@
 // below and whose signed version is newer than its own, so a tampered or old installer is refused
 // even if someone got hold of the GitHub account.
 //
+// Downloading: the installer is saved as <name>.part and continued from where it stopped after a dropped
+// connection or a restart. A finished download that already checks out is not fetched again.
+//
 // Installing: a small hidden PowerShell helper (not elevated) runs the installer silently behind a
 // Windows admin prompt while Moonshine stays open. The installer reports each step in a progress file,
 // which Moonshine shows from 0 to 100. It does everything it can first (host, drivers, unpacking
@@ -31,6 +34,8 @@ const SIGNED_PREFIX = 'moonshine-update-v1';
 const TICK_MS = 60 * 60 * 1000; // how often to see whether a check is due (also catches up after sleep)
 const FIRST_CHECK_MS = 3 * 1000; // a check right as Moonshine starts
 const SILENT_INSTALL_MS = 10 * 60 * 1000; // how long the Windows prompt may sit unanswered
+const DOWNLOAD_TRIES = 4;
+const RETRY_MS = 2000;
 
 const events = new EventEmitter();
 let fetchImpl = null; // electron's net.fetch (uses Windows' proxy settings); plain fetch in tests
@@ -137,13 +142,28 @@ async function check({ background = false, repair = false } = {}) {
   return state;
 }
 
+async function hashInto(hash, file) {
+  for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+}
+
+/** Fetch `url` into `file`, continuing what is already there. Resolves the whole file's sha256. */
 async function downloadTo(url, file, total, onProgress) {
-  const res = await fetchImpl(url, { headers: { 'User-Agent': 'Moonshine-updater' }, cache: 'no-store' });
-  if (!res.ok || !res.body) throw new Error(`download failed (${res.status})`);
-  const size = Number(res.headers.get('content-length')) || total || 0;
+  let have = 0;
+  try { have = fs.statSync(file).size; } catch { /* nothing yet */ }
   const hash = crypto.createHash('sha256');
-  const out = fs.createWriteStream(file);
-  let got = 0;
+  if (total && have === total) {
+    await hashInto(hash, file);
+    return hash.digest('hex');
+  }
+  if (total && have > total) have = 0;
+  const headers = { 'User-Agent': 'Moonshine-updater', ...(have ? { Range: `bytes=${have}-` } : {}) };
+  const res = await fetchImpl(url, { headers, cache: 'no-store' });
+  if (!res.ok || !res.body) throw new Error(`download failed (${res.status})`);
+  if (res.status !== 206) have = 0; // the whole file again
+  const size = total || have + (Number(res.headers.get('content-length')) || 0);
+  if (have) await hashInto(hash, file);
+  const out = fs.createWriteStream(file, { flags: have ? 'a' : 'w' });
+  let got = have;
   try {
     const reader = res.body.getReader();
     for (;;) {
@@ -169,9 +189,13 @@ function download() {
   const offer = state;
   downloading = (async () => {
     const dir = path.join(os.tmpdir(), 'moonshine-update');
+    const name = `Moonshine-Setup-${offer.version}.exe`;
+    const file = path.join(dir, name);
+    const part = `${file}.part`;
     fs.mkdirSync(dir, { recursive: true });
-    for (const old of fs.readdirSync(dir)) fs.rmSync(path.join(dir, old), { force: true });
-    const file = path.join(dir, `Moonshine-Setup-${offer.version}.exe`);
+    for (const old of fs.readdirSync(dir)) {
+      if (old !== name && old !== `${name}.part`) fs.rmSync(path.join(dir, old), { force: true });
+    }
     try {
       setState({ ...offer, status: 'downloading', received: 0, total: offer.size });
       let sig = offer.sig;
@@ -181,18 +205,34 @@ function download() {
         sig = JSON.parse(await sigRes.text());
       }
       let last = 0;
-      const sha256 = await downloadTo(offer.url, file, offer.size, (received, total) => {
+      const progress = (received, total) => {
         if (Date.now() - last < 150 && received < total) return;
         last = Date.now();
         setState({ ...offer, status: 'downloading', received, total });
-      });
-      if (String(sig.sha256).toLowerCase() !== sha256) throw new Error('the download is damaged (its checksum doesn\'t match)');
-      if (String(sig.version) !== offer.version) throw new Error('the signature is for a different version');
-      if (!verifySignature(sig, sha256)) throw new Error('its signature is not Moonshine\'s');
+      };
+      if (fs.existsSync(file)) fs.renameSync(file, part); // already downloaded: only checked again
+      let sha256 = '';
+      for (let tries = 1; !sha256; tries++) {
+        try {
+          sha256 = await downloadTo(offer.url, part, offer.size, progress);
+          if (offer.size && fs.statSync(part).size < offer.size) { sha256 = ''; throw new Error('the connection ended early'); }
+        } catch (err) {
+          if (tries >= DOWNLOAD_TRIES) throw err;
+          await new Promise((r) => setTimeout(r, RETRY_MS));
+        }
+      }
+      let bad = '';
+      if (String(sig.sha256).toLowerCase() !== sha256) bad = 'the download is damaged (its checksum doesn\'t match)';
+      else if (String(sig.version) !== offer.version) bad = 'the signature is for a different version';
+      else if (!verifySignature(sig, sha256)) bad = 'its signature is not Moonshine\'s';
+      if (bad) {
+        fs.rmSync(part, { force: true }); // never continued from: it is wrong
+        throw new Error(bad);
+      }
+      fs.renameSync(part, file);
       setState({ ...offer, status: 'ready', file });
       return file;
     } catch (err) {
-      fs.rmSync(file, { force: true });
       setState({ ...offer, status: 'available', error: `The update couldn't be downloaded: ${err.message}. Try again later.` });
       throw err;
     } finally {
@@ -317,11 +357,11 @@ function init({ version, fetch, every }) {
   lastChecked = 0;
   state = { status: 'idle', current: version };
   clearInterval(checkTimer);
-  setTimeout(() => check({ background: true }), FIRST_CHECK_MS);
+  setTimeout(() => check({ background: true }), FIRST_CHECK_MS).unref();
   checkTimer = setInterval(() => {
     const wait = Number(everyMs()) || 0;
     if (wait > 0 && Date.now() - lastChecked >= wait) check({ background: true });
-  }, TICK_MS);
+  }, TICK_MS).unref();
 }
 
 module.exports = {

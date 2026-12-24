@@ -57,6 +57,13 @@ const KEEPALIVE_MS = 5000;
 const DEAD_MS = 30000;
 const TICK_MS = 50;
 
+// A new network: how long the other PC has to answer before the tunnel is given up
+const CHECK_PROBES = 3;
+const CHECK_EVERY_MS = 1000;
+const CHECK_WAIT_MS = 6000;
+const CONTROL_IDX = 4; // the control stream: the first UDP a stream needs an answer on
+const NO_REPLY_MS = 6000;
+
 const STUN_SERVERS = [['stun.cloudflare.com', 3478], ['stun.l.google.com', 19302]];
 const STUN_COOKIE = 0x2112a442;
 
@@ -109,6 +116,19 @@ class ReplayWindow {
 }
 
 const isIPv4 = (a) => net.isIPv4(a);
+
+function blockList(ranges) {
+  const list = new net.BlockList();
+  for (const [address, bits] of ranges) list.addSubnet(address, bits, isIPv4(address) ? 'ipv4' : 'ipv6');
+  return list;
+}
+
+// No other PC can be at these: this PC itself, link-local, "everyone" addresses
+const NEVER_A_PEER = blockList([['0.0.0.0', 8], ['127.0.0.0', 8], ['169.254.0.0', 16], ['224.0.0.0', 3],
+  ['::', 127], ['fe80::', 10], ['ff00::', 8]]);
+// Home and carrier networks: a relay on the internet can't reach these
+const PRIVATE_V4 = blockList([['10.0.0.0', 8], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],
+  ['192.168.0.0', 16], ['100.64.0.0', 10]]);
 const sameAddr = (a, b) => a && b && a.address === b.address && a.port === b.port;
 
 /** This PC's own addresses a peer on the same network (or over IPv6) might reach directly. */
@@ -378,6 +398,7 @@ class Tunnel extends EventEmitter {
     this.relaySock = null; // a stand-in socket that sends through it
     this.punchFor = PUNCH_FOR_MS;
     this.targets = []; // where to send probes: the other PC's candidate addresses
+    this.checking = null; // timers of a running check()
     // TCP
     this.streams = new Map();
     this.closedStreams = new Map(); // id -> { next, until }: answer late resends of a finished stream
@@ -458,7 +479,7 @@ class Tunnel extends EventEmitter {
   /** Start punching towards the other PC; resolves once packets go both ways. */
   start({ peerPub, peerCands, session }) {
     this.keys = deriveKeys(this.keyPair.privateKey, peerPub, session, this.role);
-    this.targets = (peerCands || []).filter((c) => c && net.isIP(c.a) && c.p > 0 && c.p < 65536);
+    this.targets = (peerCands || []).filter((c) => this.usable(c));
     return new Promise((resolve, reject) => {
       this.onConnected = resolve;
       const started = Date.now();
@@ -495,7 +516,42 @@ class Tunnel extends EventEmitter {
   relayable(address) {
     if (!isIPv4(address)) return false;
     if (this.opts.allowPrivateRelay) return true; // tests
-    return !/^(10.|127.|169.254.|192.168.|172.(1[6-9]|2d|3[01]).|100.(6[4-9]|[7-9]d|1[01]d|12[0-7]).)/.test(address);
+    return !PRIVATE_V4.check(address);
+  }
+
+  /** Is this an address the other PC could be reached at? Its list is not taken on trust. */
+  usable(c) {
+    if (!c || !net.isIP(c.a) || !(c.p > 0 && c.p < 65536)) return false;
+    return Boolean(this.opts.allowLoopback) || !NEVER_A_PEER.check(c.a, isIPv4(c.a) ? 'ipv4' : 'ipv6');
+  }
+
+  /**
+   * This PC changed networks: ask the other one to answer. If it does, it has also learned the new
+   * address; if not, the tunnel is closed now so the next connection starts fresh.
+   */
+  check() {
+    if (this.closed || !this.connected || this.checking) return;
+    const since = Date.now();
+    const probe = () => {
+      const frame = Buffer.alloc(9);
+      frame[0] = F.PROBE;
+      crypto.randomFillSync(frame, 1);
+      this.sendRaw(this.path.sock, this.seal(frame), this.path.address, this.path.port);
+    };
+    probe();
+    let sent = 1;
+    this.checking = [
+      setInterval(() => { if (sent++ < CHECK_PROBES) probe(); }, CHECK_EVERY_MS),
+      setTimeout(() => {
+        this.stopCheck();
+        if (this.lastRecv < since) this.close('peer-gone');
+      }, CHECK_WAIT_MS),
+    ];
+  }
+
+  stopCheck() {
+    if (this.checking) this.checking.forEach(clearTimeout);
+    this.checking = null;
   }
 
   /**
@@ -522,7 +578,7 @@ class Tunnel extends EventEmitter {
   /** More places to try reaching the other PC (its relayed address, once it has one). */
   addTargets(cands) {
     for (const c of cands || []) {
-      if (!c || !net.isIP(c.a) || !(c.p > 0 && c.p < 65536)) continue;
+      if (!this.usable(c)) continue;
       if (!this.targets.some((t) => t.a === c.a && t.p === c.p)) this.targets.push(c);
     }
     this.punchFor = PUNCH_RELAY_MS;
@@ -790,6 +846,7 @@ class Tunnel extends EventEmitter {
     if (this.role === 'client') {
       const flow = this.flows.get(id);
       if (!flow) return;
+      this.answered(flow);
       flow.lastActive = Date.now();
       const sock = this.udpLocal.get(flow.idx);
       if (sock) sock.send(payload, flow.port, flow.address, () => {});
@@ -804,7 +861,9 @@ class Tunnel extends EventEmitter {
       flow = { id, idx, sock, lastActive: Date.now(), ready: false, pending: [] };
       this.flows.set(id, flow);
       sock.on('error', () => {});
+      this.expectReply(flow);
       sock.on('message', (msg) => {
+        this.answered(flow);
         flow.lastActive = Date.now();
         this.lastUse = Date.now();
         this.sendUdp(id, idx, msg);
@@ -834,10 +893,21 @@ class Tunnel extends EventEmitter {
     this.sendFrame(f);
   }
 
+  /** A control connection nobody answers is what the player reports as "Error 2": say so in the log. */
+  expectReply(flow) {
+    if (flow.idx !== CONTROL_IDX) return;
+    flow.waiting = setTimeout(() => { if (!this.closed) this.emit('no-reply'); }, NO_REPLY_MS);
+  }
+
+  answered(flow) {
+    clearTimeout(flow.waiting);
+  }
+
   dropFlow(id) {
     const flow = this.flows.get(id);
     if (!flow) return;
     this.flows.delete(id);
+    this.answered(flow);
     if (flow.key) this.flowByKey.delete(flow.key);
     if (flow.sock) try { flow.sock.close(); } catch { /* closed */ }
   }
@@ -932,6 +1002,7 @@ class Tunnel extends EventEmitter {
       flow = { id, idx, key, address: rinfo.address, port: rinfo.port, lastActive: Date.now() };
       this.flows.set(id, flow);
       this.flowByKey.set(key, flow);
+      this.expectReply(flow);
     }
     flow.lastActive = Date.now();
     this.sendUdp(flow.id, idx, msg);
@@ -948,6 +1019,7 @@ class Tunnel extends EventEmitter {
     }
     this.closed = true;
     for (const t of this.timers) clearInterval(t);
+    this.stopCheck();
     for (const done of this.stunWaits.values()) done(null);
     for (const s of this.streams.values()) if (s.socket) s.socket.destroy();
     this.streams.clear();

@@ -3,9 +3,19 @@
 'use strict';
 
 const { parentPort } = require('worker_threads');
-const { Tunnel } = require('./tunnel-engine');
+const { Tunnel, localCandidates } = require('./tunnel-engine');
 
 const tunnels = new Map();
+
+// Watch for this PC moving to another network (Wi-Fi to cable, a VPN, a new address)
+const addresses = () => localCandidates(1, 1).map((c) => c.a).sort().join();
+let network = addresses();
+setInterval(() => {
+  const now = addresses();
+  if (now === network) return;
+  network = now;
+  if (now) for (const t of tunnels.values()) t.check();
+}, 3000);
 
 function get(id) {
   const t = tunnels.get(id);
@@ -21,6 +31,7 @@ parentPort.on('message', async (m) => {
         const t = new Tunnel(m.role, m.options || {});
         tunnels.set(m.id, t);
         t.on('relay-wanted', () => parentPort.postMessage({ event: 'relay-wanted', id: m.id }));
+        t.on('no-reply', () => parentPort.postMessage({ event: 'no-reply', id: m.id }));
         t.on('closed', (reason) => {
           tunnels.delete(m.id);
           parentPort.postMessage({ event: 'closed', id: m.id, reason });

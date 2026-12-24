@@ -7,6 +7,8 @@
 const api = window.moonshineCall;
 const SPEAKING_LEVEL = 0.015; // loudness (RMS) above which someone counts as speaking
 const SPEAKING_HOLD_MS = 350; // keep the ring lit a moment between words
+// Chromium's default voice is thin (about 32 kbps): ask for clear speech at 64 kbps, mono, with loss repair on
+const VOICE_BITRATE = 64000;
 
 let cfg = { iceServers: [], mic: '', speaker: '', noiseSuppression: true, muted: false, deafened: false, volumes: {} };
 let ctx = null;
@@ -104,7 +106,7 @@ async function ensureMic() {
 
 function micError(err) {
   const name = err && err.name;
-  if (name === 'NotAllowedError' || name === 'SecurityError') return 'Moonshine can’t use your microphone. In Windows Settings, open Privacy & security › Microphone and let desktop apps use it.';
+  if (name === 'NotAllowedError' || name === 'SecurityError') return api.micDenied || 'Moonshine can’t use your microphone. In Windows Settings, open Privacy & security › Microphone and let desktop apps use it.';
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No microphone was found. Plug one in, or pick another in Settings › Voice.';
   if (name === 'NotReadableError') return 'Your microphone is busy or not working. Close other apps using it, or pick another in Settings › Voice.';
   return 'Moonshine couldn’t open your microphone.';
@@ -115,9 +117,7 @@ async function reopenMic() {
   const old = mic;
   mic = null;
   if (old) old.track.stop();
-  if (!micWanted) return;
-  const m = await ensureMic();
-  if (m) for (const p of peers.values()) attachMic(p);
+  if (micWanted) await ensureMic(); // which puts it on every connection
 }
 
 /** Put the microphone on this connection's audio (swapping tracks needs no new set-up). */
@@ -131,8 +131,6 @@ function attachMic(p) {
   }).catch(() => {});
 }
 
-// Chromium's default voice is thin (about 32 kbps): ask for clear speech at 64 kbps, mono, with loss repair on
-const VOICE_BITRATE = 64000;
 function clearVoice(desc) {
   const sdp = desc.sdp.replace(/(a=fmtp:\d+ [^\r\n]*useinbandfec=1)(?![^\r\n]*maxaveragebitrate)/g, `$1;maxaveragebitrate=${VOICE_BITRATE};stereo=0;sprop-stereo=0;usedtx=0`);
   return { type: desc.type, sdp };
@@ -268,7 +266,7 @@ async function sendDevices() {
     api.send({ type: 'devices', inputs: [], outputs: [] });
   }
 }
-navigator.mediaDevices.addEventListener('devicechange', sendDevices);
+navigator.mediaDevices?.addEventListener('devicechange', sendDevices);
 
 async function setTesting(on) {
   testing = Boolean(on);

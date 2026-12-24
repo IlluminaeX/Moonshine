@@ -21,7 +21,7 @@ workers_dev = true
 # The browser page (src/web.html) wears the PC app's own look: its style sheet, dropdowns, tooltips and logo, read as text
 [[rules]]
 type = "Text"
-globs = ["**/*.css", "**/*.svg", "**/renderer/select.js", "**/renderer/tooltip.js"]
+globs = ["**/*.css", "**/*.svg", "**/renderer/*.js", "**/app/lib/*.js"]
 fallthrough = true
 
 # The link-preview pictures (src/og-*.png), served as they are

@@ -113,7 +113,7 @@ index bec1ac95..a42d7a78 100644
      bool enable_pairing;
      bool enable_discovery;
 diff --git a/src/confighttp.cpp b/src/confighttp.cpp
-index e270dd76..9d0593a2 100644
+index e270dd76..391f6ef9 100644
 --- a/src/confighttp.cpp
 +++ b/src/confighttp.cpp
 @@ -34,6 +34,12 @@
@@ -212,14 +212,14 @@ index e270dd76..9d0593a2 100644
        send_response(response, output_tree);
      } catch (std::exception &e) {
        BOOST_LOG(warning) << "SavePin: "sv << e.what();
-@@ -1297,6 +1331,413 @@ namespace confighttp {
+@@ -1297,6 +1331,415 @@ namespace confighttp {
      }
    }
  
 +  /**
-+   * @brief Moonshine: list the stream and pairing requests waiting for the host's user.
++   * @brief Moonshine: who is streaming from this PC right now.
 +   *
-+   * @api_examples{/api/moonshine/pending| GET| null}
++   * @api_examples{/api/moonshine/guests| GET| null}
 +   */
 +  void getGuests(resp_https_t response, req_https_t request) {
 +    if (!authenticate(response, request)) {
@@ -234,6 +234,8 @@ index e270dd76..9d0593a2 100644
 +
 +  /**
 +   * @brief Moonshine: stream and pairing requests waiting for a decision.
++   *
++   * @api_examples{/api/moonshine/pending| GET| null}
 +   */
 +  void getPendingRequests(resp_https_t response, req_https_t request) {
 +    if (!authenticate(response, request)) {
@@ -626,7 +628,7 @@ index e270dd76..9d0593a2 100644
    /**
     * @brief Reset the display device persistence.
     * @param response The HTTP response object.
-@@ -1444,6 +1885,8 @@ namespace confighttp {
+@@ -1444,6 +1887,8 @@ namespace confighttp {
        nlohmann::json output_tree;
        nlohmann::json input_tree = nlohmann::json::parse(ss.str());
        std::string uuid = input_tree.value("uuid", "");
@@ -635,7 +637,7 @@ index e270dd76..9d0593a2 100644
        output_tree["status"] = nvhttp::find_and_stop_session(uuid, true);
        send_response(response, output_tree);
      } catch (std::exception &e) {
-@@ -1508,6 +1951,14 @@ namespace confighttp {
+@@ -1508,6 +1953,14 @@ namespace confighttp {
      auto port_https = net::map_port(PORT_HTTPS);
      auto address_family = net::af_from_enum_string(config::sunshine.address_family);
      https_server_t server { config::nvhttp.cert, config::nvhttp.pkey };
@@ -650,7 +652,7 @@ index e270dd76..9d0593a2 100644
      server.default_resource["DELETE"] = [](resp_https_t response, req_https_t request) {
        bad_request(response, request);
      };
-@@ -1531,6 +1982,23 @@ namespace confighttp {
+@@ -1531,6 +1984,23 @@ namespace confighttp {
      server.resource["^/troubleshooting/?$"]["GET"] = getTroubleshootingPage;
      server.resource["^/api/login"]["POST"] = login;
      server.resource["^/api/pin$"]["POST"] = savePin;
@@ -1400,10 +1402,10 @@ index 51a59989..f6191b86 100644
  
 diff --git a/src/moonshine_adaptive.h b/src/moonshine_adaptive.h
 new file mode 100644
-index 00000000..b0cfe3f5
+index 00000000..32ec8ac1
 --- /dev/null
 +++ b/src/moonshine_adaptive.h
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,163 @@
 +/**
 + * @file src/moonshine_adaptive.h
 + * @brief Moonshine: adaptive video quality for one stream.
@@ -1413,7 +1415,8 @@ index 00000000..b0cfe3f5
 + * well past its usual time (data piling up in a queue, which often happens with hardly any loss).
 + * Either one is "trouble". When it keeps happening the encoder bitrate is lowered a step; after a long
 + * clean stretch it is raised again, but never back to the level that just failed (that bouncing is why
-+ * the player doesn't do this itself). On encoders that can't change bitrate live each change restarts them, so changes are spaced out, gentle, and never below half.
++ * the player doesn't do this itself). On encoders that can't change bitrate live each change restarts them, so
++ * changes are spaced out, gentle, and never below half.
 + *
 + * The controller only decides: it answers with a "scale" (a share of the bitrate the viewer picked)
 + * and knows nothing about encoders, so it can be tested with a made-up clock.
@@ -1664,7 +1667,7 @@ index a4615a84..109b3e6f 100644
      uint32_t minimum_api_version = 0;
  
 diff --git a/src/nvhttp.cpp b/src/nvhttp.cpp
-index e6df1c0b..8cf5f55c 100644
+index e6df1c0b..9f2472c2 100644
 --- a/src/nvhttp.cpp
 +++ b/src/nvhttp.cpp
 @@ -6,9 +6,19 @@
@@ -2108,7 +2111,7 @@ index e6df1c0b..8cf5f55c 100644
 +  }
 +
 +  // Moonshine: a paired device sends this PC's user a file (POST /moonshine/file/offer over HTTPS, so only
-+  // a paired device with the "upload files" permission can). Moonshine on this PC asks "X wants to send
++  // a paired device can). Moonshine on this PC asks "X wants to send
 +  // you photo.png: Accept / Decline"; on Accept the sender uploads it in pieces into a holding folder, and
 +  // Moonshine then copies it to the user's Downloads (the host runs as a service and can't write there).
 +  namespace file_box {
@@ -3840,7 +3843,7 @@ index b6853e4a..e3d22c65 100644
      float *sample_buf_pos;
      int channels;
 diff --git a/src/platform/windows/display.h b/src/platform/windows/display.h
-index 74c4be7c..5e827c83 100644
+index 74c4be7c..a6c1947f 100644
 --- a/src/platform/windows/display.h
 +++ b/src/platform/windows/display.h
 @@ -163,6 +163,9 @@ namespace platf::dxgi {
@@ -3871,21 +3874,17 @@ index 74c4be7c..5e827c83 100644
    };
  
    /**
-@@ -349,6 +356,29 @@ namespace platf::dxgi {
+@@ -349,6 +356,25 @@ namespace platf::dxgi {
      SRWLOCK frame_lock = SRWLOCK_INIT;
      CONDITION_VARIABLE frame_present_cv;
  
-+    // Moonshine: sharing one window. Its frames are copied onto a black canvas the size of the display, so the
++    // Moonshine: sharing one window. Its frames are copied into a canvas the size of the display, so the
 +    // encoder (set up for the display's size) never needs to change and nothing else on the screen is captured.
 +    std::uint64_t window = 0;  ///< the shared window (0: capturing the whole display)
 +    int share_generation = 0;
 +    ID3D11DeviceContext *window_ctx = nullptr;
 +    ID3D11Texture2D *canvas = nullptr;
 +    ID3D11RenderTargetView *canvas_view = nullptr;
-+    UINT canvas_width = 0, canvas_height = 0;
-+    int pool_width = 0, pool_height = 0;
-+    DXGI_FORMAT pool_format = DXGI_FORMAT_UNKNOWN;
-+    winrt::event_token closed_token {};
 +    std::atomic<bool> window_closed {false};
 +    bool blanked = false;
 +    void clear_canvas();
@@ -4079,7 +4078,7 @@ index 7a8b0705..d4c83c04 100644
  
      enum class lfa {
 diff --git a/src/platform/windows/display_wgc.cpp b/src/platform/windows/display_wgc.cpp
-index 490f10bf..183def24 100644
+index 490f10bf..b4bf3e56 100644
 --- a/src/platform/windows/display_wgc.cpp
 +++ b/src/platform/windows/display_wgc.cpp
 @@ -2,6 +2,14 @@
@@ -4110,16 +4109,7 @@ index 490f10bf..183def24 100644
  #include "misc.h"
  #include "src/logging.h"
  
-@@ -72,9 +82,105 @@ namespace platf::dxgi {
-     if (frame_pool) {
-       frame_pool.Close();
-     }
-+    if (item && closed_token.value) {
-+      try {
-+        item.Closed(closed_token);
-+      } catch (...) {
-+      }
-+    }
+@@ -75,6 +85,95 @@ namespace platf::dxgi {
      item = nullptr;
      capture_session = nullptr;
      frame_pool = nullptr;
@@ -4144,9 +4134,8 @@ index 490f10bf..183def24 100644
 +    }
 +    display->capture_format = DXGI_FORMAT_B8G8R8A8_UNORM;
 +    window_ctx = display->device_ctx.get();
-+    canvas_width = display->width_before_rotation;
-+    canvas_height = display->height_before_rotation;
-+    pool_format = display->capture_format;
++    const UINT canvas_width = display->width_before_rotation;
++    const UINT canvas_height = display->height_before_rotation;
 +    D3D11_TEXTURE2D_DESC t {};
 +    t.Width = canvas_width;
 +    t.Height = canvas_height;
@@ -4216,7 +4205,7 @@ index 490f10bf..183def24 100644
    }
  
    /**
-@@ -82,6 +188,13 @@ namespace platf::dxgi {
+@@ -82,6 +181,13 @@ namespace platf::dxgi {
     * @return 0 on success, -1 on failure.
     */
    int wgc_capture_t::init(display_base_t *display, const ::video::config_t &config) {
@@ -4230,60 +4219,7 @@ index 490f10bf..183def24 100644
      HRESULT status;
      dxgi::dxgi_t dxgi;
      winrt::com_ptr<::IInspectable> d3d_comhandle;
-@@ -108,7 +221,20 @@ namespace platf::dxgi {
-     display->output->GetDesc(&output_desc);
- 
-     auto monitor_factory = winrt::get_activation_factory<winrt::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
--    if (monitor_factory == nullptr ||
-+    if (window) {
-+      // Only that window. If it can't be captured the capture fails: it never falls back to the whole screen.
-+      HWND hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(window));
-+      if (!IsWindow(hwnd) || monitor_factory == nullptr ||
-+          FAILED(status = monitor_factory->CreateForWindow(hwnd, winrt::guid_of<winrt::IGraphicsCaptureItem>(), winrt::put_abi(item)))) {
-+        BOOST_LOG(error) << "Can't capture the shared window, so nothing is streamed (never the whole screen)"sv;
-+        return -1;
-+      }
-+      window_closed = false;
-+      blanked = false;
-+      closed_token = item.Closed([this](auto &&, auto &&) {
-+        window_closed = true;
-+      });
-+    } else if (monitor_factory == nullptr ||
-         FAILED(status = monitor_factory->CreateForMonitor(output_desc.Monitor, winrt::guid_of<winrt::IGraphicsCaptureItem>(), winrt::put_abi(item)))) {
-       BOOST_LOG(error) << "Screen capture is not supported on this device for this release of Windows: failed to acquire display: [0x"sv << util::hex(status).to_string_view() << ']';
-       return -1;
-@@ -120,6 +246,30 @@ namespace platf::dxgi {
-       display->capture_format = DXGI_FORMAT_B8G8R8A8_UNORM;
-     }
- 
-+    if (window) {
-+      window_ctx = display->device_ctx.get();
-+      canvas_width = display->width_before_rotation;
-+      canvas_height = display->height_before_rotation;
-+      pool_format = display->capture_format;
-+      D3D11_TEXTURE2D_DESC t {};
-+      t.Width = canvas_width;
-+      t.Height = canvas_height;
-+      t.MipLevels = 1;
-+      t.ArraySize = 1;
-+      t.SampleDesc.Count = 1;
-+      t.Usage = D3D11_USAGE_DEFAULT;
-+      t.Format = display->capture_format;
-+      t.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-+      if (FAILED(status = display->device->CreateTexture2D(&t, nullptr, &canvas)) ||
-+          FAILED(status = display->device->CreateRenderTargetView(canvas, nullptr, &canvas_view))) {
-+        BOOST_LOG(error) << "Failed to create the window share canvas [0x"sv << util::hex(status).to_string_view() << ']';
-+        return -1;
-+      }
-+      clear_canvas();
-+      pool_width = item.Size().Width;
-+      pool_height = item.Size().Height;
-+    }
-+
-     try {
-       frame_pool = winrt::Direct3D11CaptureFramePool::CreateFreeThreaded(uwp_device, static_cast<winrt::Windows::Graphics::DirectX::DirectXPixelFormat>(display->capture_format), 2, item.Size());
-       capture_session = frame_pool.CreateCaptureSession(item);
-@@ -193,6 +343,44 @@ namespace platf::dxgi {
+@@ -193,6 +299,44 @@ namespace platf::dxgi {
      // this CONSUMER runs in the capture thread
      release_frame();
  
@@ -4304,7 +4240,7 @@ index 490f10bf..183def24 100644
 +      Sleep(static_cast<DWORD>(timeout.count()));
 +      return capture_e::timeout;
 +    }
-+    if (window && helper_handover) {
++    if (window) {
 +      // Moonshine: the helper's next frame (it stops when the window closes)
 +      if (!helper->running()) {
 +        window_closed = true;
@@ -4328,45 +4264,7 @@ index 490f10bf..183def24 100644
      AcquireSRWLockExclusive(&frame_lock);
      if (produced_frame == nullptr && SleepConditionVariableSRW(&frame_present_cv, &frame_lock, timeout.count(), 0) == 0) {
        ReleaseSRWLockExclusive(&frame_lock);
-@@ -215,6 +403,37 @@ namespace platf::dxgi {
-     if (capture_access == nullptr) {
-       return capture_e::error;
-     }
-+    if (window) {
-+      // Copy the window's frame to the middle of the black canvas and hand that on
-+      ID3D11Texture2D *frame_tex = nullptr;
-+      capture_access->GetInterface(IID_ID3D11Texture2D, (void **) &frame_tex);
-+      if (!frame_tex) {
-+        return capture_e::error;
-+      }
-+      D3D11_TEXTURE2D_DESC fd;
-+      frame_tex->GetDesc(&fd);
-+      auto content = consumed_frame.ContentSize();
-+      UINT cw = std::min<UINT>(std::min<UINT>(content.Width > 0 ? content.Width : fd.Width, fd.Width), canvas_width);
-+      UINT ch = std::min<UINT>(std::min<UINT>(content.Height > 0 ? content.Height : fd.Height, fd.Height), canvas_height);
-+      clear_canvas();
-+      D3D11_BOX box {0, 0, 0, cw, ch, 1};
-+      window_ctx->CopySubresourceRegion(canvas, 0, (canvas_width - cw) / 2, (canvas_height - ch) / 2, 0, frame_tex, 0, &box);
-+      frame_tex->Release();
-+      // The window was resized: later frames come at its new size
-+      if (content.Width > 0 && content.Height > 0 && (content.Width != pool_width || content.Height != pool_height)) {
-+        try {
-+          frame_pool.Recreate(uwp_device, static_cast<winrt::Windows::Graphics::DirectX::DirectXPixelFormat>(pool_format), 2, content);
-+          pool_width = content.Width;
-+          pool_height = content.Height;
-+        } catch (winrt::hresult_error &) {
-+          // keep the old size; the next frame tries again
-+        }
-+      }
-+      canvas->AddRef();
-+      *out = canvas;
-+      out_time = consumed_frame.SystemRelativeTime().count();
-+      return capture_e::ok;
-+    }
-     capture_access->GetInterface(IID_ID3D11Texture2D, (void **) out);
-     out_time = consumed_frame.SystemRelativeTime().count();  // raw ticks from query performance counter
-     return capture_e::ok;
-@@ -229,6 +448,9 @@ namespace platf::dxgi {
+@@ -229,6 +373,9 @@ namespace platf::dxgi {
    }
  
    int wgc_capture_t::set_cursor_visible(bool x) {
@@ -4376,7 +4274,7 @@ index 490f10bf..183def24 100644
      try {
        if (capture_session.IsCursorCaptureEnabled() != x) {
          capture_session.IsCursorCaptureEnabled(x);
-@@ -344,3 +566,146 @@ namespace platf::dxgi {
+@@ -344,3 +491,146 @@ namespace platf::dxgi {
      return dup.release_frame();
    }
  }  // namespace platf::dxgi

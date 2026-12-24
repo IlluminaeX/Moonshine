@@ -17,8 +17,8 @@ function start() {
   if (worker) return worker;
   const w = new Worker(path.join(__dirname, 'tunnel-worker.js'));
   w.on('message', (m) => {
-    if (m.event === 'relay-wanted') {
-      events.emit('relay-wanted', m.id);
+    if (m.event === 'relay-wanted' || m.event === 'no-reply') {
+      events.emit(m.event, m.id);
       return;
     }
     if (m.event === 'closed') {

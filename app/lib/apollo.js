@@ -31,12 +31,6 @@ function readToken() {
   return '';
 }
 
-/** The current key, for the embedded web UI. Empty with a host engine too old to have one. */
-function webToken() {
-  token = readToken();
-  return token;
-}
-
 function request(method, path, body) {
   return new Promise((resolve, reject) => {
     const payload = body === undefined ? null : JSON.stringify(body);
@@ -63,7 +57,7 @@ function request(method, path, body) {
         resolve({ status: res.statusCode, headers: res.headers, json, text: data, raw });
       });
     });
-    req.on('timeout', () => req.destroy(new Error('Apollo did not respond')));
+    req.on('timeout', () => req.destroy(new Error('The host program didn’t respond')));
     req.on('error', reject);
     if (payload) req.write(payload);
     req.end();
@@ -83,7 +77,7 @@ async function ensureCredentials() {
     newUsername: user, newPassword: password, confirmNewPassword: password,
   });
   if (res.status !== 200) {
-    throw new Error('Apollo already has a login. Sign in once under Host → Apollo login.');
+    throw new Error('The host already has a login. Sign in once under Settings > Hosting.');
   }
   store.set('apolloUser', user);
   store.setSecret('apolloPassword', password);
@@ -92,7 +86,7 @@ async function ensureCredentials() {
 
 async function login(user, password) {
   const res = await request('POST', '/api/login', { username: user, password });
-  if (res.status !== 200) throw new Error('Apollo rejected the login');
+  if (res.status !== 200) throw new Error('The host didn’t accept that username and password');
   const cookie = [].concat(res.headers['set-cookie'] || []).find((c) => c.startsWith('auth='));
   authCookie = cookie.split(';')[0].slice('auth='.length);
   return authCookie;
@@ -129,7 +123,7 @@ async function apiResponse(method, path, body) {
     res = await request(method, path, body);
   }
   if (res.status !== 200) {
-    throw new Error((res.json && res.json.error) || `Apollo ${path} failed (${res.status})`);
+    throw new Error((res.json && res.json.error) || `The host program refused that (${path}, ${res.status})`);
   }
   return res;
 }
@@ -326,11 +320,6 @@ async function setWindowShare(hwnd) {
   return api('POST', '/api/moonshine/window-share', { hwnd: Number(hwnd) || 0 });
 }
 
-/** Give these devices' controllers the first player numbers, in this order. */
-async function setPlayerOrder(uuids) {
-  return api('POST', '/api/moonshine/player-order', { uuids });
-}
-
 async function decidePair(id, allow) {
   return api('POST', '/api/moonshine/decide-pair', { id, allow });
 }
@@ -408,8 +397,6 @@ async function restart() {
 }
 
 module.exports = {
-  API_PORT,
-  webToken,
   decidePair,
   decideInvite,
   decideFile,
@@ -418,7 +405,6 @@ module.exports = {
   shares,
   fileData,
   fileTaken,
-  setPlayerOrder,
   setPadOrder,
   windows,
   setWindowShare,
@@ -427,7 +413,6 @@ module.exports = {
   setService,
   setServiceQuiet,
   stopServiceOnExit,
-  ensureCredentials,
   setCredentials,
   getConfig,
   updateConfig,

@@ -2,6 +2,30 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.7.8",
+      "new": [
+        "The web page can now do voice calls and party voice, messages, game invites and friend profiles. You can also rename your PCs, test your speed and report a problem there.",
+        "Play on TV: start a PC on your TV, or join a party on it, from your PC or the web page.",
+        "On the phone and TV, your other devices are one row on the Friends tab. Tap it to see what each one is doing and send it files.",
+        "A TV that stays available while you use another app now shows Standby instead of Online.",
+        "With mouse access to a PC, your own mouse pointer is now used from the start and no longer fades. Games that hide the pointer still switch to game mouse.",
+        "Someone using Moonshine in a browser now shows as Web in your lists.",
+        "An update that loses its connection while downloading carries on where it stopped, and Moonshine takes less space."
+      ],
+      "fixes": [
+        "Phones, TVs and PCs that are off, asleep or closed no longer stay shown as online.",
+        "A PC no longer says Streaming or In a game after everyone has left.",
+        "A PC shows as hosting as soon as it is ready after you open Moonshine, and can no longer stay closed with Do not disturb off.",
+        "Dropping files and the Send file button work again.",
+        "Joining party voice or a call on the phone no longer closes the app.",
+        "Connections get through more often: if one relay address fails the next is tried, and a direct connection that gets no answer is replaced.",
+        "A stream carries on better when a PC changes networks.",
+        "The buttons on the Moonshine button’s panel react right away during a stream.",
+        "You no longer see private parties from people you blocked.",
+        "The call panel’s pictures and buttons are no longer squashed."
+      ]
+    },
+    {
       "version": "0.9.7.7",
       "new": [
         "Choosing a window to share now shows live pictures of every window, like Discord, when you open a party or invite a friend.",

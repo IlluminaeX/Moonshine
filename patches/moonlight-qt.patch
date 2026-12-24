@@ -587,7 +587,7 @@ index c119d155..ebddbde7 100644
  
                  CheckBox {
 diff --git a/app/gui/StreamSegue.qml b/app/gui/StreamSegue.qml
-index d7c0c5d1..83b60c38 100644
+index d7c0c5d1..1ca07fd9 100644
 --- a/app/gui/StreamSegue.qml
 +++ b/app/gui/StreamSegue.qml
 @@ -9,15 +9,18 @@ import SystemProperties 1.0
@@ -613,6 +613,15 @@ index d7c0c5d1..83b60c38 100644
      }
  
      function stageFailed(stage, errorCode, failingPorts)
+@@ -26,7 +29,7 @@ Item {
+         streamSegueErrorDialog.text = qsTr("Starting %1 failed: Error %2").arg(stage).arg(errorCode)
+ 
+         if (failingPorts) {
+-            streamSegueErrorDialog.text += "\n\n" + qsTr("Check your firewall and port forwarding rules for port(s): %1").arg(failingPorts)
++            streamSegueErrorDialog.text += "\n\n" + qsTr("The connection didn’t get through. Try again. If it keeps happening, send a problem report from both PCs (Settings → Help and repair). Ports: %1") /* Moonshine: no port forwarding is needed, so don't ask for it */.arg(failingPorts)
+         }
+     }
+ 
 @@ -34,9 +37,7 @@ Item {
      {
          // Hide the UI contents so the user doesn't
@@ -5648,7 +5657,7 @@ index b649971b..f79421b2 100644
          // Clear buttons down on this gamepad
          LiSendMultiControllerEvent(state->index, m_GamepadMask,
 diff --git a/app/streaming/input/input.cpp b/app/streaming/input/input.cpp
-index 2597f998..4fceaa9c 100644
+index 2597f998..ced77c37 100644
 --- a/app/streaming/input/input.cpp
 +++ b/app/streaming/input/input.cpp
 @@ -1,6 +1,7 @@
@@ -5720,17 +5729,33 @@ index 2597f998..4fceaa9c 100644
      // Release mouse cursor when another window is activated (e.g. by using ALT+TAB).
      // This lets user to interact with our window's title bar and with the buttons in it.
      // Doing this while the window is full-screen breaks the transition out of FS
-@@ -287,6 +321,9 @@ void SdlInputHandler::notifyFocusLost()
+@@ -280,6 +314,10 @@ void SdlInputHandler::notifyFocusLost()
+         setCaptureActive(false);
+     }
+ 
++    // Moonshine: behind another window the pointer must still be seen when it is over the stream
++    SDL_ShowCursor(SDL_ENABLE);
++    m_PointerFaded = false;
++
+     // Raise all keys that are currently pressed. If we don't do this, certain keys
+     // used in shortcuts that cause focus loss (such as Alt+Tab) may get stuck down.
+     raiseAllKeys();
+@@ -287,6 +325,14 @@ void SdlInputHandler::notifyFocusLost()
  
  void SdlInputHandler::notifyFocusGained()
  {
 +    m_HasFocus = true;
++    // Moonshine: back in front, the pointer is shown or hidden as the capture had it
++    if (m_FakeMouseCaptureActive && m_HostMouseAllowed) {
++        SDL_ShowCursor(m_MouseCursorCapturedVisibilityState);
++    }
++    m_LastMouseMove = SDL_GetTicks();
 +    updateKeyboardGrabState();
 +    sendGamepadsAgain();
  }
  
  bool SdlInputHandler::isCaptureActive()
-@@ -299,9 +336,234 @@ bool SdlInputHandler::isCaptureActive()
+@@ -299,9 +345,238 @@ bool SdlInputHandler::isCaptureActive()
      return m_FakeMouseCaptureActive;
  }
  
@@ -5738,12 +5763,14 @@ index 2597f998..4fceaa9c 100644
 +void SdlInputHandler::setMouseMode(bool absolute)
 +{
 +    bool wasCaptured = isCaptureActive();
++    m_Recapturing = true;
 +    setCaptureActive(false);
 +    m_AbsoluteMouseMode = absolute;
 +    m_MouseCursorCapturedVisibilityState = (!m_HostMouseAllowed || (absolute && !m_HostCursorCustom)) ? SDL_ENABLE : SDL_DISABLE; // no mouse permission: their own cursor always shows
 +    if (wasCaptured) {
 +        setCaptureActive(true);
 +    }
++    m_Recapturing = false;
 +}
 +
 +void SdlInputHandler::setHostCursorHidden(bool hidden)
@@ -5766,7 +5793,7 @@ index 2597f998..4fceaa9c 100644
 +void SdlInputHandler::setHostCursorCustom(bool custom)
 +{
 +    m_HostCursorCustom = custom;
-+    if (m_AbsoluteMouseMode && m_HostMouseAllowed && m_Window != nullptr && isCaptureActive()) {
++    if (m_AbsoluteMouseMode && m_HostMouseAllowed && m_HasFocus && m_Window != nullptr && isCaptureActive()) {
 +        m_MouseCursorCapturedVisibilityState = custom ? SDL_DISABLE : SDL_ENABLE;
 +        SDL_ShowCursor(m_MouseCursorCapturedVisibilityState);
 +    }
@@ -5837,6 +5864,7 @@ index 2597f998..4fceaa9c 100644
 +    // Let go of the mouse in the old way and take it again in the new one: the PC's own pointer with mouse
 +    // permission, the viewer's own pointer (fading after a while) without it
 +    bool captured = m_Window != nullptr && isCaptureActive();
++    m_Recapturing = true;
 +    if (captured) {
 +        setCaptureActive(false);
 +    }
@@ -5847,6 +5875,7 @@ index 2597f998..4fceaa9c 100644
 +    if (captured) {
 +        setCaptureActive(true);
 +    }
++    m_Recapturing = false;
 +    updateKeyboardGrabState();
 +}
 +
@@ -5854,7 +5883,7 @@ index 2597f998..4fceaa9c 100644
 +void SdlInputHandler::applyMoonshineControl()
 +{
 +    // Moonshine: the viewer's own pointer (no mouse permission) fades away after 5 s without moving
-+    if (!m_HostMouseAllowed && m_Window != nullptr && isCaptureActive() && !m_PointerFaded && m_LastMouseMove != 0 &&
++    if (!m_HostMouseAllowed && m_HasFocus && m_Window != nullptr && isCaptureActive() && !m_PointerFaded && m_LastMouseMove != 0 &&
 +        SDL_GetTicks() - m_LastMouseMove > 5000) {
 +        m_PointerFaded = true;
 +        SDL_ShowCursor(SDL_DISABLE);
@@ -5921,12 +5950,12 @@ index 2597f998..4fceaa9c 100644
 +            Session::s_ActiveSession->setMoonshineAdaptive(adaptive);
 +        }
 +    }
-+    if (absolute != m_AbsoluteMouseMode && m_Window != nullptr) {
-+        bool wasCaptured = isCaptureActive();
-+        setCaptureActive(false);
-+        m_AbsoluteMouseMode = absolute;
-+        if (wasCaptured) {
-+            setCaptureActive(true);
++    if (absolute != m_AbsoluteMouseMode) {
++        if (m_Window == nullptr) {
++            m_AbsoluteMouseMode = absolute; // read before the window exists: the stream then starts in this mode
++        }
++        else {
++            setMouseMode(absolute);
 +        }
 +    }
 +
@@ -5934,7 +5963,7 @@ index 2597f998..4fceaa9c 100644
 +    // PC's pointer to be in the picture. Moonshine hides that one, so the viewer's own pointer stays visible.
 +    // (Set every time: the mode may already have been absolute from the start.)
 +    m_MouseCursorCapturedVisibilityState = (!m_HostMouseAllowed || (m_AbsoluteMouseMode && !m_HostCursorCustom)) ? SDL_ENABLE : SDL_DISABLE;
-+    if (m_Window != nullptr && isCaptureActive()) {
++    if (m_HasFocus && m_Window != nullptr && isCaptureActive()) {
 +        SDL_ShowCursor(m_MouseCursorCapturedVisibilityState);
 +    }
 +}
@@ -5966,7 +5995,7 @@ index 2597f998..4fceaa9c 100644
      if (shouldGrab) {
          Uint32 windowFlags = SDL_GetWindowFlags(m_Window);
          if (m_CaptureSystemKeysMode == StreamingPreferences::CSK_FULLSCREEN &&
-@@ -352,7 +614,28 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
+@@ -352,11 +627,32 @@ bool SdlInputHandler::isSystemKeyCaptureActive()
  
  void SdlInputHandler::setCaptureActive(bool active)
  {
@@ -5980,7 +6009,7 @@ index 2597f998..4fceaa9c 100644
 +
 +    // Moonshine: tell Moonshine when the stream has the mouse back, so it can close its popup (see Escape in handleKeyEvent)
 +    static const bool escMenu = qEnvironmentVariableIsSet("MOONSHINE_ESC_MENU");
-+    if (escMenu && m_HostMouseAllowed) {
++    if (escMenu && m_HostMouseAllowed && !m_Recapturing) {
 +        if (active) {
 +            fprintf(stderr, "MOONSHINE_CAPTURE\n");
 +            fflush(stderr);
@@ -5996,8 +6025,13 @@ index 2597f998..4fceaa9c 100644
          // If we're in relative mode, try to activate SDL's relative mouse mode
          if (m_AbsoluteMouseMode || SDL_SetRelativeMouseMode(SDL_TRUE) < 0) {
              // Relative mouse mode didn't work or was disabled, so we'll just hide the cursor
+-            SDL_ShowCursor(m_MouseCursorCapturedVisibilityState);
++            SDL_ShowCursor(m_HasFocus ? m_MouseCursorCapturedVisibilityState : SDL_ENABLE);
+             m_FakeMouseCaptureActive = true;
+         }
+ 
 diff --git a/app/streaming/input/input.h b/app/streaming/input/input.h
-index 151c69c4..e1a7c390 100644
+index 151c69c4..873c8cfd 100644
 --- a/app/streaming/input/input.h
 +++ b/app/streaming/input/input.h
 @@ -5,6 +5,9 @@
@@ -6067,7 +6101,7 @@ index 151c69c4..e1a7c390 100644
      bool m_MultiController;
      bool m_GamepadMouse;
      bool m_SwapMouseButtons;
-@@ -220,6 +250,21 @@ private:
+@@ -220,6 +250,22 @@ private:
      GamepadState m_GamepadState[MAX_GAMEPADS];
      QSet<uint32_t> m_KeysDown;
      bool m_FakeMouseCaptureActive;
@@ -6076,6 +6110,7 @@ index 151c69c4..e1a7c390 100644
 +    unsigned int m_HostPerm = 0; // Moonshine: the permission bits last seen from the PC
 +    Uint32 m_LastMouseMove = 0; // Moonshine: when the viewer's own pointer last moved (it fades after 5 s)
 +    bool m_PointerFaded = false;
++    bool m_Recapturing = false; // Moonshine: capture let go and taken again by the player itself (not the viewer)
 +    bool m_HasFocus = true; // Moonshine: nothing reaches the host while the stream window isn't focused
 +    SDL_TimerID m_ControlTimer = 0; // Moonshine: polls MOONSHINE_CONTROL_FILE
 +    QByteArray m_LastControl;
@@ -6252,7 +6287,7 @@ index c5bd1fdd..76f75942 100644
          Uint32 fullscreenFlags = SDL_GetWindowFlags(m_Window) & SDL_WINDOW_FULLSCREEN_DESKTOP;
          m_PointerRegionLockActive = (fullscreenFlags == SDL_WINDOW_FULLSCREEN) ||
 diff --git a/app/streaming/session.cpp b/app/streaming/session.cpp
-index 40c1e59c..db61ce09 100644
+index 40c1e59c..863ef4d9 100644
 --- a/app/streaming/session.cpp
 +++ b/app/streaming/session.cpp
 @@ -1,9 +1,11 @@
@@ -6297,6 +6332,15 @@ index 40c1e59c..db61ce09 100644
      // Display the termination dialog if this was not intended
      switch (errorCode) {
      case ML_ERROR_GRACEFUL_TERMINATION:
+@@ -102,7 +127,7 @@ void Session::clConnectionTerminated(int errorCode)
+         SDL_assert(portFlags != 0);
+         LiStringifyPortFlags(portFlags, ", ", ports, sizeof(ports));
+         emit s_ActiveSession->displayLaunchError(tr("No video received from host.") + "\n\n"+
+-                                                 tr("Check your firewall and port forwarding rules for port(s): %1").arg(ports));
++                                                 tr("The connection didn’t get through. Try again. If it keeps happening, send a problem report from both PCs (Settings → Help and repair). Ports: %1") /* Moonshine */.arg(ports));
+         break;
+ 
+     case ML_ERROR_NO_VIDEO_FRAME:
 @@ -972,7 +997,7 @@ void Session::emitLaunchWarning(QString text)
  bool Session::validateLaunch(SDL_Window* testWindow)
  {

@@ -85,7 +85,7 @@ async function memberOk(party, user) {
 
 async function open(opts) {
   if (!service.signedIn()) throw new Error('Sign in first (the Friends tab).');
-  if ((await deps.apollo.serviceState()) !== 'running') throw new Error('Turn on hosting in the Host tab first.');
+  if ((await deps.apollo.serviceState()) !== 'running') throw new Error('Hosting isn’t on right now. Turn off Do not disturb, or wait a moment.');
   if (!deps.hub.isConnected()) throw new Error('Moonshine isn’t connected to its service right now. Try again in a moment.');
   const all = await deps.apollo.getApps().catch(() => ({ apps: [] }));
   const list = all.apps || [];
@@ -136,23 +136,32 @@ async function open(opts) {
 
 /** Unpair every device a party let in; a device that was already paired before gets its old settings back instead. */
 async function unpairGuests(only) {
-  const all = deps.store.get('partyDevices') || {};
-  for (const [uuid, rec] of Object.entries(all)) {
-    if (only && !only(rec)) continue;
+  const leaving = Object.entries(deps.store.get('partyDevices') || {}).filter(([, rec]) => !only || only(rec));
+  if (!leaving.length) return;
+  const clients = await deps.apollo.listClients().catch(() => null);
+  if (!clients) return; // the host isn't answering: they stay on the list and cleanUp tries again
+  for (const [uuid, rec] of leaving) {
     await deps.apollo.disconnectClient(uuid).catch(() => {});
-    if (rec.restore) {
-      const client = (await deps.apollo.listClients().catch(() => [])).find((c) => c.uuid === uuid);
-      if (client) await deps.apollo.updateClient(client, rec.restore).catch(() => {});
-    } else {
-      await deps.apollo.unpair(uuid).catch(() => {});
+    const client = clients.find((c) => c.uuid === uuid);
+    if (client) {
+      const done = rec.restore ? deps.apollo.updateClient(client, rec.restore) : deps.apollo.unpair(uuid);
+      if (!(await done.then(() => true, () => false))) continue;
+    }
+    if (!rec.restore) {
       const users = { ...deps.store.get('pairedDevices') };
       delete users[uuid];
       deps.store.set('pairedDevices', users);
     }
+    const all = { ...deps.store.get('partyDevices') };
     delete all[uuid];
+    deps.store.set('partyDevices', all);
   }
-  deps.store.set('partyDevices', all);
   notify('host:changed');
+}
+
+/** No party is open here, so anything still limited for one is left over from a quit or a crash. */
+async function cleanUp() {
+  if (!hosted && !opening) await unpairGuests();
 }
 
 /** A member who left, was removed or never got in loses the pairing they got. */
@@ -175,7 +184,7 @@ async function limitKnownMembers() {
   const clients = await deps.apollo.listClients().catch(() => []);
   for (const c of clients) {
     const user = inNow.get(String((owners[c.uuid] || {}).user || '').toLowerCase());
-    if (!user || known[c.uuid] || c.only_app === hosted.appUuid) continue;
+    if (!user || known[c.uuid]) continue;
     const limits = memberSettings(deps.P);
     const restore = { perm: c.perm, require_approval: c.require_approval, only_app: c.only_app || '' };
     deps.store.set('partyDevices', { ...(deps.store.get('partyDevices') || {}), [c.uuid]: { party: hosted.id, user, restore } });
@@ -400,5 +409,5 @@ async function shutdown() {
 
 module.exports = {
   init, state, parties, open, close, answer, kick, mute, localParty, localChat, join, leave, play, report, say,
-  memberOk, live, memberSettings, rememberDevice, onMessage, shutdown, hostedParty: () => hosted, stopWindowShare, changeWindow,
+  memberOk, live, memberSettings, rememberDevice, onMessage, shutdown, cleanUp, hostedParty: () => hosted, stopWindowShare, changeWindow,
 };

@@ -47,7 +47,7 @@ function readIdentity(uuid) {
 }
 
 const ERRORS = {
-  'not-allowed': (pc) => `${pc} doesn’t let this PC send files. On ${pc}, turn on “Upload files” for this device in Host → Devices.`,
+  'not-allowed': (pc) => `${pc} doesn’t recognise this PC any more. Pair with it again, then send the file.`,
   closed: (pc) => `Moonshine isn’t running on ${pc}, so nobody can accept the file.`,
   'no-space': (pc) => `${pc} doesn’t have enough free disk space for that file.`,
   busy: (pc) => `${pc} has too many files waiting. Try again in a minute.`,

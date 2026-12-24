@@ -175,8 +175,9 @@ class TurnClient extends EventEmitter {
       sock.once('error', done);
       sock.once(s.transport === 'tls' ? 'secureConnect' : 'connect', () => {
         sock.removeListener('error', done);
-        sock.on('error', () => this.lost('relay connection error'));
-        sock.on('close', () => this.lost('relay connection closed'));
+        // Only the connection in use can lose the relay: one that was tried and dropped closes late
+        sock.on('error', () => { if (this.sock === sock) this.lost('relay connection error'); });
+        sock.on('close', () => { if (this.sock === sock) this.lost('relay connection closed'); });
         sock.on('data', (d) => this.onBytes(d, false));
         this.sock = sock;
         this.sendWire = (b) => { if (!sock.destroyed) sock.write(b); };

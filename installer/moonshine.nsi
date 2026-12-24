@@ -627,6 +627,10 @@ Section "-Moonshine files" SEC_FILES
   RMDir /r "$INSTDIR\moonlight"
   RMDir /r "$INSTDIR\resources\app"
   RMDir /r "$INSTDIR\locales" ; older versions shipped every language
+  Delete "$INSTDIR\dxcompiler.dll" ; and Chromium's 3D parts, which are no longer shipped
+  Delete "$INSTDIR\dxil.dll"
+  Delete "$INSTDIR\vk_swiftshader.dll"
+  Delete "$INSTDIR\vk_swiftshader_icd.json"
   nsExec::ExecToLog /TIMEOUT=180000 'robocopy "$INSTDIR\update-stage" "$INSTDIR" /E /MOVE /R:5 /W:1 /NFL /NDL /NJH /NJS /NP'
   Pop $0
   ; robocopy: 0 to 7 means it copied (8 or more is a failure)

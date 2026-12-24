@@ -4,7 +4,6 @@ const invoke = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
 const listen = (channel) => (cb) => ipcRenderer.on(channel, (_e, payload) => cb(payload));
 
 contextBridge.exposeInMainWorld('moonshine', {
-  refocus: () => ipcRenderer.send('app:refocus'),
   whatsNew: invoke('app:whatsNew'),
   whatsNewSeen: invoke('app:whatsNewSeen'),
   share: {
@@ -13,7 +12,6 @@ contextBridge.exposeInMainWorld('moonshine', {
   },
   host: {
     status: invoke('host:status'),
-    setService: invoke('host:setService'),
     wake: invoke('host:wake'),
     login: invoke('host:login'),
     setAudio: invoke('host:setAudio'),
@@ -27,7 +25,6 @@ contextBridge.exposeInMainWorld('moonshine', {
     setBandwidth: invoke('host:setBandwidth'),
     getMinFps: invoke('host:getMinFps'),
     setMinFps: invoke('host:setMinFps'),
-    setPlayerOrder: invoke('host:setPlayerOrder'),
     setPadOrder: invoke('host:setPadOrder'),
     unpair: invoke('host:unpair'),
     setNewDevicePerm: invoke('host:setNewDevicePerm'),
@@ -47,11 +44,6 @@ contextBridge.exposeInMainWorld('moonshine', {
     restart: invoke('apollo:restart'),
     browse: invoke('apollo:browse'),
     resetDisplay: invoke('apollo:resetDisplay'),
-  },
-  webui: {
-    show: invoke('webui:show'),
-    hide: invoke('webui:hide'),
-    reload: invoke('webui:reload'),
   },
   speed: {
     test: invoke('speed:test'),
@@ -120,7 +112,6 @@ contextBridge.exposeInMainWorld('moonshine', {
     onChat: listen('arcade:chat'),
   },
   invites: {
-    list: invoke('invites:list'),
     create: invoke('invites:create'),
     copy: invoke('invites:copy'),
     revoke: invoke('invites:revoke'),
@@ -169,6 +160,7 @@ contextBridge.exposeInMainWorld('moonshine', {
   setStartTab: invoke('app:setStartTab'),
   sendProblem: invoke('app:sendProblem'),
   wakePc: invoke('pc:wake'),
+  playOnTv: invoke('pc:playOnTv'),
   files: {
     list: invoke('files:list'),
     send: invoke('files:send'),
@@ -180,7 +172,8 @@ contextBridge.exposeInMainWorld('moonshine', {
     clear: invoke('files:clear'),
     onChanged: listen('files:changed'),
     /** Paths of files dropped on the page (File objects don't carry them any more). */
-    pathsOf: (fileList) => [...fileList].map((f) => webUtils.getPathForFile(f)).filter(Boolean),
+    // Pass a plain array ([...files]): a FileList does not survive the trip from the page to here
+    pathsOf: (files) => files.map((f) => webUtils.getPathForFile(f)).filter(Boolean),
   },
   updates: {
     get: invoke('update:get'),

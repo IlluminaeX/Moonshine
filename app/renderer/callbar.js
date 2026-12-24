@@ -76,7 +76,7 @@
         ...call.people.map((p) => personRow(p, false)));
       for (const name of call.ringing) children.push(el('div', { className: 'call-person dim' }, el('div', { className: 'call-name', textContent: `Calling ${name}…` })));
       const controls = el('div', { className: 'call-controls' },
-        button(call.muted ? 'Unmute' : 'Mute', 'Ctrl+Shift+M', () => calls.mute(!call.muted), call.muted ? 'small' : 'secondary small'),
+        button(call.muted ? 'Unmute' : 'Mute', calls.muteHint ?? 'Ctrl+Shift+M', () => calls.mute(!call.muted), call.muted ? 'small' : 'secondary small'),
         button(call.deafened ? 'Undeafen' : 'Deafen', 'Stop hearing everyone (this also mutes you)', () => calls.deafen(!call.deafened), call.deafened ? 'small' : 'secondary small'));
       if (call.kind === 'friend' && call.people.length + call.ringing.length < 9) {
         const friends = addable();
@@ -110,7 +110,7 @@
   };
   /** The Join voice button follows the call, without redrawing the whole party. */
   function updatePartyVoice() {
-    const old = document.querySelector('#arcade-party [data-voice]');
+    const old = document.querySelector('[data-voice]');
     if (old) old.replaceWith(partyVoice());
   }
 
@@ -156,17 +156,19 @@
 
   async function loadVoice() {
     const [s, d] = await Promise.all([calls.getSettings(), calls.devices()]);
-    fill($('#voice-mic'), d.inputs, s.mic, 'Windows default');
-    fill($('#voice-speaker'), d.outputs, s.speaker, 'Windows default');
+    fill($('#voice-mic'), d.inputs, s.mic, calls.defaultName || 'Windows default');
+    fill($('#voice-speaker'), d.outputs, s.speaker, calls.defaultName || 'Windows default');
     $('#voice-noise').checked = s.noise;
+    if (!$('#voice-mutekey')) return; // the browser page has neither
     $('#voice-mutekey').checked = s.muteKey;
     $('#voice-streambutton').checked = s.streamButton;
   }
+  window.callUi.loadVoice = () => loadVoice().catch(() => {});
   $('#voice-mic').addEventListener('change', (e) => save({ mic: e.target.value }));
   $('#voice-speaker').addEventListener('change', (e) => save({ speaker: e.target.value }));
   $('#voice-noise').addEventListener('change', (e) => save({ noise: e.target.checked }));
-  $('#voice-mutekey').addEventListener('change', (e) => save({ muteKey: e.target.checked }));
-  $('#voice-streambutton').addEventListener('change', (e) => save({ streamButton: e.target.checked }));
+  $('#voice-mutekey')?.addEventListener('change', (e) => save({ muteKey: e.target.checked }));
+  $('#voice-streambutton')?.addEventListener('change', (e) => save({ streamButton: e.target.checked }));
   $('#voice-test').addEventListener('click', async () => {
     if (testing) { stopTest(); return; }
     testing = true;

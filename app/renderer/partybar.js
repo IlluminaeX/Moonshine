@@ -2,6 +2,7 @@ const $ = (sel) => document.querySelector(sel);
 let state = null;
 let confirmLeave = false;
 let seen = 0; // messages read before the bar was minimised
+let sleepTimer = 0; // dims the bar a while after the last news
 
 function paintLog(messages) {
   const log = $('#pb-log');
@@ -44,10 +45,7 @@ function paintPeople() {
   }));
 }
 
-function setMinimized(on) {
-  document.body.classList.toggle('pb-min', on);
-  $('#pb-min').title = 'Shrink to a small circle';
-}
+const setMinimized = (on) => document.body.classList.toggle('pb-min', on);
 
 function toggleMinimized() {
   const on = !document.body.classList.contains('pb-min');
@@ -69,8 +67,8 @@ window.moonshineBar.onState((s) => {
   paintLog(s.messages || []);
   if (!$('#pb-people-list').classList.contains('hidden')) paintPeople();
   document.body.classList.add('pb-awake');
-  clearTimeout(window.pbSleep);
-  window.pbSleep = setTimeout(() => document.body.classList.remove('pb-awake'), 8000);
+  clearTimeout(sleepTimer);
+  sleepTimer = setTimeout(() => document.body.classList.remove('pb-awake'), 8000);
 });
 
 $('#pb-people').addEventListener('click', () => {

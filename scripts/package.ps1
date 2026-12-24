@@ -18,6 +18,10 @@ Remove-Item (Join-Path $moonshine 'resources\default_app.asar') -ErrorAction Sil
 # Moonshine is English-only, so keep only Chromium's English texts (about 40 MB less); other
 # Windows languages fall back to English for the few built-in texts such as the right-click menu.
 Get-ChildItem (Join-Path $moonshine 'locales') -Filter '*.pak' | Where-Object Name -ne 'en-US.pak' | Remove-Item
+# Moonshine draws no 3D graphics, so Chromium's shader compiler for web 3D and its software 3D renderer aren't needed.
+foreach ($unused in 'dxcompiler.dll', 'dxil.dll', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json') {
+    Remove-Item (Join-Path $moonshine $unused) -ErrorAction SilentlyContinue
+}
 
 # Give Moonshine.exe its own icon and name, so shortcuts, the taskbar and Task Manager don't show Electron's.
 $version = (Get-Content (Join-Path $root 'app\package.json') -Raw | ConvertFrom-Json).version
@@ -59,6 +63,12 @@ if (Test-Path (Join-Path $ownPlayer 'Moonlight.exe')) {
 } else {
     Write-Host 'Stream player (vendor\moonlight)'
     Copy-Item -Recurse (Join-Path $root 'vendor\moonlight') $moonlight
+}
+# The player only uses the Material look (on top of Basic), so Qt's other looks stay out.
+foreach ($look in 'FluentWinUI3', 'Fusion', 'Imagine', 'Universal', 'Windows') {
+    foreach ($path in "Qt6QuickControls2$look.dll", "Qt6QuickControls2${look}StyleImpl.dll", "qml\QtQuick\Controls\$look") {
+        Remove-Item -Recurse (Join-Path $moonlight $path) -ErrorAction SilentlyContinue
+    }
 }
 # Installed system-wide it must not run in portable mode (Program Files isn't writable).
 Remove-Item (Join-Path $moonlight 'portable.dat') -ErrorAction SilentlyContinue

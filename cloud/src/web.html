@@ -27,7 +27,7 @@
 /*__APP_CSS__*/
 
   /* ---- Only in the browser: the PC app's own look is above, this fits it to a page ---- */
-  :root { --card: var(--surface-solid); --card2: var(--surface-2); --line: var(--border-strong); --pink: var(--accent-bright); --good: var(--ok); }
+  :root { --line: var(--border-strong); }
   html, body { height: 100%; }
   body { padding-top: 0; height: 100vh; height: 100dvh; overflow: hidden; }
   body:not(.prompt)::before { inset: 0; }
@@ -64,7 +64,7 @@
   }
 
   /* The player */
-  #player { position: fixed; inset: 0; background: #000; }
+  #player { position: fixed; inset: 0; background: #000; z-index: 200; }
   #screen { position: absolute; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; outline: none; }
   #screen.nocursor { cursor: none; }
   #video { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; background: #000; }
@@ -89,8 +89,14 @@
   #touchpad .sm { width: 56px; height: 34px; border-radius: 12px; font-size: 13px; }
   #touchpad .stick { width: 124px; height: 124px; border-radius: 50%; }
   #touchpad .knob { width: 54px; height: 54px; border-radius: 50%; background: rgba(232, 224, 234, .55); pointer-events: none; }
+  /* The call bar: over the game it shows only with the player's own bar, or while someone is calling */
+  .call-bar { left: 228px; z-index: 210; }
+  #player.hidden ~ .call-bar { z-index: 9; }
+  #player:not(.hidden) ~ .call-bar { left: 16px; }
+  #player:not(.hidden):has(#bar.faded) ~ .call-bar:not(:has(.call-ring)) { display: none; }
+  @media (max-width: 960px) { .call-bar { left: 16px; } }
+  @media (max-width: 600px) { .call-bar { left: 12px; right: 12px; width: auto; bottom: calc(76px + env(safe-area-inset-bottom)); } }
   #tapsound { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4; }
-  #player { z-index: 200; }
 </style>
 </head>
 <body>
@@ -197,6 +203,7 @@
         <nav id="settingsNav" class="section-list" aria-label="Settings sections">
           <div class="nav-group">Moonshine</div>
           <button type="button" data-pane="streaming">Streaming</button>
+          <button type="button" data-pane="voice">Voice</button>
           <button type="button" data-pane="account">Account</button>
           <div class="nav-group">Support</div>
           <button type="button" data-pane="help">Help</button>
@@ -234,7 +241,32 @@
                 </select>
               </label>
             </div>
+            <div class="panel">
+              <div class="help-row">
+                <div><div class="help-title">Speed test</div><p id="speedResult" class="hint">Measures your download speed for a few seconds and suggests a bitrate.</p></div>
+                <button id="speedBtn" class="secondary">Test my speed</button>
+              </div>
+            </div>
             <p class="hint">Lower these if the picture stutters. Works best in Chrome or Edge. Controllers work too: press a button on yours once the game is showing.</p>
+          </div>
+
+          <div class="pane hidden" data-pane="voice">
+            <h2 class="settings-heading">Voice</h2>
+            <p class="hint">For calls with friends and the voice chat of a party. Your browser asks before Moonshine can use your microphone.</p>
+            <div class="panel voice-panel">
+              <div class="grid-form">
+                <label>Microphone <select id="voice-mic"></select></label>
+                <label>Speaker <select id="voice-speaker"></select></label>
+              </div>
+              <div class="voice-test">
+                <button type="button" id="voice-test" class="secondary">Test microphone</button>
+                <div class="voice-meter"><div id="voice-meter-fill"></div></div>
+              </div>
+              <p class="hint">Speak and the bar should move.</p>
+              <div class="toggles">
+                <label class="check"><input type="checkbox" id="voice-noise"> Reduce background noise from my microphone</label>
+              </div>
+            </div>
           </div>
 
           <div class="pane hidden" data-pane="account">
@@ -268,6 +300,10 @@
                 <div><div class="help-title">What this browser can do</div><p class="hint">Shows whether this browser can play video, sound and controllers. Handy if a stream won’t start.</p></div>
                 <a class="button secondary" href="#probe">Check</a>
               </div>
+              <div class="help-row">
+                <div><div class="help-title">Report a problem</div><p class="hint">Something didn’t work? Tell us what happened.</p></div>
+                <button id="problemBtn" class="secondary">Report</button>
+              </div>
             </div>
           </div>
         </div>
@@ -300,6 +336,7 @@
   <button id="tapsound" class="main hidden">Tap for sound</button>
 </section>
 
+<div id="call-bar" class="call-bar hidden" aria-live="polite"></div>
 <div id="toast" class="toast" role="status"></div>
 
 <!-- Friend requests (the Requests button on the Friends tab) -->
@@ -311,12 +348,52 @@
   </div>
 </div>
 
-<!-- A friend's nickname -->
+<!-- Quick messages with one friend -->
+<div id="chatDialog" class="overlay hidden">
+  <form id="chatForm" class="dialog chat">
+    <div class="chat-head">
+      <div>
+        <h2 id="chatTitle"></h2>
+        <div id="chatStatus" class="hint"></div>
+      </div>
+      <button type="button" id="chatClose" class="secondary icon" aria-label="Close">✕</button>
+    </div>
+    <div id="chatLog" class="chat-log"></div>
+    <div id="chatQuick" class="chat-quick"></div>
+    <div class="chat-send">
+      <input id="chatInput" maxlength="200" placeholder="Write a message…" autocomplete="off">
+      <button type="submit" id="chatSend">Send</button>
+    </div>
+  </form>
+</div>
+
+<!-- A friend's profile -->
+<div id="profileDialog" class="overlay hidden">
+  <div class="dialog profile-dialog">
+    <button type="button" id="profileClose" class="dialog-x" aria-label="Close">✕</button>
+    <div id="profileBody"></div>
+  </div>
+</div>
+
+<!-- Report a problem -->
+<div id="problemDialog" class="overlay hidden">
+  <form id="problemForm" class="dialog">
+    <h2>Report a problem</h2>
+    <p class="hint">What happened? Moonshine adds which browser this is and the last errors it showed. Please don’t put passwords in the note.</p>
+    <textarea id="problemNote" rows="5" maxlength="1000" placeholder="For example: the stream froze after a few minutes" required></textarea>
+    <div class="actions end">
+      <button type="button" id="problemCancel" class="secondary">Cancel</button>
+      <button type="submit" id="problemSend">Send</button>
+    </div>
+  </form>
+</div>
+
+<!-- A name only you see: a friend's nickname, or one of your PCs -->
 <div id="nickDialog" class="overlay hidden">
   <form id="nickForm" class="dialog">
-    <h2>Nickname</h2>
+    <h2 id="nickTitle"></h2>
     <p id="nickHint" class="hint"></p>
-    <input id="nickInput" maxlength="32" placeholder="Nickname" autocomplete="off">
+    <input id="nickInput" autocomplete="off">
     <div class="actions end">
       <button type="button" id="nickCancel" class="secondary">Cancel</button>
       <button type="submit" id="nickSave">Save</button>
@@ -357,9 +434,9 @@
   const local = keep('localStorage');
   const tab = keep('sessionStorage');
 
-  /** "0.10.0" vs "0.9.2", like the service. */
   const SHORT_SITE = 'moonshine-stream.pages.dev'; // the short address that passes everything on to this service
 
+  /** "0.10.0" vs "0.9.2", like the service. */
   function compareVersions(a, b) {
     const p = (v) => String(v || '0').split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
     const x = p(a); const y = p(b);
@@ -427,8 +504,13 @@
   };
 
   async function signOutNow() {
+    calls.shutdown();
+    closeLink();
+    closeMessages();
     try { await api('/auth/signout', {}); } catch { /* gone anyway */ }
     forgetLogin();
+    friendsData = null;
+    for (const k of Object.keys(unread)) delete unread[k];
     accountView = requestsView = friendsView = partyView = '';
     shownCards.clear();
     $('friends').replaceChildren();
@@ -443,13 +525,24 @@
     return node;
   }
 
+/*__APP_SHARED__*/
+
+  const recent = []; // the last messages shown, for a problem report
   let toastTimer = 0;
   function toast(message) {
+    recent.push(`${new Date().toISOString().slice(11, 19)} ${message}`);
+    if (recent.length > 60) recent.shift();
     const t = $('toast');
     t.textContent = message;
     t.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.remove('show'), 4000);
+  }
+
+  /** The same for an icon button: greyed out while it works. */
+  async function busyIcon(button, fn) {
+    button.disabled = true;
+    try { await fn(); } catch (err) { toast(err.message); } finally { button.disabled = false; }
   }
 
   async function busy(button, label, fn) {
@@ -467,12 +560,16 @@
   }
 
   /** Moonshine's own "are you sure?" box. Resolves true on the red button. */
-  function askConfirm(text, okLabel = 'OK') {
+  let confirmOpen = null; // closes the question on screen, answering no
+  function askConfirm(text, okLabel = 'OK', cancelLabel = 'Cancel') {
+    if (confirmOpen) confirmOpen(false);
     return new Promise((resolve) => {
       const box = $('confirmDialog');
       $('confirmText').textContent = text;
       $('confirmOk').textContent = okLabel;
-      const done = (answer) => {
+      $('confirmCancel').textContent = cancelLabel;
+      const done = confirmOpen = (answer) => {
+        confirmOpen = null;
         box.classList.add('hidden');
         document.removeEventListener('keydown', onKey, true);
         resolve(answer);
@@ -587,8 +684,9 @@
 
   function notHostingLabel(account) {
     if (account.dnd) return 'Do not disturb';
-    const kinds = new Set((account.phones || []).map((p) => (p.kind === 'tv' ? 'TV' : 'mobile')));
-    return kinds.size ? `Online (${['mobile', 'TV'].filter((k) => kinds.has(k)).join('+')})` : 'Online (not hosting)';
+    const kinds = new Set((account.phones || []).filter((p) => !p.idle).map((p) => (p.kind === 'tv' ? 'TV' : 'mobile')));
+    if (account.web) kinds.add('web');
+    return kinds.size ? `Online (${['mobile', 'TV', 'web'].filter((k) => kinds.has(k)).join('+')})` : 'Online (not hosting)';
   }
 
   /** What a PC's row says, and whether this browser can play it now. */
@@ -603,7 +701,7 @@
   }
 
   /** One PC in a person's card: just its name (the card already says whose it is). */
-  function pcRow(pc, name) {
+  function pcRow(pc, name, own) {
     const status = pcStatus(pc);
     const label = el('div', { className: 'friend-pc-name static', textContent: name });
     label.prepend(el('span', { className: `dot ${status.dot}` }));
@@ -614,7 +712,46 @@
       play.addEventListener('click', () => startPlay({ device: pc.device, label: name }));
       row.append(play);
     }
+    if (pc.online && pc.hosting && pc.hostUuid) row.append(...tvButtons(`Play ${name}`, { hostUuid: pc.hostUuid, host: name }));
+    if (own && pc.hostUuid) {
+      const rename = el('button', { type: 'button', className: 'link-button neutral', textContent: 'Rename', title: 'A name only you see for this PC' });
+      rename.addEventListener('click', () => openRename({
+        title: 'Rename this PC', hint: `Only you see it. Leave it empty to show ${pc.name} again.`, value: name === pc.name ? '' : name, max: 40,
+        save: (value) => api('/pcnames', { hostUuid: pc.hostUuid, name: value }),
+      }));
+      row.append(rename);
+    }
     return row;
+  }
+
+  /** "Play on TV": one button for each of your own TVs that is on (or on standby). */
+  function tvButtons(what, body) {
+    const tvs = ((friendsData && friendsData.minePhones) || []).filter((d) => d.kind === 'tv' && !d.offline);
+    return tvs.map((tv) => {
+      const name = tv.name || 'your TV';
+      const b = iconButton('tv', `${what} on ${name}`, () => busyIcon(b, async () => {
+        await api('/me/play-on', { ...body, device: tv.device });
+        toast(`Sent to ${name}.`);
+      }));
+      return b;
+    });
+  }
+
+  /** Your own phone or TV, or a friend's: what it is doing. */
+  function deviceRow(d) {
+    const state = d.offline ? 'Offline' : d.dnd ? 'Do not disturb' : d.idle ? 'Standby' : 'Online';
+    const label = el('div', { className: 'friend-pc-name static', textContent: d.name || (d.kind === 'tv' ? 'TV' : 'Phone') });
+    label.prepend(el('span', { className: `dot ${d.offline ? '' : d.dnd || d.idle ? 'busy' : 'online'}` }));
+    return el('div', { className: 'friend-pc' },
+      el('div', { className: 'friend-pc-text' }, label, el('div', { className: 'friend-pc-status', textContent: `${d.kind === 'tv' ? 'TV' : 'Phone'} · ${state}` })));
+  }
+
+  /** Moonshine open in a browser: one row however many browsers are open. */
+  function webRow() {
+    const label = el('div', { className: 'friend-pc-name static', textContent: 'Web' });
+    label.prepend(el('span', { className: 'dot online' }));
+    return el('div', { className: 'friend-pc' },
+      el('div', { className: 'friend-pc-text' }, label, el('div', { className: 'friend-pc-status', textContent: 'Moonshine in a browser' })));
   }
 
   async function loadFriends() {
@@ -628,16 +765,24 @@
       if (currentTab === 'friends' && onHome()) listTimer = setTimeout(loadFriends, 15000);
       return;
     }
+    if (!auth) return; // signed out meanwhile
     friendsData = data;
     renderAccount(data.me || {});
     renderRequests(data.friends || []);
     renderFriends(data);
-    if (currentTab === 'friends' && onHome()) listTimer = setTimeout(loadFriends, 15000);
+    clearTimeout(listTimer);
+    // With the live link up, changes are pushed here as they happen
+    if (currentTab === 'friends' && onHome()) listTimer = setTimeout(loadFriends, link.up ? 60000 : 15000);
   }
+  // Keeps this browser listed as online on your other devices and friends' lists while the page is open
+  setInterval(() => { if (auth && !auth.guest) api('/me').catch(() => {}); }, 60000);
   $('requestsBtn').onclick = () => $('requestsDialog').classList.remove('hidden');
   $('requestsClose').onclick = () => $('requestsDialog').classList.add('hidden');
   $('requestsDialog').onclick = (e) => { if (e.target.id === 'requestsDialog') $('requestsDialog').classList.add('hidden'); };
-  $('refreshFriends').onclick = () => busy($('refreshFriends'), 'Refreshing…', loadFriends);
+  $('refreshFriends').onclick = () => busy($('refreshFriends'), 'Refreshing…', async () => {
+    await api('/friends/check', {}).catch(() => {}); // devices that don't answer show offline
+    await loadFriends();
+  });
 
   /** Your account: pick a username first, then add friends by theirs (the PC app's account card). */
   function renderAccount(me) {
@@ -724,14 +869,15 @@
   }
 
   function renderFriends(data) {
-    const view = JSON.stringify([data.friends, data.mine, data.names, data.me]);
+    const view = JSON.stringify([data.friends, data.mine, data.minePhones, data.mineWeb, data.names, data.me, unread, calls.inCall()]);
     if (view === friendsView) return;
     friendsView = view;
     const names = data.names || {};
     const me = data.me || {};
     // One card per friend, and one for your own PCs; friends online first, your PCs after them (as in the PC app)
     const cards = (data.friends || []).filter((f) => f.status === 'accepted').map((f) => ({ key: f.username, account: f, pcs: f.pcs || [] }));
-    if ((data.mine || []).length) cards.push({ key: 'me', pcs: data.mine });
+    const myPhones = data.minePhones || [];
+    if ((data.mine || []).length || myPhones.length || data.mineWeb) cards.push({ key: 'me', pcs: data.mine || [] });
     const rank = (c) => (!c.account ? 2 : c.account.online || c.pcs.some((p) => p.online) ? 0 : 1);
     cards.sort((a, b) => (rank(a) - rank(b)) || a.key.localeCompare(b.key));
     if (!cards.length) {
@@ -743,8 +889,8 @@
       const list = [...c.pcs].sort((a, b) => (b.online - a.online) || String(a.name || '').localeCompare(String(b.name || '')));
       const online = list.some((p) => p.online);
       const playing = list.find((p) => p.online && p.game);
-      const title = acc ? acc.nickname || acc.username : 'Your PCs';
-      const summary = !acc ? `${list.filter((p) => p.online).length} of ${list.length} online`
+      const title = acc ? acc.nickname || acc.username : list.length ? 'Your PCs' : 'Your devices';
+      const summary = !acc ? !list.length ? 'Your phones, TVs and browsers' : `${list.filter((p) => p.online).length} of ${list.length} online`
         : !online ? (acc.online ? notHostingLabel(acc) : 'Offline')
         : playing ? `Playing ${gameLabel(playing.game)}`
         : list.some((p) => p.guests > 0) ? 'Hosting' : list.some((p) => p.busy) ? 'In a game' : 'Online';
@@ -752,12 +898,22 @@
       if (acc && acc.nickname) name.append(el('span', { className: 'friend-handle', textContent: acc.username }));
       const photo = acc ? (acc.avatar ? { user: acc.username, version: acc.avatar } : null) : (me.avatar ? { user: me.username, version: me.avatar } : null);
       const ring = !acc ? '' : acc.dnd && acc.online ? 'dnd' : acc.online ? 'online' : 'offline';
-      const parts = [el('div', { className: 'friend-head' },
-        avatarFor(c.key, title, photo, ring, Boolean(acc && acc.online && !online && (acc.phones || []).length)),
-        el('div', { className: 'friend-head-text' }, name, el('div', { className: 'friend-summary', textContent: summary })))];
+      const head = el('div', { className: 'friend-head' },
+        avatarFor(c.key, title, photo, ring, Boolean(acc && acc.online && !online && (acc.phones || []).some((p) => !p.idle))),
+        el('div', { className: 'friend-head-text' }, name, el('div', { className: 'friend-summary', textContent: summary })));
+      const parts = [head];
       if (acc) {
+        const message = iconButton('message', `Send ${title} a quick message`, () => openMessages(acc.username));
+        if (unread[acc.username]) message.append(el('span', { className: 'unread-count', textContent: String(unread[acc.username]) }));
+        const callButton = callUi.friendButton(acc, title);
+        head.append(el('div', { className: 'friend-head-buttons' }, ...(callButton ? [callButton] : []), message));
+        const profile = el('button', { type: 'button', className: 'link-button neutral', textContent: 'Profile', title: `What ${title} plays` });
+        profile.addEventListener('click', () => openProfile(acc.username, title, photo));
         const nick = el('button', { type: 'button', className: 'link-button neutral', textContent: 'Nickname', title: 'A name only you see for this friend' });
-        nick.addEventListener('click', () => openNickname(acc.username, acc.nickname || ''));
+        nick.addEventListener('click', () => openRename({
+          title: 'Nickname', hint: `Only you see it. Leave it empty to show ${acc.username} again.`, value: acc.nickname || '', max: 32,
+          save: (nickname) => api('/friends/nickname', { username: acc.username, nickname }),
+        }));
         const remove = el('button', { type: 'button', className: 'link-button remove', textContent: 'Remove', title: `Stop being friends with ${acc.username}` });
         remove.addEventListener('click', async () => {
           if (!(await askConfirm(`Are you sure you want to remove ${acc.username} from your friends list?`, 'Remove'))) return;
@@ -766,11 +922,14 @@
             await loadFriends();
           });
         });
-        parts.push(el('div', { className: 'friend-actions' }, nick, remove));
+        parts.push(el('div', { className: 'friend-actions' }, nick, profile, remove));
       }
-      parts.push(list.length
-        ? el('div', { className: 'friend-pcs' }, ...list.map((pc) => pcRow(pc, names[pc.hostUuid] || pc.name)))
-        : el('div', { className: 'friend-summary', textContent: 'No PCs with Moonshine open yet.' }));
+      const rows = list.map((pc) => pcRow(pc, names[pc.hostUuid] || pc.name, !acc));
+      rows.push(...((acc ? acc.phones : myPhones) || []).map(deviceRow));
+      if (acc ? acc.web : data.mineWeb) rows.push(webRow());
+      parts.push(rows.length
+        ? el('div', { className: 'friend-pcs' }, ...rows)
+        : el('div', { className: 'friend-summary', textContent: 'No devices with Moonshine open yet.' }));
       const card = el('div', { className: `friend${online || (acc && acc.online) ? '' : ' away'}` }, ...parts);
       if (shownCards.has(c.key)) card.style.animation = 'none';
       shownCards.add(c.key);
@@ -778,11 +937,14 @@
     }));
   }
 
-  let nicknameFor = '';
-  function openNickname(username, nickname) {
-    nicknameFor = username;
-    $('nickHint').textContent = `Only you see it. Leave it empty to show ${username} again.`;
-    $('nickInput').value = nickname;
+  let saveName = null;
+  /** Ask for a name only you see. `save` sends it. */
+  function openRename({ title, hint, value, max, save }) {
+    saveName = save;
+    $('nickTitle').textContent = title;
+    $('nickHint').textContent = hint;
+    $('nickInput').maxLength = max;
+    $('nickInput').value = value;
     $('nickDialog').classList.remove('hidden');
     $('nickInput').focus();
     $('nickInput').select();
@@ -791,14 +953,309 @@
   $('nickForm').onsubmit = (e) => {
     e.preventDefault();
     busy($('nickSave'), 'Saving…', async () => {
-      await api('/friends/nickname', { username: nicknameFor, nickname: $('nickInput').value.trim() });
+      await saveName($('nickInput').value.trim());
       $('nickDialog').classList.add('hidden');
       await loadFriends();
     });
   };
 
-  // ---- Arcade: parties to join -----------------------------------------------------------------------------------
+  async function openProfile(username, title, photo) {
+    const head = el('div', { className: 'profile-head' }, avatarFor(username, title, photo),
+      el('div', { className: 'profile-name', textContent: title }),
+      ...(title !== username ? [el('div', { className: 'profile-handle', textContent: username })] : []));
+    $('profileBody').replaceChildren(head, el('p', { className: 'hint', textContent: 'Loading…' }));
+    $('profileDialog').classList.remove('hidden');
+    try {
+      $('profileBody').replaceChildren(head, ...profileSections(await api(`/friends/profile?username=${encodeURIComponent(username)}`)));
+    } catch (err) {
+      $('profileBody').replaceChildren(head, el('p', { className: 'hint', textContent: err.message }));
+    }
+  }
+  $('profileClose').onclick = () => $('profileDialog').classList.add('hidden');
+
+  // ---- Quick messages (kept in this browser, the last few per friend) ------------------------------------------
+  const MESSAGES_KEPT = 50;
+  const unread = {}; // username -> how many came in since you last looked
+  let messagesWith = '';
+  const messagesKey = (username) => `moonshine-messages:${(friendsData && friendsData.me && friendsData.me.username) || ''}:${username}`;
+
+  function messagesOf(username) {
+    try { return JSON.parse(local.get(messagesKey(username)) || '[]'); } catch { return []; }
+  }
+
+  function rememberMessage(username, entry) {
+    local.set(messagesKey(username), JSON.stringify([...messagesOf(username), entry].slice(-MESSAGES_KEPT)));
+    if (username === messagesWith) paintMessages();
+  }
+
+  function paintMessages() {
+    const list = messagesOf(messagesWith);
+    $('chatLog').replaceChildren(...(list.length ? list.map(chatBubble)
+      : [el('div', { className: 'chat-empty', textContent: 'No messages yet. Say hi, or pick a quick message below.' })]));
+    $('chatLog').scrollTop = $('chatLog').scrollHeight;
+  }
+
+  const friendCalled = (username) => ((friendsData && friendsData.friends) || []).find((f) => f.username === username);
+  const nameOf = (username) => { const f = friendCalled(username); return (f && f.nickname) || username; };
+
+  function openMessages(username) {
+    messagesWith = username;
+    delete unread[username];
+    const f = friendCalled(username);
+    $('chatTitle').textContent = nameOf(username);
+    $('chatStatus').textContent = f && f.online ? 'Online · messages arrive at once' : 'Offline · they’ll get your messages when they’re back';
+    $('chatQuick').replaceChildren(...QUICK_MESSAGES.map((text) => {
+      const b = el('button', { type: 'button', className: 'secondary', textContent: text });
+      b.addEventListener('click', () => sendMessage(text, b));
+      return b;
+    }));
+    $('chatDialog').classList.remove('hidden');
+    paintMessages();
+    $('chatInput').focus();
+    if (friendsData) renderFriends(friendsData);
+  }
+
+  function closeMessages() {
+    messagesWith = '';
+    $('chatDialog').classList.add('hidden');
+  }
+
+  const sendMessage = (text, button) => busy(button, 'Sending…', async () => {
+    const to = messagesWith;
+    const res = await api('/messages/send', { username: to, text });
+    rememberMessage(to, { mine: true, text, at: res.at || Date.now() });
+    return true;
+  });
+
+  $('chatForm').onsubmit = (e) => {
+    e.preventDefault();
+    const text = $('chatInput').value.trim();
+    if (text && messagesWith) sendMessage(text, $('chatSend')).then((sent) => { if (sent) $('chatInput').value = ''; $('chatInput').focus(); });
+  };
+  $('chatClose').onclick = closeMessages;
+  $('chatDialog').onclick = (e) => { if (e.target.id === 'chatDialog') closeMessages(); };
+
+  function onMessage(m) {
+    const from = String(m.from || '');
+    const text = String(m.text || '');
+    if (!from || !text) return;
+    rememberMessage(from, { mine: false, text, at: Number(m.at) || Date.now() });
+    if (from === messagesWith) return;
+    unread[from] = (unread[from] || 0) + 1;
+    toast(`${nameOf(from)}: ${text}`);
+    if (friendsData && onHome()) renderFriends(friendsData);
+  }
+
+  // ---- The live link: messages, invites, calls and "something changed" arrive over it ---------------------------
+  const PING_MS = 25000;
+  const PONG_WAIT_MS = 100000; // a hidden tab's timers run only once a minute
+  const link = { socket: null, up: false, wait: 2000, retry: 0, ping: 0, heard: 0 };
+
+  async function openLink() {
+    clearTimeout(link.retry);
+    if (link.socket || !auth || auth.guest) return;
+    const opening = link.socket = {}; // so two calls never open two
+    const again = () => {
+      link.socket = null;
+      link.retry = setTimeout(openLink, link.wait);
+      link.wait = Math.min(60000, link.wait * 2);
+    };
+    let ticket;
+    try { ({ ticket } = await api('/hub/ticket', {})); } catch { return again(); }
+    if (link.socket !== opening) return;
+    const socket = link.socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/hub?ticket=${encodeURIComponent(ticket)}`);
+    socket.onopen = () => {
+      if (link.socket !== socket) return;
+      link.up = true;
+      link.wait = 2000;
+      link.heard = Date.now();
+      link.ping = setInterval(() => {
+        if (Date.now() - link.heard > PONG_WAIT_MS) socket.close(); else socket.send('ping');
+      }, PING_MS);
+      loadIfShown();
+    };
+    socket.onmessage = (e) => {
+      if (link.socket !== socket) return;
+      link.heard = Date.now();
+      if (e.data === 'pong') return;
+      let m;
+      try { m = JSON.parse(e.data); } catch { return; }
+      if (m.type === 'are-you-there') socket.send('here');
+      else if (m.type === 'friends-changed') loadIfShown();
+      else if (m.type === 'message') onMessage(m);
+      else if (m.type === 'play-invite') onPlayInvite(m);
+      else if (m.type === 'call-ring') calls.onRing({ ...m, from: { ...m.from, username: nameOf((m.from && m.from.username) || 'A friend') } });
+      else if (m.type === 'call-taken' || m.type === 'call-over') calls.onStopRinging(m, m.type === 'call-over');
+      else if (m.type === 'party' && currentTab === 'arcade' && onHome()) loadArcade();
+    };
+    socket.onclose = (e) => {
+      if (link.socket !== socket) return;
+      clearInterval(link.ping);
+      link.up = false;
+      if (e.code === 4000) link.socket = null; // Moonshine was opened in another tab, which has the link now: take it back when this one is used
+      else again();
+    };
+  }
+
+  function closeLink() {
+    const s = link.socket;
+    clearTimeout(link.retry);
+    clearInterval(link.ping);
+    link.socket = null;
+    link.up = false;
+    if (s && s.close) {
+      if (s.readyState === WebSocket.OPEN) s.send('bye');
+      s.close();
+    }
+  }
+
+  function loadIfShown() {
+    if (currentTab === 'friends' && onHome()) loadFriends();
+  }
+  addEventListener('focus', openLink);
+
+  /** "Join my game" from a friend. */
+  async function onPlayInvite(m) {
+    const from = m.from || {};
+    const who = nameOf(String(from.username || 'A friend'));
+    const answer = (status) => api('/friends/play-answer', { device: from.device, id: m.id, status }).catch(() => {});
+    if (current) {
+      toast(`${who} invited you to play. Leave this game first to join them.`);
+      return answer('declined');
+    }
+    const host = String(m.host || 'their PC');
+    const yes = await askConfirm(`${who} invites you to play ${gameLabel(String(m.game || m.app || 'a game'))} on ${host}.`, 'Join', 'Not now');
+    await answer(yes ? 'joined' : 'declined');
+    if (yes) startPlay({ device: from.device, label: host });
+  }
+
+  // ---- Voice calls ---------------------------------------------------------------------------------------------
+  // The PC app's own code, read in as it is: lib/calls.js (who is in the call), renderer/call.js (the microphone and
+  // the voices) and renderer/callbar.js (what you see). Here they get what Electron and the PC app give them there.
+  const callHandlers = new Map(); // what callbar.js may ask of calls.js
+  const callListeners = {}; // 'call:state' and so on -> callbar.js's listeners
+  let toEngine = () => {};
+
+  class Emitter {
+    constructor() { this.fns = {}; }
+    on(name, fn) { (this.fns[name] = this.fns[name] || []).push(fn); return this; }
+    emit(name, ...args) { for (const fn of this.fns[name] || []) fn(...args); }
+  }
+
+  /** The PC's hidden voice window: here the page itself. */
+  class VoiceWindow extends Emitter {
+    constructor() {
+      super();
+      this.webContents = Object.assign(new Emitter(), { send: (_channel, cmd) => toEngine(cmd) });
+    }
+    isDestroyed() { return false; }
+    destroy() { /* the page stays */ }
+    loadFile() {
+      const sender = this.webContents;
+      ((window) => {
+/*__APP_CALL_ENGINE__*/
+      })({
+        moonshineCall: {
+          micDenied: 'Your browser isn’t letting Moonshine use the microphone. Allow it for this site, then try again.',
+          onCommand: (fn) => { toEngine = fn; },
+          send: (msg) => callHandlers.get('call:engine')({ sender }, msg),
+        },
+      });
+    }
+  }
+
+  const callModule = {};
+  ((require, module, __dirname) => {
+/*__APP_CALLS__*/
+  })((name) => ({
+    path: { join: (...parts) => parts.join('/') },
+    events: { EventEmitter: Emitter },
+    electron: {
+      BrowserWindow: VoiceWindow,
+      ipcMain: { on: (name, fn) => callHandlers.set(name, fn), handle: (name, fn) => callHandlers.set(name, fn) },
+      session: { fromPartition: () => ({ setPermissionRequestHandler() {}, setPermissionCheckHandler() {} }) },
+      globalShortcut: { register() {}, unregister() {} },
+    },
+  }[name]), callModule, '');
+  const calls = callModule.exports;
+
+  const callStore = {
+    get: (name) => {
+      if (name === 'callMuteKey') return false; // a page can't have a shortcut that works everywhere
+      try { return JSON.parse(local.get(`moonshine-${name}`)); } catch { return null; }
+    },
+    set: (name, value) => local.set(`moonshine-${name}`, JSON.stringify(value)),
+  };
+  const rings = new Map(); // key -> closes the question: the call bar shows Answer and Decline itself
+  const pageTitle = document.title;
+  calls.init({
+    store: callStore,
+    service: {
+      SERVICE_URL: location.origin,
+      hubTicket: async () => (await api('/hub/ticket', {})).ticket,
+      startCall: (usernames) => api('/call/start', { usernames }),
+      inviteToCall: (call, username) => api('/call/invite', { call, username }),
+      declineCall: (call) => api('/call/decline', { call }),
+      turnCredentials: () => api('/turn', {}),
+      username: () => (friendsData && friendsData.me && friendsData.me.username) || '',
+    },
+    prompts: {
+      playSound: (id, leaving) => { if (id !== 'none') window.MoonshineSounds.play(id, leaving); },
+      cancel: (key) => { if (rings.has(key)) rings.get(key)({ cancelled: true }); },
+      ask: ({ key, timeoutMs }) => new Promise((resolve) => {
+        const timer = setTimeout(() => rings.get(key)({ timedOut: true }), timeoutMs);
+        rings.set(key, (result) => { clearTimeout(timer); rings.delete(key); resolve(result); });
+      }),
+    },
+    notifyRenderer: (channel, value) => {
+      for (const fn of callListeners[channel] || []) fn(value);
+      if (channel === 'call:ringing') document.title = value.length ? `${value[0].from} is calling` : pageTitle;
+      if (channel === 'call:state' && friendsData && onHome()) renderFriends(friendsData); // Call buttons become "add to call"
+    },
+    arcade: { localParty: () => party },
+    isDnd: () => false,
+    toast,
+    missed: (from) => toast(`Missed call from ${from}.`),
+  });
+
+  const askCalls = (name) => async (...args) => callHandlers.get(name)({}, ...args);
+  const listenCalls = (channel) => (fn) => { (callListeners[channel] = callListeners[channel] || []).push(fn); };
+  const callWindow = {
+    moonshine: {
+      calls: {
+        defaultName: 'Your usual one',
+        muteHint: '',
+        ...Object.fromEntries(['state', 'start', 'invite', 'answer', 'joinParty', 'leave', 'mute', 'deafen', 'volume', 'test'].map((n) => [n, askCalls(`call:${n}`)])),
+        // Listing the microphones makes the browser ask for permission: only once the Voice page is open
+        devices: async () => (currentPane === 'voice' ? callHandlers.get('call:devices')() : { inputs: [], outputs: [] }),
+        getSettings: async () => ({ mic: callStore.get('callMic'), speaker: callStore.get('callSpeaker'), noise: callStore.get('callNoise') !== false }),
+        setSettings: async (c) => {
+          if ('mic' in c) callStore.set('callMic', c.mic);
+          if ('speaker' in c) callStore.set('callSpeaker', c.speaker);
+          if ('noise' in c) { callStore.set('callNoise', c.noise); pushSetting('callNoise'); }
+          calls.settingsChanged();
+        },
+        onState: listenCalls('call:state'),
+        onRinging: listenCalls('call:ringing'),
+        onLevel: listenCalls('call:level'),
+      },
+    },
+  };
+  /** The friends list, as callbar.js reads it. */
+  const lastFriendsService = {
+    get friends() { return ((friendsData && friendsData.friends) || []).filter((f) => f.status === 'accepted'); },
+    get username() { return friendsData && friendsData.me && friendsData.me.username; },
+    get avatar() { return friendsData && friendsData.me && friendsData.me.avatar; },
+  };
+  let currentPane = 'streaming';
+  // Declared here so callbar.js, which runs now, finds the party already
   let party = null; // the party this account is in, as the service tells it
+  (($, window) => {
+/*__APP_CALLBAR__*/
+  })((sel) => document.querySelector(sel), callWindow);
+  const { callUi } = callWindow;
+
+  // ---- Arcade: parties to join -----------------------------------------------------------------------------------
   let partyView = '';
   let chatBoxEl = null; // kept between refreshes, so what's being typed stays
   let wantPlay = false; // joined from here: play as soon as the host lets us in
@@ -842,6 +1299,7 @@
       chatBoxEl = null;
       renderBrowse();
     }
+    clearTimeout(arcadeTimer);
     if (currentTab === 'arcade' && onHome()) arcadeTimer = setTimeout(loadArcade, party && party.status === 'pending' ? 3000 : 10000);
   }
 
@@ -887,8 +1345,10 @@
     if (!host && party.status === 'in') {
       const play = el('button', { type: 'button', textContent: 'Join' });
       play.addEventListener('click', playParty);
-      actions.append(play);
+      actions.append(play, ...tvButtons('Join', { party: true, host: party.title }));
     }
+    const voice = callUi.partyButton(party);
+    if (voice) actions.append(voice);
     if (host) {
       const copy = el('button', { type: 'button', className: 'secondary', textContent: 'Copy link' });
       copy.addEventListener('click', () => navigator.clipboard.writeText(`${location.origin}/p?c=${party.code}`)
@@ -1025,13 +1485,12 @@
   $('partyCode').onkeydown = (e) => { if (e.key === 'Enter') $('partyJoin').click(); };
 
   // ---- Settings -------------------------------------------------------------------------------------------------
-  let currentPane = 'streaming';
-
   function showPane(name) {
     currentPane = name;
     document.querySelectorAll('#settingsNav button').forEach((b) => b.classList.toggle('active', b.dataset.pane === name));
     document.querySelectorAll('#tab-settings .pane').forEach((p) => p.classList.toggle('hidden', p.dataset.pane !== name));
     if (name === 'streaming') setTimeout(() => paintRange($('setRate')), 0);
+    if (name === 'voice') callUi.loadVoice();
     if (name === 'account' && !$('meName').textContent) api('/me').then((d) => { $('meName').textContent = d.username || ''; }).catch(() => {});
   }
   document.querySelectorAll('#settingsNav button').forEach((b) => b.addEventListener('click', () => showPane(b.dataset.pane)));
@@ -1054,6 +1513,7 @@
   const SYNCED = {
     fps: { get: () => $('setFps').value, set: (v) => setSelect('setFps', 'moonshine-fps', String(v)) },
     bitrateMbps: { get: () => rateKbps() / 1000, set: (v) => { local.set('moonshine-rate', String(Math.round(Number(v) * 1000) || 0)); showRate(); } },
+    callNoise: { get: () => callStore.get('callNoise') !== false, set: (v) => callStore.set('callNoise', Boolean(v)) },
     mouse: { get: () => $('setMouse').value, set: (v) => setSelect('setMouse', 'moonshine-mouse', String(v)) },
   };
 
@@ -1090,6 +1550,43 @@
     $('setRate').oninput = () => { local.set('moonshine-rate', String(Number($('setRate').value) * 1000)); showRate(); };
     $('setRate').onchange = () => pushSetting('bitrateMbps');
   }
+
+  // The PC app's speed test (lib/speedtest.js), read in as it is
+  const speedModule = {};
+  ((require, module, process) => {
+/*__APP_SPEEDTEST__*/
+  })(() => ({}), speedModule, { env: {} });
+  $('speedBtn').onclick = () => busy($('speedBtn'), 'Testing…', async () => {
+    const { download, recommendBitrate } = speedModule.exports;
+    let mbps;
+    try {
+      mbps = await download({ onProgress: (now) => { $('speedResult').textContent = `${now.toFixed(0)} Mbps…`; } });
+    } catch {
+      throw new Error('The speed test didn’t work. Check the internet connection and try again.');
+    }
+    const best = recommendBitrate(mbps);
+    $('speedResult').textContent = `Your download speed is about ${mbps.toFixed(0)} Mbps. Suggested bitrate: ${best} Mbps.`;
+    if (!(await askConfirm(`Your download speed is about ${mbps.toFixed(0)} Mbps. Use a bitrate of ${best} Mbps?`, 'Use it', 'Not now'))) return;
+    local.set('moonshine-rate', String(best * 1000));
+    showRate();
+    pushSetting('bitrateMbps');
+  });
+
+  $('problemBtn').onclick = () => {
+    $('problemNote').value = '';
+    $('problemDialog').classList.remove('hidden');
+    $('problemNote').focus();
+  };
+  $('problemCancel').onclick = () => $('problemDialog').classList.add('hidden');
+  $('problemForm').onsubmit = (e) => {
+    e.preventDefault();
+    busy($('problemSend'), 'Sending…', async () => {
+      const log = [`Browser: ${navigator.userAgent}`, `Screen: ${screen.width}x${screen.height}`, `Live link: ${link.up ? 'up' : 'down'}`, '', ...recent].join('\n');
+      await api('/report-problem', { platform: 'web', note: $('problemNote').value.trim(), log });
+      $('problemDialog').classList.add('hidden');
+      toast('Sent. Thank you.');
+    });
+  };
 
   function quality() {
     const [width, height] = (local.get('moonshine-res') || $('setRes').value).split('x').map(Number);
@@ -1137,16 +1634,15 @@
   }
 
   // ---- Waiting and endings -------------------------------------------------------------------------------------
-  let current = null; // the play session (or party wait) in progress
+  let current = null; // the play session in progress
 
-  function waitFor(title, text, onCancel) {
+  function waitFor(title, text) {
     $('waitTitle').textContent = title;
     $('waitText').textContent = text || '';
-    $('waitCancel').onclick = async () => {
+    $('waitCancel').onclick = () => {
       const c = current;
       current = null;
       if (c) c.end('cancel');
-      if (onCancel) await onCancel();
       route();
     };
     show('wait');
@@ -1154,6 +1650,7 @@
 
   function finish(title, text, again) {
     current = null;
+    recent.push(`${new Date().toISOString().slice(11, 19)} ${title}: ${text || ''}`);
     $('endedTitle').textContent = title;
     $('endedText').textContent = text || '';
     const buttons = [];
@@ -1236,7 +1733,7 @@
       this.buttons = new Set(); // held mouse buttons
       this.pads = new Map(); // gamepad index -> last state sent
       this.rumble = new Map(); // gamepad index -> [low, high]
-      this.timers = [];
+      this.timers = new Set();
       this.listeners = [];
       this.channel = null;
       this.ws = null;
@@ -1244,13 +1741,14 @@
       this.lastStats = null;
     }
 
-    later(fn, ms) { const t = setTimeout(fn, ms); this.timers.push(t); return t; }
-    every(fn, ms) { const t = setInterval(fn, ms); this.timers.push(t); return t; }
+    later(fn, ms) { const t = setTimeout(() => { this.timers.delete(t); fn(); }, ms); this.timers.add(t); return t; }
+    every(fn, ms) { const t = setInterval(fn, ms); this.timers.add(t); return t; }
+    cancel(t) { clearTimeout(t); this.timers.delete(t); }
     on(target, type, fn, opts) { target.addEventListener(type, fn, opts); this.listeners.push([target, type, fn, opts]); }
 
     async start() {
       const t = this.target;
-      waitFor('Connecting…', `Asking ${t.label} to start a stream.`, null);
+      waitFor('Connecting…', `Asking ${t.label} to start a stream.`);
       try {
         const [started, ice] = await Promise.all([
           api('/web/start', { device: t.device, name: t.guest ? (local.get('moonshine-guest-name') || 'Guest') : deviceName() }),
@@ -1338,12 +1836,17 @@
       try { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(m)); } catch { /* closing */ }
     }
 
+    /** The PC answered: give it time to ask its owner and start the game. */
+    waitForGame() {
+      this.cancel(this.answerTimer);
+      this.answerTimer = this.later(() => this.fail('No answer from that PC', 'It took too long. Try again in a moment.'), 120000);
+    }
+
     hello() {
       if (this.helloSent) return;
       this.helloSent = true;
       // The PC is here; asking its owner first can take up to a minute, then the game starts
-      clearTimeout(this.answerTimer);
-      this.answerTimer = this.later(() => this.fail('No answer from that PC', 'It took too long. Try again in a moment.'), 120000);
+      this.waitForGame();
       this.signal({ type: 'hello', ...quality() });
     }
 
@@ -1366,8 +1869,7 @@
           else this.pendingCands.push({ candidate: m.candidate, sdpMid: m.mid });
           break;
         case 'status':
-          clearTimeout(this.answerTimer);
-          this.answerTimer = this.later(() => this.fail('No answer from that PC', 'It took too long. Try again in a moment.'), 120000);
+          this.waitForGame();
           if (!this.started) $('waitText').textContent = String(m.text || '');
           break;
         case 'started': this.onStarted(m); break;
@@ -1414,7 +1916,7 @@
       this.started = true;
       // Older PCs don't say; then nothing is assumed blocked
       this.limits = m && 'mouse' in m ? { mouse: Boolean(m.mouse), keys: Boolean(m.keys), pad: Boolean(m.pad) } : null;
-      clearTimeout(this.answerTimer);
+      this.cancel(this.answerTimer);
       $('barTitle').textContent = this.target.label;
       show('player');
       if (this.needSound) $('tapsound').classList.remove('hidden');
@@ -1558,8 +2060,8 @@
       this.on($('bar'), 'mouseenter', () => this.showBar(true));
       this.on($('bar'), 'mouseleave', () => this.fadeBarSoon());
       // The round button opens and closes the bar (a finger can't hover the top edge)
-      $('menuBtn').onclick = () => { if ($('bar').classList.contains('faded')) this.showBar(true); else { clearTimeout(this.barTimer); $('bar').classList.add('faded'); } };
-      $('barMouse').onclick = () => { this.setMouseMode(this.mouse === 'game' ? 'desktop' : 'game'); pushSetting('mouse', this.mouse); };
+      $('menuBtn').onclick = () => { if ($('bar').classList.contains('faded')) this.showBar(true); else { this.cancel(this.barTimer); $('bar').classList.add('faded'); } };
+      $('barMouse').onclick = () => { this.setMouseMode(this.mouse === 'game' ? 'desktop' : 'game'); pushSetting('mouse'); };
       $('barStats').onclick = () => { $('stats').classList.toggle('hidden'); this.updateStats(); };
       $('barFull').onclick = () => this.toggleFullscreen();
       $('barLeave').onclick = () => this.leave();
@@ -1638,6 +2140,7 @@
       btn('Start', 0x0010, { left: 'calc(50% + 6px)', bottom: '24px' }, 'sm');
       root.classList.remove('hidden');
       const toggle = $('barPad');
+      toggle.textContent = 'Controller: on';
       toggle.classList.remove('hidden');
       toggle.onclick = () => {
         v.on = !v.on;
@@ -1657,7 +2160,7 @@
 
     setMouseMode(mode) {
       this.mouse = mode === 'game' ? 'game' : 'desktop';
-      local.set('moonshine-mouse', this.mouse);
+      setSelect('setMouse', 'moonshine-mouse', this.mouse);
       $('barMouse').textContent = this.mouse === 'game' ? 'Mouse: captured' : 'Mouse: normal';
       if (this.mouse === 'desktop' && document.pointerLockElement) document.exitPointerLock();
       this.showCursor();
@@ -1680,7 +2183,7 @@
       else if (this.mouse === 'game') text = 'Click the game to control it with your mouse.';
       h.textContent = text;
       h.classList.toggle('hidden', !text);
-      clearTimeout(this.hintTimer);
+      this.cancel(this.hintTimer);
       if (text) this.hintTimer = this.later(() => h.classList.add('hidden'), this.blockedText() ? 12000 : 5000);
     }
 
@@ -1688,18 +2191,18 @@
     showCursor() {
       const scr = $('screen');
       scr.classList.remove('nocursor');
-      clearTimeout(this.cursorTimer);
+      this.cancel(this.cursorTimer);
       this.cursorTimer = this.later(() => scr.classList.add('nocursor'), 5000);
     }
 
     showBar(stay) {
       $('bar').classList.remove('faded');
-      clearTimeout(this.barTimer);
+      this.cancel(this.barTimer);
       if (!stay) this.fadeBarSoon();
     }
 
     fadeBarSoon() {
-      clearTimeout(this.barTimer);
+      this.cancel(this.barTimer);
       this.barTimer = this.later(() => $('bar').classList.add('faded'), 3000);
     }
 
@@ -1846,7 +2349,8 @@
       if (this.done) return;
       const target = this.target;
       this.end(ended ? 'ended' : 'error');
-      const again = !(auth && auth.guest && !tab.get('moonshine-guest')) ? () => startPlay(target) : null;
+      const inviteGone = auth && auth.guest && !tab.get('moonshine-guest');
+      const again = inviteGone ? null : () => startPlay(target);
       finish(title, text, again);
     }
 
@@ -1857,6 +2361,7 @@
       this.releaseAll();
       this.signal({ type: 'bye', why });
       for (const t of this.timers) { clearTimeout(t); clearInterval(t); }
+      this.timers.clear();
       cancelAnimationFrame(this.padFrame);
       for (const [target, type, fn, opts] of this.listeners) target.removeEventListener(type, fn, opts);
       for (const [pad] of this.rumble) { this.rumble.set(pad, [0, 0]); this.playRumble(pad); }
@@ -1866,6 +2371,8 @@
       $('video').srcObject = null;
       $('audio').srcObject = null;
       $('tapsound').classList.add('hidden');
+      $('touchpad').classList.add('hidden');
+      $('barPad').classList.add('hidden');
       $('stats').classList.add('hidden');
       $('poor').classList.add('hidden');
       if (document.pointerLockElement) document.exitPointerLock();
@@ -1908,9 +2415,16 @@
       // A guest only ever plays the PC that invited them
       return finish('Ready when you are', `You’re a guest on ${(auth.host && auth.host.user) || 'your friend'}’s PC.`, startGuest);
     }
-    if (!auth) return show('signin');
+    if (!auth) {
+      party = null;
+      chatBoxEl = null;
+      connectChat(); // signed out: leave the party's chat
+      closeLink();
+      return show('signin');
+    }
     show('home');
     syncSettings();
+    openLink();
     const code = tab.get('moonshine-party');
     if (code) {
       tab.del('moonshine-party');
@@ -1940,7 +2454,12 @@
     if (hash.get('error')) $('signinError').textContent = 'Signing in didn’t work. Try again.';
     route();
   }
-  addEventListener('pagehide', () => { if (current) current.end('leave'); });
+  addEventListener('pagehide', () => {
+    if (current) current.end('leave');
+    calls.shutdown();
+    closeLink(); // shows this browser offline at once
+  });
+  addEventListener('pageshow', (e) => { if (e.persisted) openLink(); }); // back from the browser's page cache
 })();
 </script>
 </body>
