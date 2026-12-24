@@ -140,6 +140,7 @@ contextBridge.exposeInMainWorld('moonshine', {
     signIn: invoke('service:signIn'),
     cancelSignIn: invoke('service:cancelSignIn'),
     signOut: invoke('service:signOut'),
+    signOutDevice: invoke('service:signOutDevice'),
     signedIn: invoke('service:signedIn'),
     setUsername: invoke('service:setUsername'),
     request: invoke('service:request'),

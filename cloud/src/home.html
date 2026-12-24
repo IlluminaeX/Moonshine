@@ -23,7 +23,7 @@
 <link rel="canonical" href="https://moonshine.illuminaex.workers.dev/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%2224%2024%20208%20208%22%20width%3D%22256%22%20height%3D%22256%22%3E%3Cdefs%3E%3CradialGradient%20id%3D%22corona%22%20cx%3D%2250%25%22%20cy%3D%2250%25%22%20r%3D%2250%25%22%3E%3Cstop%20offset%3D%220.55%22%20stop-color%3D%22%23cf3a5a%22%2F%3E%3Cstop%20offset%3D%220.68%22%20stop-color%3D%22%23972847%22%20stop-opacity%3D%220.75%22%2F%3E%3Cstop%20offset%3D%220.82%22%20stop-color%3D%22%23611a33%22%20stop-opacity%3D%220.3%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%234f1228%22%20stop-opacity%3D%220%22%2F%3E%3C%2FradialGradient%3E%3CradialGradient%20id%3D%22moon%22%20cx%3D%2240%25%22%20cy%3D%2238%25%22%20r%3D%2270%25%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%231d1019%22%2F%3E%3Cstop%20offset%3D%220.7%22%20stop-color%3D%22%230c0810%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%2308050c%22%2F%3E%3C%2FradialGradient%3E%3CradialGradient%20id%3D%22flare%22%20cx%3D%2250%25%22%20cy%3D%2250%25%22%20r%3D%2250%25%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23fff2f3%22%2F%3E%3Cstop%20offset%3D%220.25%22%20stop-color%3D%22%23f27b93%22%2F%3E%3Cstop%20offset%3D%220.6%22%20stop-color%3D%22%23cf3a5a%22%20stop-opacity%3D%220.5%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23cf3a5a%22%20stop-opacity%3D%220%22%2F%3E%3C%2FradialGradient%3E%3Cfilter%20id%3D%22soft%22%20x%3D%22-30%25%22%20y%3D%22-30%25%22%20width%3D%22160%25%22%20height%3D%22160%25%22%3E%3CfeGaussianBlur%20stdDeviation%3D%224%22%2F%3E%3C%2Ffilter%3E%3C%2Fdefs%3E%3Ccircle%20cx%3D%22128%22%20cy%3D%22128%22%20r%3D%22104%22%20fill%3D%22url(%23corona)%22%2F%3E%3Ccircle%20cx%3D%22128%22%20cy%3D%22128%22%20r%3D%2266%22%20fill%3D%22none%22%20stroke%3D%22%23d63f60%22%20stroke-width%3D%227%22%20filter%3D%22url(%23soft)%22%2F%3E%3Ccircle%20cx%3D%22128%22%20cy%3D%22128%22%20r%3D%2264%22%20fill%3D%22none%22%20stroke%3D%22%23f06f89%22%20stroke-width%3D%222.5%22%2F%3E%3Ccircle%20cx%3D%22124%22%20cy%3D%22132%22%20r%3D%2263%22%20fill%3D%22url(%23moon)%22%2F%3E%3Ccircle%20cx%3D%22173%22%20cy%3D%2284%22%20r%3D%2224%22%20fill%3D%22url(%23flare)%22%2F%3E%3Ccircle%20cx%3D%22173%22%20cy%3D%2284%22%20r%3D%224.5%22%20fill%3D%22%23fff6f7%22%2F%3E%3C%2Fsvg%3E">
 <style>
-  :root { --bg: #0e0a14; --card: #1b1422; --card2: #271e30; --line: #3d2c40; --text: #f7f1f3; --muted: #b6a6bd; --pink: #f0708c; --button: #d6405f; --button-hover: #e4536f; }
+  :root { --bg: #0e0a14; --card: #1b1422; --card2: #271e30; --line: #3d2c40; --text: #f7f1f3; --muted: #b6a6bd; --pink: #ec5a76; --button: #c42847; --button-hover: #d53655; }
   @media (prefers-color-scheme: light) { :root { --bg: #fbf5f7; --card: #fff; --card2: #f3e8ec; --line: #e4cfd6; --text: #2a1a24; --muted: #6e5963; --pink: #c4284a; } }
   * { box-sizing: border-box; }
   html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -52,19 +52,19 @@
   footer { margin: 56px 0 30px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 8px 18px; justify-content: space-between; }
 
   /* Look: starry night, crimson glow, glass cards */
-  body { background: radial-gradient(900px 520px at 50% -80px, rgba(214,64,95,.28), transparent 70%), radial-gradient(700px 500px at 100% 30%, rgba(80,40,110,.25), transparent 70%), var(--bg); background-attachment: fixed; min-height: 100vh; }
+  body { background: radial-gradient(900px 520px at 50% -80px, rgba(196,40,71,.28), transparent 70%), radial-gradient(700px 500px at 100% 30%, rgba(80,40,110,.25), transparent 70%), var(--bg); background-attachment: fixed; min-height: 100vh; }
   .logo { display: flex; align-items: center; gap: 10px; font-size: 22px; }
   .logo img { width: 38px; height: 38px; }
   header a { text-decoration: none; font-weight: 600; padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.04); }
   header a:hover { border-color: var(--pink); }
   .hero { padding: 36px 0 28px; position: relative; }
-  .hero-moon { width: 190px; height: 190px; margin: 0 auto 6px; animation: float 7s ease-in-out infinite; filter: drop-shadow(0 0 40px rgba(214,64,95,.35)); }
+  .hero-moon { width: 190px; height: 190px; margin: 0 auto 6px; animation: float 7s ease-in-out infinite; filter: drop-shadow(0 0 40px rgba(196,40,71,.35)); }
   @keyframes float { 50% { transform: translateY(-10px); } }
   @media (prefers-reduced-motion: reduce) { .hero-moon { animation: none; } }
-  h1 em { font-style: normal; background: linear-gradient(90deg, #ff8fa8, #d6405f); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  h1 em { font-style: normal; background: linear-gradient(90deg, #ff7d95, #c42847); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .btn { transition: transform .15s, background .15s, border-color .15s; }
   .btn:hover { transform: translateY(-2px); border-color: var(--pink); }
-  .btn.main { box-shadow: 0 8px 26px rgba(214,64,95,.35); }
+  .btn.main { box-shadow: 0 8px 26px rgba(196,40,71,.35); }
   .pills { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 22px; }
   .pills span { font-size: 14px; padding: 5px 13px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: rgba(255,255,255,.03); }
   .card { background: linear-gradient(160deg, rgba(255,255,255,.05), rgba(255,255,255,.015)), var(--card); transition: transform .18s, border-color .18s; }
@@ -73,7 +73,7 @@
   h2 { text-align: center; }
   ol { list-style: none; padding: 0; counter-reset: s; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
   ol li { counter-increment: s; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px 18px 18px 64px; position: relative; margin: 0; }
-  ol li::before { content: counter(s); position: absolute; left: 16px; top: 16px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #fff; background: var(--button); box-shadow: 0 0 18px rgba(214,64,95,.5); }
+  ol li::before { content: counter(s); position: absolute; left: 16px; top: 16px; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #fff; background: var(--button); box-shadow: 0 0 18px rgba(196,40,71,.5); }
 </style>
 </head>
 <body>

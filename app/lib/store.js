@@ -50,6 +50,7 @@ const defaults = {
   // What a newly paired device may do: 'controller' (start apps, controller only), 'full', 'watch'
   newDevicePerm: 'controller',
   // Host device uuids seen so far; any other device is new and gets newDevicePerm (null: not looked yet)
+  removedDevices: [], // names of your devices signed out of your account, for this PC to unpair once its host answers
   knownDevices: null,
   // Permissions changed for the length of one stream (uuid -> the saved permission to go back to once they disconnect)
   sessionPerm: {},

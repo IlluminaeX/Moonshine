@@ -34,14 +34,6 @@ function setRing(a, status) {
 }
 const myStatus = () => ($('#dnd').checked ? 'dnd' : 'online');
 
-let lastOnce = { text: '', at: 0 };
-/** A toast that doesn't repeat while something keeps triggering it (like a drag moving over a card). */
-function toastOnce(text) {
-  if (lastOnce.text === text && Date.now() - lastOnce.at < 6000) return;
-  lastOnce = { text, at: Date.now() };
-  toast(text);
-}
-
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
@@ -191,7 +183,7 @@ function renderParty(party) {
       el('div', { className: 'arcade-title', textContent: party.title }),
       el('div', { className: 'sub', textContent: `${party.game || 'A game'} · ${inParty.length + 1}/${party.maxPlayers + 1} players · ${party.visibility === 'private' ? 'private' : 'public'}${party.askFirst ? ' · everyone asks first' : ''}` }),
       host ? el('div', { className: 'sub' }, 'Code: ', el('span', { className: 'arcade-code-big', textContent: party.code })) : ''),
-    el('div', { className: 'actions' }));
+    el('div', { className: 'party-side' }, el('div', { className: 'actions' })));
   const actions = head.querySelector('.actions');
   if (!host && party.status === 'in') {
     const play = el('button', { textContent: 'Join' });
@@ -215,8 +207,10 @@ function renderParty(party) {
   const voice = party.status === 'in' || host ? window.callUi.partyButton(party) : null;
   if (voice) actions.append(voice);
   const leave = el('button', { className: host ? 'danger' : 'secondary', textContent: host ? 'Close party' : 'Leave' });
-  const manage = el('div', { className: 'actions party-manage' });
   leave.addEventListener('click', () => busy(leave, '…', async () => { await (host ? arcade.close() : arcade.leave()); refreshArcade(); }));
+  // The host's second row sits under the first, on the right like it
+  const manage = host ? el('div', { className: 'actions' }) : actions;
+  if (host) head.querySelector('.party-side').append(manage);
   if (host && arcadeState.hosting && arcadeState.hosting.hwnd) {
     const change = el('button', { className: 'secondary', textContent: 'Change window' });
     change.addEventListener('click', async () => {
@@ -233,7 +227,7 @@ function renderParty(party) {
   for (const m of pending) people.push(memberRow(m, party));
   for (const m of inParty) people.push(memberRow(m, party));
 
-  const children = [head, manage];
+  const children = [head];
   if (!host && party.status === 'pending') children.push(el('p', { className: 'hint', textContent: 'Waiting for the host to let you in…' }));
   children.push(...people);
   if (party.status === 'in') children.push(chatBox());
@@ -1341,27 +1335,32 @@ $('#send-files').addEventListener('click', () => {
   if (canSendTo(currentHost)) window.moonshine.files.pick(sendTarget(currentHost)).catch((err) => toast(err.message));
 });
 
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+/** The line at the bottom of the window while files are dragged ('' hides it). */
+function showDropHint(text) {
+  if (text) $('#drop-hint-text').textContent = text;
+  $('#drop-hint').classList.toggle('hidden', !text);
+}
+
 /** Let files be dropped on `node` to send them to the PC `pcOf()` returns (null: not now). */
 function acceptDrops(node, pcOf) {
-  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
   node.addEventListener('dragover', (e) => {
     const pc = pcOf();
     if (!hasFiles(e) || !pc) return;
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = 'copy';
-    $('#drop-hint-name').textContent = pc.name;
-    $('#drop-hint').classList.remove('hidden');
+    showDropHint(`Drop to send to ${pc.name}`);
     node.classList.add('dropping');
   });
   node.addEventListener('dragleave', (e) => {
     if (node.contains(e.relatedTarget)) return;
     node.classList.remove('dropping');
-    $('#drop-hint').classList.add('hidden');
+    showDropHint('');
   });
   node.addEventListener('drop', (e) => {
     node.classList.remove('dropping');
-    $('#drop-hint').classList.add('hidden');
+    showDropHint('');
     const pc = pcOf();
     if (!hasFiles(e) || !pc) return;
     e.preventDefault();
@@ -1531,7 +1530,7 @@ function versionBadge(list, mine) {
 function friendPcStatus(pc) {
   if (pc.guest) return { dot: 'online', text: `Invited${pc.hostUser ? ` by ${pc.hostUser}` : ''} · you can play on this PC until you leave`, title: 'This PC was shared with you by an invite link. It ends when you leave or they end it.' };
   if (!pc.online) return pc.account && !pc.everPaired
-    ? { dot: '', text: 'Offline · pairs by itself once it’s on', title: 'Moonshine pairs with a friend’s PC automatically the first time it sees it online. Nobody has to type a PIN.' }
+    ? { dot: '', text: 'Offline · pairs by itself once it’s on', title: 'Moonshine pairs with your own and your friends’ PCs automatically the first time it sees it online. Nobody has to type a PIN.' }
     : { dot: '', text: 'Offline' };
   if (pc.account && !pc.reachable && !pc.canConnectDirectly) return { dot: 'busy', text: 'Online · can’t reach it from here yet', title: 'Their PC is on, but this PC has no way to reach it: no shared network, and their Moonshine can’t take direct connections right now (both PCs need the latest Moonshine, open and signed in).' };
   const game = pc.game ? ` · ${gameLabel(pc.game)}` : '';
@@ -1554,22 +1553,22 @@ function friendDeviceRow(target) {
     if (paths.length) target.sendPaths(paths);
   });
   const send = iconButton('send', `Send a file to ${target.name}. They get to say yes or no first.`, () => pick.click());
-  const row = el('div', { className: 'friend-pc' },
-    el('span', { className: target.offline ? 'dot' : target.idle || target.dnd ? 'dot busy' : 'dot online' }),
+  const row = el('div', { className: `friend-pc${target.offline ? '' : ' with-send'}` },
+    el('span', { className: deviceDot(target) }),
     el('div', { className: 'friend-pc-text' },
       el('div', { className: 'friend-pc-name static', textContent: target.name }),
-      ...(target.offline ? [] : [el('div', { className: 'friend-pc-status', textContent: `${target.kind} · ${target.dnd ? 'do not disturb' : target.idle ? 'standby' : 'online'}` })])),
+      el('div', { className: 'friend-pc-status', textContent: `${target.kind} · ${deviceState(target)}` })),
     ...(target.offline ? [] : [send, pick]));
   if (!target.offline) acceptDrops(row, () => target);
   return dotByName(row);
 }
 
-/** Moonshine open in a browser: one row however many browsers are open. */
-const webDeviceRow = () => dotByName(el('div', { className: 'friend-pc' },
-  el('span', { className: 'dot online' }),
+/** Moonshine in a browser: one row however many browsers are signed in. */
+const webDeviceRow = (offline) => dotByName(el('div', { className: 'friend-pc' },
+  el('span', { className: deviceDot({ offline }) }),
   el('div', { className: 'friend-pc-text' },
     el('div', { className: 'friend-pc-name static', textContent: 'Web' }),
-    el('div', { className: 'friend-pc-status', textContent: 'Moonshine in a browser' }))));
+    el('div', { className: 'friend-pc-status', textContent: `Browser · ${deviceState({ offline })}` }))));
 
 /** The online dot sits right before the PC's name (the name is centred above the buttons). */
 function dotByName(row) {
@@ -1637,7 +1636,7 @@ function buildFriendPcRow(pc) {
   if (pc.pairing) {
     // Pairing by itself in the background (main.js autoPairFriends)
     button = el('button', { className: 'secondary', textContent: 'Pairing…', disabled: true });
-    button.title = 'Pairing with your friend’s PC. Nobody has to do anything.';
+    button.title = 'Pairing with this PC. Nobody has to do anything.';
   } else if (pc.account && (pc.direct || !pc.reachable)) {
     // No shared network: connect straight through both routers (opens the connection if needed)
     const paired = pc.paired || (!pc.reachable && pc.everPaired);
@@ -1702,7 +1701,14 @@ function buildFriendPcRow(pc) {
       const target = fileTarget();
       if (paths.length && target) sendTo(target, paths);
     });
-    row.append(iconButton('send', `Send a file to ${pc.name}`, () => pick.click()), pick);
+    const send = iconButton('send', `Send a file to ${pc.name}`, () => pick.click());
+    if (pc.own) { // your own: beside the name and status, like your phones and TVs
+      row.classList.add('with-send');
+      row.querySelector('.friend-pc-text').after(send);
+    } else {
+      row.append(send);
+    }
+    row.append(pick);
   }
   row.append(button);
   if (pc.account && pc.uuid && !pc.guest) {
@@ -1963,7 +1969,7 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
     const title = key === 'invite' ? 'Invited' : key === 'me' ? (list.length ? 'Your PCs' : 'Your devices') : key === 'other' ? 'Other PCs' : (account && account.nickname) || personName(key);
     const online = list.some((p) => p.online);
     const playing = list.find((p) => p.online && p.game);
-    const summary = key === 'invite' ? 'You’re a guest on this PC' : key === 'me' && !list.length ? (myPhones.length ? 'Your phone or TV: drop files here to send them' : 'Moonshine in a browser')
+    const summary = key === 'invite' ? 'You’re a guest on this PC' : key === 'me' && !list.length ? (myPhones.length ? 'Drop files on one to send them' : 'Moonshine in a browser')
       : key === 'me' || key === 'other'
       ? `${list.filter((p) => p.online).length} of ${list.length} online`
       : !online ? (account && account.online ? notHostingLabel(account) : 'Offline')
@@ -1981,6 +1987,7 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
         name,
         el('div', { className: 'friend-summary', textContent: list.length || !isAccount ? summary : (account.online ? notHostingLabel(account) : 'Offline'), title: key.includes('@') ? key : '' })));
     const actions = el('div', { className: 'friend-actions' });
+    if (key === 'me') head.append(el('div', { className: 'friend-head-buttons' }, iconButton('gear', 'Your devices: sign one out, or change what it can do on this PC', () => openClientsDialog('me', 'Your devices', list))));
     if (isAccount) {
       // Call and Message are small buttons beside the name; the rest wrap on their own row below
       const message = iconButton('message', `Send ${title} a quick message`, () => openChat(key));
@@ -2014,10 +2021,10 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
       const name = p.name || (key === 'me' ? `Your ${kind.toLowerCase()}` : `${title}’s ${kind.toLowerCase()}`); // each device by its own name
       return { kind, name, offline: Boolean(p.offline), idle: p.idle, dnd: p.dnd, sendPaths: (paths) => window.moonshine.files.sendToPhone(key, p.device, name, paths).catch((err) => toast(err.message)) };
     });
-    const phoneTarget = phoneTargets[0] || null;
+    const phoneTarget = phoneTargets.find((t) => !t.offline) || null;
     // Every device the person has shows in one list: PCs first, then phones and TVs
     const rows = [...list.map(friendPcRow), ...phoneTargets.map(friendDeviceRow)];
-    if (key === 'me' ? service && service.myWeb : isAccount && account.web) rows.push(webDeviceRow());
+    if (key === 'me' ? service && service.myWeb : isAccount && account.web) rows.push(webDeviceRow(key === 'me' && service.myWeb === 'offline'));
     const card = el('div', { className: `friend${online || (account && account.online) ? '' : ' away'}${key === 'me' ? ' mine' : ''}` },
       head,
       ...(actions.children.length ? [actions] : []),
@@ -2499,9 +2506,23 @@ function fillClientsPcs(pcs) {
 
 const clientsOpen = () => !$('#clients-dialog').classList.contains('hidden');
 
+/** Your own window's first part: every device signed in to your account, with Sign out. */
+function fillAccountDevices() {
+  const s = lastFriendsService || {};
+  const devices = [...(s.myPcs || []).map((p) => ({ kind: 'pc', ...p })), ...(s.myPhones || []).map((p) => ({ ...p, name: p.name || (p.kind === 'tv' ? 'TV' : 'Phone') })),
+    ...(s.myWeb ? [{ kind: 'web', name: 'Web', offline: s.myWeb === 'offline' }] : [])];
+  $('#account-devices').replaceChildren(...accountDevices(devices, async (which) => {
+    await window.moonshine.account.signOutDevice(which);
+    await loadFriends(false, true);
+    if (clientsOpen()) fillAccountDevices();
+  }));
+}
+
 /** The Devices window for one person (their username), or for you: your own devices, and any not tied to someone. */
 function openClientsDialog(key, title, pcs = []) {
   fillClientsPcs(pcs);
+  $('#clients-account').classList.toggle('hidden', key !== 'me');
+  if (key === 'me') fillAccountDevices();
   const friends = new Set(((lastFriendsService && lastFriendsService.friends) || []).map((f) => f.username.toLowerCase()));
   const me = String((lastFriendsService && lastFriendsService.username) || '').toLowerCase();
   clientsPerson = '';
@@ -2820,7 +2841,7 @@ function guestNode(g) {
   const playerRow = el('div', { className: 'guest-pads hidden' });
   Object.assign(node, { player, playerRow });
 
-  // Files for this guest: drop them on their card, or pick them with Send file (friends and party members only)
+  // Files for this guest: Send file (friends and party members; your own devices have it on their own row)
   const sendPaths = (paths) => window.moonshine.files.sendToGuest(node.user, name.textContent, paths).catch((err) => toast(errorText(err)));
   const pick = el('input', { type: 'file', multiple: true, className: 'hidden' });
   pick.addEventListener('change', () => {
@@ -2840,13 +2861,15 @@ function guestNode(g) {
   root.addEventListener('focusin', (e) => { if (e.target === root) refreshPerm(); });
   refreshPerm();
   node.root = root;
-  acceptDrops(root, () => (node.user ? { name: name.textContent, sendPaths } : null));
-  // A device with no Moonshine account can't be sent files: say why instead of showing the system’s “Copy”
+  // Files dragged here don't send: point at the device's own card instead
   root.addEventListener('dragover', (e) => {
-    if (node.user || ![...(e.dataTransfer?.types || [])].includes('Files')) return;
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
     e.dataTransfer.dropEffect = 'none';
-    toastOnce(`${name.textContent} isn’t tied to a Moonshine account, so files can’t be sent to them. In the Friends tab, open the gear on your card and choose who this device belongs to.`);
+    showDropHint('Drop files on the device’s card to send');
   });
+  root.addEventListener('dragleave', (e) => { if (!root.contains(e.relatedTarget)) showDropHint(''); });
   return node;
 }
 
@@ -2911,7 +2934,7 @@ function renderGuests(list) {
     }
     node.name.textContent = g.name || 'Unnamed device';
     node.user = g.user || '';
-    node.send.classList.toggle('hidden', !node.user);
+    node.send.classList.toggle('hidden', !node.user || node.user.toLowerCase() === String((lastFriendsService && lastFriendsService.username) || '').toLowerCase());
     // Their profile picture replaces the letter once it has loaded (and again if they change it)
     const photoKey = g.user && g.avatar ? `${g.user}|${g.avatar}` : '';
     if (photoKey && node.photo !== photoKey) {

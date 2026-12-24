@@ -3,6 +3,7 @@
 // Video never goes through the service; it only helps PCs find each other.
 const crypto = require('crypto');
 const os = require('os');
+const { EventEmitter } = require('events');
 const { shell } = require('electron');
 const store = require('./store');
 
@@ -10,6 +11,7 @@ const SERVICE_URL = (process.env.MOONSHINE_SERVICE_URL || 'https://moonshine.ill
 const LOGIN_WAIT_MS = 10 * 60 * 1000;
 const AVATAR_MAX_BYTES = 512 * 1024;
 
+const events = new EventEmitter(); // 'signed-out': this PC's sign-in stopped working
 let loginAttempt = null; // { session, cancelled }
 
 function token() {
@@ -35,10 +37,11 @@ async function call(method, path, body, asToken) {
   });
   let json = null;
   try { json = await res.json(); } catch { /* not JSON */ }
-  if (res.status === 401 && t && !asToken && path !== '/auth/poll') {
-    // The service forgot this PC (signed out elsewhere, or the account went away)
+  if (res.status === 401 && t && !asToken && path !== '/auth/poll' && t === token()) {
+    // The service forgot this PC (signed out from another device, or the account went away)
     store.set('serviceToken', '');
     store.set('serviceUsername', '');
+    events.emit('signed-out');
   }
   if (!res.ok) throw Object.assign(new Error((json && json.error) || `The friends service answered ${res.status}`), { status: res.status });
   return json;
@@ -145,6 +148,8 @@ const setNickname = (username, nickname) => call('POST', '/friends/nickname', { 
 const reportProblem = (body) => call('POST', '/report-problem', body);
 const profile = (username) => call('GET', `/friends/profile?username=${encodeURIComponent(username)}`);
 const playOnTv = (body) => call('POST', '/me/play-on', body);
+/** Sign out one of your other devices ({ device }) or every browser ({ web: true }). */
+const signOutDevice = (body) => call('POST', '/me/devices/signout', body);
 const sendMessage = (username, text) => call('POST', '/messages/send', { username, text });
 // "Join my game" invites, carried by the live link so they work however two PCs are connected
 const sendPlayInvite = (body) => call('POST', '/friends/play-invite', body);
@@ -204,7 +209,7 @@ async function avatar(username) {
 }
 
 module.exports = {
-  signedIn, signIn, cancelSignIn, signOut, setUsername, reportPresence, forgetPresence, checkFriends, playOnTv, setPcName, setPcVolume, getSettings, saveSettings, friends, request, respond, remove,
+  events, signedIn, signIn, cancelSignIn, signOut, signOutDevice, setUsername, reportPresence, forgetPresence, checkFriends, playOnTv, setPcName, setPcVolume, getSettings, saveSettings, friends, request, respond, remove,
   setNickname, reportProblem, profile, sendMessage, sendPlayInvite, answerPlayInvite, sendFileOffer, answerFileOffer, avatar,
   hubTicket, tunnelOffer, tunnelAnswer, tunnelRelay, turnCredentials, SERVICE_URL,
   createInvite, listInvites, revokeInvite, endInvite, redeemInvite,

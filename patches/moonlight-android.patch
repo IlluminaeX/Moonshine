@@ -8695,16 +8695,16 @@ index 116894b9..07ffbab4 100755
  
      @Override
 diff --git a/app/src/main/java/com/limelight/HelpActivity.java b/app/src/main/java/com/limelight/HelpActivity.java
-index ec170791..4bf1e075 100755
+index ec170791..d36c6ab0 100755
 --- a/app/src/main/java/com/limelight/HelpActivity.java
 +++ b/app/src/main/java/com/limelight/HelpActivity.java
-@@ -1,118 +1,131 @@
+@@ -1,118 +1,119 @@
  package com.limelight;
  
  import android.app.Activity;
 -import android.graphics.Bitmap;
+-import android.os.Build;
 +import android.graphics.Typeface;
- import android.os.Build;
  import android.os.Bundle;
 -import android.webkit.WebView;
 -import android.webkit.WebViewClient;
@@ -8729,7 +8729,7 @@ index ec170791..4bf1e075 100755
 +/** Moonshine's help: short answers to the things people ask first, in the app's own style. */
 +public class HelpActivity extends Activity {
 +    static final String ISSUES_URL = "https://github.com/IlluminaeX/Moonshine/blob/main/docs/android.md#if-something-doesnt-work";
-+    private static final int BG = 0xFF0E0A14, SURFACE = 0xFF19131F, TEXT = 0xFFF7F1F3, MUTED = 0xFFB6A6BD, ACCENT = 0xFFF0708C;
++    private static final int TEXT = com.moonshine.Ui.TEXT, MUTED = com.moonshine.Ui.MUTED;
 +
 +    private int dp(int v) {
 +        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
@@ -8797,30 +8797,44 @@ index ec170791..4bf1e075 100755
 -                }
 -
 -                refreshBackDispatchState();
-+        LinearLayout root = new LinearLayout(this);
-+        root.setOrientation(LinearLayout.VERTICAL);
-+        root.setBackgroundResource(R.drawable.moonshine_sky);
-+
+-            }
+-        });
+-
+-        webView.loadUrl(getIntent().getData().toString());
+-    }
+-
+-    private void refreshBackDispatchState() {
+-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+-            if (webView.canGoBack() && !backCallbackRegistered) {
+-                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+-                        OnBackInvokedDispatcher.PRIORITY_DEFAULT, onBackInvokedCallback);
+-                backCallbackRegistered = true;
+-            }
+-            else if (!webView.canGoBack() && backCallbackRegistered) {
+-                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(onBackInvokedCallback);
+-                backCallbackRegistered = false;
 +        ScrollView scroll = new ScrollView(this);
 +        scroll.setVerticalScrollBarEnabled(false); // Moonshine: no scrollbars anywhere
 +        LinearLayout content = new LinearLayout(this);
 +        content.setOrientation(LinearLayout.VERTICAL);
-+        content.setPadding(dp(20), dp(24), dp(20), dp(16));
++        int side = com.moonshine.Tv.sidePadding(this);
++        content.setPadding(side, dp(16), side, 0);
 +        scroll.addView(content, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
++        com.moonshine.MainNav.clearBar(scroll);
 +
 +        TextView title = text("Help", 32, TEXT, true);
-+        title.setPadding(dp(4), dp(8), 0, 0);
++        title.setGravity(Gravity.CENTER_VERTICAL);
++        title.setMinHeight(dp(50)); // as tall as the title row with your picture on the Friends page
 +        content.addView(title);
 +        TextView sub = text("Moonshine " + BuildConfig.VERSION_NAME, 15, MUTED, false);
-+        sub.setPadding(dp(4), dp(2), 0, dp(8));
++        sub.setPadding(0, dp(2), 0, dp(8));
 +        content.addView(sub);
 +
 +        // For anything else: the full help page, with fixes for the usual problems (first, so it is the first thing seen)
 +        LinearLayout issues = new LinearLayout(this);
 +        issues.setOrientation(LinearLayout.VERTICAL);
 +        issues.setGravity(Gravity.CENTER_HORIZONTAL);
-+        issues.setBackground(com.moonshine.Ui.shape(this, 0x26F0708C, 0x4DF0708C, 20));
++        issues.setBackground(com.moonshine.Ui.shape(this, com.moonshine.Ui.TONAL, com.moonshine.Ui.TONAL_STRONG, 20));
 +        issues.setPadding(dp(18), dp(18), dp(18), dp(18));
 +        TextView hi = text("Having issues?", 18, TEXT, true);
 +        hi.setGravity(Gravity.CENTER);
@@ -8835,12 +8849,13 @@ index ec170791..4bf1e075 100755
 +            } catch (RuntimeException e) {
 +                android.widget.Toast.makeText(this, "No browser found. Open " + ISSUES_URL, android.widget.Toast.LENGTH_LONG).show();
              }
+-        }
 +        }));
 +        TextView ls = text("Still stuck? Send a report. It includes the app’s log, so we can see what went wrong.", 14, MUTED, false);
 +        ls.setGravity(Gravity.CENTER);
 +        ls.setPadding(0, dp(14), 0, dp(10));
 +        issues.addView(ls);
-+        issues.addView(com.moonshine.Ui.pill(this, "Report a problem", com.moonshine.Ui.TONALPILL, v -> com.moonshine.Logs.report(this)));
++        issues.addView(com.moonshine.Ui.pill(this, "Report a problem", com.moonshine.Ui.NEUTRAL, v -> com.moonshine.Logs.report(this)));
 +        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 +        ip.topMargin = dp(8);
 +        content.addView(issues, ip);
@@ -8859,43 +8874,12 @@ index ec170791..4bf1e075 100755
 +                "If a PC won’t connect, check that Moonshine is open and signed in on it. If the stream looks bad, try a lower bitrate. You can always close the stream and connect again.");
 +
 +        section(content, "Each PC’s options",
-+                "Tap the … on a PC to rename it, wake it, boost its volume, give it its own stream settings, or send it files. The badge on a PC says how you connect: the same network, direct, or a relay.");
++                "Tap the … on a PC to rename it, wake it, boost its volume or give it its own stream settings. The paper plane sends it files. The badge on a PC says how you connect: the same network, direct, or a relay.");
 +
-+        LinearLayout nav = com.moonshine.MainNav.create(this);
-+        com.moonshine.MainNav.fill(nav, this, com.moonshine.MainNav.HELP, com.moonshine.MainNav.from(this, com.moonshine.MainNav.HELP));
-+        LinearLayout.LayoutParams navLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-+        navLp.setMargins(dp(12), dp(4), dp(12), dp(12));
-+        root.addView(nav, navLp);
-+        setContentView(root);
-+        root.setOnApplyWindowInsetsListener((v, insets) -> {
-+            int bottom = Build.VERSION.SDK_INT >= 30
-+                    ? insets.getInsets(android.view.WindowInsets.Type.systemBars()).bottom
-+                    : insets.getSystemWindowInsetBottom();
-+            v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), bottom);
-+            return insets;
-         });
--
--        webView.loadUrl(getIntent().getData().toString());
--    }
--
--    private void refreshBackDispatchState() {
--        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
--            if (webView.canGoBack() && !backCallbackRegistered) {
--                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
--                        OnBackInvokedDispatcher.PRIORITY_DEFAULT, onBackInvokedCallback);
--                backCallbackRegistered = true;
--            }
--            else if (!webView.canGoBack() && backCallbackRegistered) {
--                getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(onBackInvokedCallback);
--                backCallbackRegistered = false;
--            }
--        }
-+        root.requestApplyInsets();
-+        getWindow().setStatusBarColor(BG);
-+        getWindow().setNavigationBarColor(BG);
++        com.moonshine.MainNav.screen(this, scroll, com.moonshine.MainNav.HELP);
      }
  
--    @Override
+     @Override
 -    protected void onDestroy() {
 -        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
 -            if (backCallbackRegistered) {
@@ -8904,8 +8888,11 @@ index ec170791..4bf1e075 100755
 -        }
 -
 -        super.onDestroy();
--    }
--
++    public void finish() {
++        super.finish();
++        com.moonshine.MainNav.still(this);
+     }
+ 
 -    @Override
 -    // NOTE: This will NOT be called on Android 13+ with android:enableOnBackInvokedCallback="true"
 -    public void onBackPressed() {
@@ -10021,7 +10008,7 @@ index d2c39026..d78e433f 100755
          LimeLog.info("Starting parallel poll for "+details.name+" ("+details.localAddress +", "+details.remoteAddress +", "+details.manualAddress+", "+details.ipv6Address+")");
          ComputerDetails polledDetails = parallelPollPc(details);
 diff --git a/app/src/main/java/com/limelight/grid/AppGridAdapter.java b/app/src/main/java/com/limelight/grid/AppGridAdapter.java
-index 6f8bef6a..8d663b15 100755
+index 6f8bef6a..8d82de07 100755
 --- a/app/src/main/java/com/limelight/grid/AppGridAdapter.java
 +++ b/app/src/main/java/com/limelight/grid/AppGridAdapter.java
 @@ -30,6 +30,7 @@ public class AppGridAdapter extends GenericGridAdapter<AppView.AppObject> {
@@ -10081,7 +10068,7 @@ index 6f8bef6a..8d663b15 100755
 +        // A running app's tile gets a rose outline
 +        View card = parentView.findViewById(R.id.grid_card);
 +        if (card instanceof com.google.android.material.card.MaterialCardView) {
-+            ((com.google.android.material.card.MaterialCardView) card).setStrokeColor(obj.isRunning ? 0xFFF0708C : 0xFF3D2C40);
++            ((com.google.android.material.card.MaterialCardView) card).setStrokeColor(obj.isRunning ? 0xFFEC5A76 : 0xFF3D2C40);
 +            ((com.google.android.material.card.MaterialCardView) card).setStrokeWidth(Math.round(parentView.getResources().getDisplayMetrics().density * (obj.isRunning ? 2 : 1)));
 +        }
 +
@@ -10805,169 +10792,797 @@ index 5d30c10b..6c9e13b2 100755
          config.multiController = prefs.getBoolean(MULTI_CONTROLLER_PREF_STRING, DEFAULT_MULTI_CONTROLLER);
          config.usbDriver = prefs.getBoolean(USB_DRIVER_PREF_SRING, DEFAULT_USB_DRIVER);
 diff --git a/app/src/main/java/com/limelight/preferences/StreamSettings.java b/app/src/main/java/com/limelight/preferences/StreamSettings.java
-index 271351a6..af0c0b02 100755
+index 271351a6..11c52ec2 100755
 --- a/app/src/main/java/com/limelight/preferences/StreamSettings.java
 +++ b/app/src/main/java/com/limelight/preferences/StreamSettings.java
-@@ -53,7 +53,6 @@ import com.limelight.BuildConfig;
- import com.limelight.Game;
- import com.limelight.GameMenu;
- import com.limelight.LimeLog;
+@@ -1,1104 +1,1146 @@
+-package com.limelight.preferences;
+-
+-import static com.limelight.utils.ServerHelper.getActiveDisplay;
+-
+-import android.content.Context;
+-import android.content.Intent;
+-import android.content.SharedPreferences;
+-import android.content.pm.PackageManager;
+-import android.content.res.Configuration;
+-import android.media.MediaCodecInfo;
+-import android.net.Uri;
+-import android.os.Build;
+-import android.os.Bundle;
+-import android.app.Activity;
+-import android.os.Handler;
+-import android.os.Vibrator;
+-
+-import androidx.annotation.NonNull;
+-import androidx.appcompat.app.AppCompatActivity;
+-import androidx.core.content.FileProvider;
+-import androidx.fragment.app.DialogFragment;
+-import androidx.preference.CheckBoxPreference;
+-import androidx.preference.EditTextPreference;
+-import androidx.preference.ListPreference;
+-import androidx.preference.Preference;
+-import androidx.preference.PreferenceCategory;
+-import androidx.preference.PreferenceFragmentCompat;
+-import androidx.preference.PreferenceManager;
+-import androidx.preference.PreferenceScreen;
+-
+-import com.bytehamster.lib.preferencesearch.SearchConfiguration;
+-import com.bytehamster.lib.preferencesearch.SearchPreferenceResult;
+-import com.bytehamster.lib.preferencesearch.SearchPreference;
+-import com.bytehamster.lib.preferencesearch.SearchPreferenceResultListener;
+-import android.text.InputFilter;
+-import android.text.InputType;
+-import android.text.TextUtils;
+-import android.util.DisplayMetrics;
+-import android.util.Log;
+-import android.util.Range;
+-import android.view.Display;
+-import android.view.DisplayCutout;
+-import android.view.LayoutInflater;
+-import android.view.View;
+-import android.view.ViewGroup;
+-import android.view.WindowInsets;
+-import android.widget.EditText;
+-import android.widget.Toast;
+-
+-import com.google.gson.Gson;
+-import com.limelight.DebugInfoActivity;
+-import com.limelight.BuildConfig;
+-import com.limelight.Game;
+-import com.limelight.GameMenu;
+-import com.limelight.LimeLog;
 -import com.limelight.PcView;
- import com.limelight.R;
- import com.limelight.binding.input.virtual_controller.keyboard.KeyBoardControllerConfigurationLoader;
- import com.limelight.binding.video.MediaCodecHelper;
-@@ -96,6 +95,8 @@ public class StreamSettings extends AppCompatActivity implements SearchPreferenc
-     @Override
-     public void onSearchResultClicked(SearchPreferenceResult result) {
-         result.closeSearchPage(this);
-+        selectedCategory = -1; // the result may be in a category that isn't showing
-+        applyCategory();
-         result.highlight(prefsFragment);
-     }
- 
-@@ -111,6 +112,68 @@ public class StreamSettings extends AppCompatActivity implements SearchPreferenc
-         setContentView(R.layout.activity_stream_settings);
- 
-         UiHelper.notifyNewRootView(this);
-+
-+        View settingsRoot = findViewById(R.id.settings_root);
-+        settingsRoot.setOnApplyWindowInsetsListener((v, insets) -> {
-+            int bottom = android.os.Build.VERSION.SDK_INT >= 30
-+                    ? insets.getInsets(android.view.WindowInsets.Type.systemBars()).bottom
-+                    : insets.getSystemWindowInsetBottom();
-+            v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), bottom);
-+            return insets;
-+        });
-+        settingsRoot.requestApplyInsets();
-+        android.widget.LinearLayout nav = com.moonshine.MainNav.create(this);
-+        com.moonshine.MainNav.fill(nav, this, com.moonshine.MainNav.SETTINGS, com.moonshine.MainNav.from(this, com.moonshine.MainNav.SETTINGS));
-+        android.widget.LinearLayout.LayoutParams navLp = new android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
-+        int pad = com.moonshine.Ui.dp(this, 12);
-+        navLp.setMargins(pad, com.moonshine.Ui.dp(this, 4), pad, pad);
-+        ((android.view.ViewGroup) settingsRoot).addView(nav, navLp);
-+        ((android.widget.TextView) findViewById(R.id.settings_version)).setText("Version " + com.limelight.BuildConfig.VERSION_NAME);
-+    }
-+
-+    // ---- Moonshine: the categories as chips under the title, one shown at a time ----------------------
-+    private int selectedCategory = 0; // -1 = all (after picking a search result)
-+    private final java.util.List<PreferenceCategory> categories = new java.util.ArrayList<>();
-+
-+    void categoriesReady(androidx.preference.PreferenceScreen screen) {
-+        categories.clear();
-+        for (int i = 0; i < screen.getPreferenceCount(); i++) {
-+            Preference p = screen.getPreference(i);
-+            if (p instanceof PreferenceCategory && p.getTitle() != null) categories.add((PreferenceCategory) p);
-+        }
-+        if (selectedCategory >= categories.size()) selectedCategory = 0;
-+        android.widget.LinearLayout chips = findViewById(R.id.settings_chips);
-+        chips.removeAllViews();
-+        float d = getResources().getDisplayMetrics().density;
-+        for (int i = 0; i < categories.size(); i++) {
-+            final int index = i;
-+            android.widget.TextView chip = new android.widget.TextView(this);
-+            chip.setText(categories.get(i).getTitle().toString().replace(" Settings", ""));
-+            chip.setTextSize(14);
-+            chip.setBackgroundResource(R.drawable.moonshine_chip);
-+            chip.setPadding((int) (16 * d), (int) (8 * d), (int) (16 * d), (int) (8 * d));
-+            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
-+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
-+            lp.rightMargin = (int) (8 * d);
-+            chip.setOnClickListener(v -> {
-+                selectedCategory = index;
-+                applyCategory();
-+            });
-+            chips.addView(chip, lp);
-+        }
-+        applyCategory();
-+    }
-+
-+    private void applyCategory() {
-+        android.widget.LinearLayout chips = findViewById(R.id.settings_chips);
-+        for (int i = 0; i < categories.size(); i++) {
-+            categories.get(i).setVisible(selectedCategory < 0 || i == selectedCategory);
-+            if (i < chips.getChildCount()) {
-+                android.widget.TextView chip = (android.widget.TextView) chips.getChildAt(i);
-+                chip.setSelected(i == selectedCategory);
-+                chip.setTextColor(i == selectedCategory ? 0xFFFFFFFF : 0xFFB6A6BD);
-+            }
-+        }
-     }
- 
-     @Override
-@@ -160,7 +223,7 @@ public class StreamSettings extends AppCompatActivity implements SearchPreferenc
-         if (!newPrefs.language.equals(previousPrefs.language)) {
-             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                 // Restart the PC view to apply UI changes
+-import com.limelight.R;
+-import com.limelight.binding.input.virtual_controller.keyboard.KeyBoardControllerConfigurationLoader;
+-import com.limelight.binding.video.MediaCodecHelper;
+-import com.limelight.utils.Dialog;
+-import com.limelight.utils.FileUriUtils;
+-import com.limelight.utils.PerformanceDataTracker;
+-import com.limelight.utils.UiHelper;
+-import org.json.JSONObject;
+-import java.io.File;
+-import java.io.FileOutputStream;
+-import java.io.IOException;
+-import java.nio.charset.StandardCharsets;
+-import java.util.Arrays;
+-import java.util.Iterator;
+-import java.util.Map;
+-
+-public class StreamSettings extends AppCompatActivity implements SearchPreferenceResultListener {
+-    private PreferenceConfiguration previousPrefs;
+-    private int previousDisplayPixelCount;
+-
+-    private SettingsFragment prefsFragment;
+-
+-    // HACK for Android 9
+-    static DisplayCutout displayCutoutP;
+-
+-    void reloadSettings() {
+-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+-            Display.Mode mode = getActiveDisplay(StreamSettings.this, previousPrefs).getMode();
+-            previousDisplayPixelCount = mode.getPhysicalWidth() * mode.getPhysicalHeight();
+-        }
+-        prefsFragment = new SettingsFragment(PreferenceConfiguration.readPreferences(
+-                this,
+-                PreferenceManager.getDefaultSharedPreferences(this)
+-        ));
+-        getSupportFragmentManager().beginTransaction().replace(
+-                R.id.stream_settings, prefsFragment
+-        ).commitAllowingStateLoss();
+-    }
+-
+-    @Override
+-    public void onSearchResultClicked(SearchPreferenceResult result) {
+-        result.closeSearchPage(this);
+-        result.highlight(prefsFragment);
+-    }
+-
+-    @Override
+-    protected void onCreate(Bundle savedInstanceState) {
+-//        setTheme(R.style.AppTheme);
+-        super.onCreate(savedInstanceState);
+-
+-        previousPrefs = PreferenceConfiguration.readPreferences(this);
+-
+-        UiHelper.setLocale(this);
+-
+-        setContentView(R.layout.activity_stream_settings);
+-
+-        UiHelper.notifyNewRootView(this);
+-    }
+-
+-    @Override
+-    public void onAttachedToWindow() {
+-        super.onAttachedToWindow();
+-
+-        // We have to use this hack on Android 9 because we don't have Display.getCutout()
+-        // which was added in Android 10.
+-        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.P) {
+-            // Insets can be null when the activity is recreated on screen rotation
+-            // https://stackoverflow.com/questions/61241255/windowinsets-getdisplaycutout-is-null-everywhere-except-within-onattachedtowindo
+-            WindowInsets insets = getWindow().getDecorView().getRootWindowInsets();
+-            if (insets != null) {
+-                displayCutoutP = insets.getDisplayCutout();
+-            }
+-        }
+-
+-        reloadSettings();
+-    }
+-
+-    @Override
+-    public void onConfigurationChanged(Configuration newConfig) {
+-        super.onConfigurationChanged(newConfig);
+-
+-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+-            Display.Mode mode = getActiveDisplay(StreamSettings.this, previousPrefs).getMode();
+-
+-            // If the display's physical pixel count has changed, we consider that it's a new display
+-            // and we should reload our settings (which include display-dependent values).
+-            //
+-            // NB: We aren't using displayId here because that stays the same (DEFAULT_DISPLAY) when
+-            // switching between screens on a foldable device.
+-            if (mode.getPhysicalWidth() * mode.getPhysicalHeight() != previousDisplayPixelCount) {
+-                reloadSettings();
+-            }
+-        }
+-    }
+-
+-    @Override
+-    // NOTE: This will NOT be called on Android 13+ with android:enableOnBackInvokedCallback="true"
+-    public void onBackPressed() {
+-        finish();
+-
+-        // Language changes are handled via configuration changes in Android 13+,
+-        // so manual activity relaunching is no longer required.
+-        PreferenceConfiguration newPrefs = PreferenceConfiguration.readPreferences(this);
+-        if (!newPrefs.language.equals(previousPrefs.language)) {
+-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+-                // Restart the PC view to apply UI changes
 -                Intent intent = new Intent(this, PcView.class);
-+                Intent intent = new Intent(this, com.moonshine.FriendsActivity.class);
-                 intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK);
-                 startActivity(intent, null);
-             } else {
-@@ -330,10 +393,37 @@ public class StreamSettings extends AppCompatActivity implements SearchPreferenc
-         @Override
-         public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
-             View view = super.onCreateView(inflater, container, savedInstanceState);
+-                intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK);
+-                startActivity(intent, null);
+-            } else {
+-                if (newPrefs.language == PreferenceConfiguration.DEFAULT_LANGUAGE) {
+-                    Toast.makeText(this, "Language has been reset to default, please restart the app!", Toast.LENGTH_LONG).show();
+-                    System.exit(0);
+-                }
+-            }
+-        }
+-    }
+-
+-    public static class SettingsFragment extends PreferenceFragmentCompat {
+-        private int nativeResolutionStartIndex = Integer.MAX_VALUE;
+-        private boolean nativeFramerateShown = false;
+-
+-        private PreferenceConfiguration prevPrefConfig;
+-
+-        public SettingsFragment(PreferenceConfiguration prefCfg) {
+-            prevPrefConfig = prefCfg;
+-        }
+-
+-        protected SharedPreferences getPrefs() {
+-            return getPreferenceManager().getSharedPreferences();
+-        }
+-
+-        private void setValue(String preferenceKey, String value) {
+-            ListPreference pref = (ListPreference) findPreference(preferenceKey);
+-
+-            pref.setValue(value);
+-        }
+-
+-        private void appendPreferenceEntry(ListPreference pref, String newEntryName, String newEntryValue) {
+-            CharSequence[] newEntries = Arrays.copyOf(pref.getEntries(), pref.getEntries().length + 1);
+-            CharSequence[] newValues = Arrays.copyOf(pref.getEntryValues(), pref.getEntryValues().length + 1);
+-
+-            // Add the new option
+-            newEntries[newEntries.length - 1] = newEntryName;
+-            newValues[newValues.length - 1] = newEntryValue;
+-
+-            pref.setEntries(newEntries);
+-            pref.setEntryValues(newValues);
+-        }
+-
+-        private void addNativeResolutionEntry(int nativeWidth, int nativeHeight, boolean insetsRemoved, boolean portrait, boolean is_custom) {
+-            ListPreference pref = (ListPreference) findPreference(PreferenceConfiguration.RESOLUTION_PREF_STRING);
+-
+-            String newName;
+-
+-            if (insetsRemoved) {
+-                newName = getResources().getString(R.string.resolution_prefix_native_fullscreen);
+-            }
+-            else {
+-                newName = is_custom ? getResources().getString(R.string.resolution_prefix_custom) : getResources().getString(R.string.resolution_prefix_native);
+-            }
+-
+-            if (PreferenceConfiguration.isSquarishScreen(nativeWidth, nativeHeight)) {
+-                if (portrait) {
+-                    newName += " " + getResources().getString(R.string.resolution_prefix_native_portrait);
+-                }
+-                else {
+-                    newName += " " + getResources().getString(R.string.resolution_prefix_native_landscape);
+-                }
+-            }
+-
+-            newName += " ("+nativeWidth+"x"+nativeHeight+")";
+-
+-            String newValue = nativeWidth+"x"+nativeHeight;
+-
+-            // Check if the native resolution is already present
+-            for (CharSequence value : pref.getEntryValues()) {
+-                if (newValue.equals(value.toString())) {
+-                    // It is present in the default list, so don't add it again
+-                    return;
+-                }
+-            }
+-
+-            if (pref.getEntryValues().length < nativeResolutionStartIndex) {
+-                nativeResolutionStartIndex = pref.getEntryValues().length;
+-            }
+-            appendPreferenceEntry(pref, newName, newValue);
+-        }
+-
+-        private void addNativeResolutionEntries(int nativeWidth, int nativeHeight, boolean insetsRemoved, boolean is_custom) {
+-            if (PreferenceConfiguration.isSquarishScreen(nativeWidth, nativeHeight)) {
+-                addNativeResolutionEntry(nativeHeight, nativeWidth, insetsRemoved, true, is_custom);
+-            }
+-            addNativeResolutionEntry(nativeWidth, nativeHeight, insetsRemoved, false, is_custom);
+-        }
+-
+-        private void addNativeFrameRateEntry(float framerate, boolean is_custom) {
+-            if (!is_custom) {
+-                framerate = Math.round(framerate);
+-                if (framerate == 0) {
+-                    return;
+-                }
+-            }
+-
+-            ListPreference pref = (ListPreference) findPreference(PreferenceConfiguration.FPS_PREF_STRING);
+-            String fpsValue = is_custom ? Float.toString(framerate) : Integer.toString(Math.round(framerate));
+-            String fpsName = (is_custom ? getResources().getString(R.string.resolution_prefix_custom) : getResources().getString(R.string.resolution_prefix_native)) +
+-                    " (" + fpsValue + " " + getResources().getString(R.string.fps_suffix_fps) + ")";
+-
+-            // Check if the native frame rate is already present
+-            for (CharSequence value : pref.getEntryValues()) {
+-                if (fpsValue.equals(value.toString())) {
+-                    // It is present in the default list, so don't add it again
+-                    nativeFramerateShown = false;
+-                    return;
+-                }
+-            }
+-
+-            appendPreferenceEntry(pref, fpsName, fpsValue);
+-            nativeFramerateShown = true;
+-        }
+-
+-        private void removeValue(String preferenceKey, String value, Runnable onMatched) {
+-            int matchingCount = 0;
+-
+-            ListPreference pref = (ListPreference) findPreference(preferenceKey);
+-
+-            // Count the number of matching entries we'll be removing
+-            for (CharSequence seq : pref.getEntryValues()) {
+-                if (seq.toString().equalsIgnoreCase(value)) {
+-                    matchingCount++;
+-                }
+-            }
+-
+-            // Create the new arrays
+-            CharSequence[] entries = new CharSequence[pref.getEntries().length-matchingCount];
+-            CharSequence[] entryValues = new CharSequence[pref.getEntryValues().length-matchingCount];
+-            int outIndex = 0;
+-            for (int i = 0; i < pref.getEntryValues().length; i++) {
+-                if (pref.getEntryValues()[i].toString().equalsIgnoreCase(value)) {
+-                    // Skip matching values
+-                    continue;
+-                }
+-
+-                entries[outIndex] = pref.getEntries()[i];
+-                entryValues[outIndex] = pref.getEntryValues()[i];
+-                outIndex++;
+-            }
+-
+-            if (pref.getValue().equalsIgnoreCase(value)) {
+-                onMatched.run();
+-            }
+-
+-            // Update the preference with the new list
+-            pref.setEntries(entries);
+-            pref.setEntryValues(entryValues);
+-        }
+-
+-        private void resetBitrateToDefault(SharedPreferences prefs, String res, String fps) {
+-            if (res == null) {
+-                res = prefs.getString(PreferenceConfiguration.RESOLUTION_PREF_STRING, PreferenceConfiguration.DEFAULT_RESOLUTION);
+-            }
+-            if (fps == null) {
+-                fps = prefs.getString(PreferenceConfiguration.FPS_PREF_STRING, PreferenceConfiguration.DEFAULT_FPS);
+-            }
+-
+-            prefs.edit()
+-                    .putInt(PreferenceConfiguration.BITRATE_PREF_STRING,
+-                            PreferenceConfiguration.getDefaultBitrate(res, fps))
+-                    .apply();
+-        }
+-
+-        @NonNull
+-        @Override
+-        public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
+-            View view = super.onCreateView(inflater, container, savedInstanceState);
 -            UiHelper.applyStatusBarPadding(view);
-             return view;
-         }
- 
-+        @Override
-+        public void onViewCreated(@NonNull View view, Bundle savedInstanceState) {
-+            super.onViewCreated(view, savedInstanceState);
-+            setDivider(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
-+            setDividerHeight(0);
-+            getListView().setVerticalScrollBarEnabled(false); // Moonshine: no scrollbars anywhere
-+            getListView().addOnChildAttachStateChangeListener(new androidx.recyclerview.widget.RecyclerView.OnChildAttachStateChangeListener() {
-+                @Override public void onChildViewAttachedToWindow(@NonNull View child) {
-+                    View card = child.findViewById(com.bytehamster.lib.preferencesearch.R.id.search_card);
-+                    if (card instanceof androidx.cardview.widget.CardView) {
-+                        androidx.cardview.widget.CardView c = (androidx.cardview.widget.CardView) card;
-+                        c.setCardBackgroundColor(getResources().getColor(R.color.moonshine_surface));
-+                        c.setRadius(14 * getResources().getDisplayMetrics().density);
-+                        c.setCardElevation(0);
-+                    } else if (card != null) {
-+                        card.setBackgroundResource(R.drawable.moonshine_row);
-+                    }
-+                    android.widget.EditText search = child.findViewById(com.bytehamster.lib.preferencesearch.R.id.search);
-+                    if (search != null) {
-+                        search.setTextColor(getResources().getColor(R.color.moonshine_text));
-+                        search.setHintTextColor(getResources().getColor(R.color.moonshine_muted));
-+                    }
-+                }
-+                @Override public void onChildViewDetachedFromWindow(@NonNull View child) { }
-+            });
-+            if (getActivity() instanceof StreamSettings) ((StreamSettings) getActivity()).categoriesReady(getPreferenceScreen());
-+        }
-+
-         public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState, boolean unused) {
-             return super.onCreateView(inflater, container, savedInstanceState);
-         }
-@@ -418,6 +508,11 @@ public class StreamSettings extends AppCompatActivity implements SearchPreferenc
-                         (PreferenceCategory) findPreference("category_help");
-                 screen.removePreference(category);
-             }*/
-+            // Software Update checks for a new Moonshine right here (a TV has no browser to send people to)
-+            findPreference("option_software_release").setOnPreferenceClickListener(p -> {
-+                com.moonshine.Updates.check(requireContext().getApplicationContext(), true, getActivity());
-+                return true;
-+            });
-             PreferenceCategory category_gamepad_settings =
-                     (PreferenceCategory) findPreference("category_gamepad_settings");
-             // Remove the vibration options if the device can't vibrate
-@@ -742,7 +837,8 @@ public class StreamSettings extends AppCompatActivity implements SearchPreferenc
-                 }
-             });
- 
+-            return view;
+-        }
+-
+-        public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState, boolean unused) {
+-            return super.onCreateView(inflater, container, savedInstanceState);
+-        }
+-
+-        @Override
+-        public void onCreatePreferences(Bundle bundle, String s) {
+-            initializePreferences();
+-
+-            SearchPreference searchPreference = findPreference("searchPreference");
+-            assert searchPreference != null;
+-            SearchConfiguration config = searchPreference.getSearchConfiguration();
+-            config.setActivity((AppCompatActivity) requireActivity());
+-            config.index(R.xml.preferences);
+-        }
+-
+-        public void initializePreferences() {
+-            addPreferencesFromResource(R.xml.preferences);
+-            PreferenceScreen screen = getPreferenceScreen();
+-
+-            AppCompatActivity activity = (AppCompatActivity) requireActivity();
+-            PackageManager pm = activity.getPackageManager();
+-
+-            // hide on-screen controls category on non touch screen devices
+-            if (!pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
+-                PreferenceCategory category = findPreference("category_onscreen_controls");
+-                if (category != null) {
+-                    screen.removePreference(category);
+-                }
+-                category = findPreference("category_special_key_layout");
+-                if (category != null) {
+-                    screen.removePreference(category);
+-                }
+-            }
+-
+-            // Hide remote desktop mouse mode on pre-Oreo (which doesn't have pointer capture)
+-            // and NVIDIA SHIELD devices (which support raw mouse input in pointer capture mode)
+-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+-                    getActivity().getPackageManager().hasSystemFeature("com.nvidia.feature.shield")) {
+-                PreferenceCategory category =
+-                        (PreferenceCategory) findPreference("category_input_settings");
+-                category.removePreference(findPreference("checkbox_absolute_mouse_mode"));
+-            }
+-
+-            // Hide gamepad motion sensor option when running on OSes before Android 12.
+-            // Support for motion, LED, battery, and other extensions were introduced in S.
+-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+-                PreferenceCategory category =
+-                        (PreferenceCategory) findPreference("category_gamepad_settings");
+-                category.removePreference(findPreference("checkbox_gamepad_motion_sensors"));
+-            }
+-
+-            // Hide gamepad motion sensor fallback option if the device has no gyro or accelerometer
+-            if (!pm.hasSystemFeature(PackageManager.FEATURE_SENSOR_ACCELEROMETER) &&
+-                    !activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_SENSOR_GYROSCOPE)) {
+-                PreferenceCategory category =
+-                        (PreferenceCategory) findPreference("category_gamepad_settings");
+-                category.removePreference(findPreference("checkbox_force_device_motion"));
+-                category.removePreference(findPreference("checkbox_gamepad_motion_fallback"));
+-            }
+-
+-            // Hide USB driver options on devices without USB host support
+-            if (!pm.hasSystemFeature(PackageManager.FEATURE_USB_HOST)) {
+-                PreferenceCategory category =
+-                        (PreferenceCategory) findPreference("category_gamepad_settings");
+-                category.removePreference(findPreference("checkbox_usb_bind_all"));
+-                category.removePreference(findPreference("checkbox_usb_driver"));
+-            }
+-
+-            // Remove PiP mode on devices pre-Oreo, where the feature is not available (some low RAM devices),
+-            // and on Fire OS where it violates the Amazon App Store guidelines for some reason.
+-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+-                    !pm.hasSystemFeature("android.software.picture_in_picture") ||
+-                    pm.hasSystemFeature("com.amazon.software.fireos")) {
+-                PreferenceCategory category =
+-                        (PreferenceCategory) findPreference("category_ui_settings");
+-                category.removePreference(findPreference("checkbox_enable_pip"));
+-            }
+-
+-            // Fire TV apps are not allowed to use WebViews or browsers, so hide the Help category
+-            /*if (getActivity().getPackageManager().hasSystemFeature("amazon.hardware.fire_tv")) {
+-                PreferenceCategory category =
+-                        (PreferenceCategory) findPreference("category_help");
+-                screen.removePreference(category);
+-            }*/
+-            PreferenceCategory category_gamepad_settings =
+-                    (PreferenceCategory) findPreference("category_gamepad_settings");
+-            // Remove the vibration options if the device can't vibrate
+-            if (!((Vibrator)getActivity().getSystemService(Context.VIBRATOR_SERVICE)).hasVibrator()) {
+-                category_gamepad_settings.removePreference(findPreference("checkbox_vibrate_fallback"));
+-                category_gamepad_settings.removePreference(findPreference("seekbar_vibrate_fallback_strength"));
+-                // The entire OSC category may have already been removed by the touchscreen check above
+-                PreferenceCategory category = findPreference("category_onscreen_controls");
+-                if (category != null) {
+-                    category.removePreference(findPreference("checkbox_vibrate_osc"));
+-                }
+-                category = findPreference("category_special_key_layout");
+-                if (category != null) {
+-                    category.removePreference(findPreference("checkbox_vibrate_keyboard"));
+-                }
+-                category = findPreference("category_gamepad_settings");
+-                if (category != null) {
+-                    category.removePreference(findPreference("checkbox_enable_device_rumble"));
+-                }
+-            }
+-            else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+-                    !((Vibrator)getActivity().getSystemService(Context.VIBRATOR_SERVICE)).hasAmplitudeControl()) {
+-                // Remove the vibration strength selector of the device doesn't have amplitude control
+-                category_gamepad_settings.removePreference(findPreference("seekbar_vibrate_fallback_strength"));
+-            }
+-
+-            // Check custom resolution
+-            String customResStr = prevPrefConfig.customResolution;
+-            if(customResStr != null && !customResStr.isEmpty()){
+-                String[] resolutionSegments = customResStr.split("x");
+-                if(resolutionSegments.length == 2){
+-                    try {
+-                        addNativeResolutionEntries(Integer.parseInt(resolutionSegments[0]), Integer.parseInt(resolutionSegments[1]), false, true);
+-                    } catch (Exception e) {
+-                        e.printStackTrace();
+-                    }
+-                }
+-            }
+-            
+-            // Check custom refresh rate
+-            String customRefreshRateStr = prevPrefConfig.customRefreshRate;
+-            if (customRefreshRateStr != null && !customRefreshRateStr.isEmpty()) {
+-                try {
+-                    float customRefreshRateValue = Float.parseFloat(customRefreshRateStr);
+-                    if (customRefreshRateValue > 0) {
+-                        addNativeFrameRateEntry(customRefreshRateValue, true);
+-                    }
+-                } catch (NumberFormatException e) {
+-                    getPrefs().edit().remove(PreferenceConfiguration.CUSTOM_REFRESH_RATE_PREF_STRING).apply();
+-                }
+-            }
+-
+-            Display display = activity.getWindowManager().getDefaultDisplay();
+-            float maxSupportedFps = display.getRefreshRate();
+-
+-            // Hide non-supported resolution/FPS combinations
+-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+-                int maxSupportedResW = 0;
+-
+-                // Add a native resolution with any insets included for users that don't want content
+-                // behind the notch of their display
+-                boolean hasInsets = false;
+-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+-                    DisplayCutout cutout;
+-
+-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+-                        // Use the much nicer Display.getCutout() API on Android 10+
+-                        cutout = display.getCutout();
+-                    }
+-                    else {
+-                        // Android 9 only
+-                        cutout = displayCutoutP;
+-                    }
+-
+-                    if (cutout != null) {
+-                        int widthInsets = cutout.getSafeInsetLeft() + cutout.getSafeInsetRight();
+-                        int heightInsets = cutout.getSafeInsetBottom() + cutout.getSafeInsetTop();
+-
+-                        if (widthInsets != 0 || heightInsets != 0) {
+-                            DisplayMetrics metrics = new DisplayMetrics();
+-                            display.getRealMetrics(metrics);
+-
+-                            int width = Math.max(metrics.widthPixels - widthInsets, metrics.heightPixels - heightInsets);
+-                            int height = Math.min(metrics.widthPixels - widthInsets, metrics.heightPixels - heightInsets);
+-
+-                            addNativeResolutionEntries(width, height, false, false);
+-                            hasInsets = true;
+-                        }
+-                    }
+-                }
+-
+-                // Always allow resolutions that are smaller or equal to the active
+-                // display resolution because decoders can report total non-sense to us.
+-                // For example, a p201 device reports:
+-                // AVC Decoder: OMX.amlogic.avc.decoder.awesome
+-                // HEVC Decoder: OMX.amlogic.hevc.decoder.awesome
+-                // AVC supported width range: 64 - 384
+-                // HEVC supported width range: 64 - 544
+-                for (Display.Mode candidate : display.getSupportedModes()) {
+-                    // Some devices report their dimensions in the portrait orientation
+-                    // where height > width. Normalize these to the conventional width > height
+-                    // arrangement before we process them.
+-
+-                    int width = Math.max(candidate.getPhysicalWidth(), candidate.getPhysicalHeight());
+-                    int height = Math.min(candidate.getPhysicalWidth(), candidate.getPhysicalHeight());
+-
+-                    // Some TVs report strange values here, so let's avoid native resolutions on a TV
+-                    // unless they report greater than 4K resolutions.
+-                    if (!activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEVISION) ||
+-                            (width > 3840 || height > 2160)) {
+-                        addNativeResolutionEntries(width, height, hasInsets, false);
+-                    }
+-
+-                    if ((width >= 3840 || height >= 2160) && maxSupportedResW < 3840) {
+-                        maxSupportedResW = 3840;
+-                    }
+-                    else if ((width >= 2560 || height >= 1440) && maxSupportedResW < 2560) {
+-                        maxSupportedResW = 2560;
+-                    }
+-                    else if ((width >= 1920 || height >= 1080) && maxSupportedResW < 1920) {
+-                        maxSupportedResW = 1920;
+-                    }
+-
+-                    if (candidate.getRefreshRate() > maxSupportedFps) {
+-                        maxSupportedFps = candidate.getRefreshRate();
+-                    }
+-                }
+-
+-                // This must be called to do runtime initialization before calling functions that evaluate
+-                // decoder lists.
+-                MediaCodecHelper.initialize(getContext(), GlPreferences.readPreferences(requireContext()).glRenderer);
+-
+-                MediaCodecInfo avcDecoder = MediaCodecHelper.findProbableSafeDecoder("video/avc", -1);
+-                MediaCodecInfo hevcDecoder = MediaCodecHelper.findProbableSafeDecoder("video/hevc", -1);
+-
+-                if (avcDecoder != null) {
+-                    Range<Integer> avcWidthRange = avcDecoder.getCapabilitiesForType("video/avc").getVideoCapabilities().getSupportedWidths();
+-
+-                    LimeLog.info("AVC supported width range: "+avcWidthRange.getLower()+" - "+avcWidthRange.getUpper());
+-
+-                    // If 720p is not reported as supported, ignore all results from this API
+-                    if (avcWidthRange.contains(1280)) {
+-                        if (avcWidthRange.contains(3840) && maxSupportedResW < 3840) {
+-                            maxSupportedResW = 3840;
+-                        }
+-                        else if (avcWidthRange.contains(1920) && maxSupportedResW < 1920) {
+-                            maxSupportedResW = 1920;
+-                        }
+-                        else if (maxSupportedResW < 1280) {
+-                            maxSupportedResW = 1280;
+-                        }
+-                    }
+-                }
+-
+-                if (hevcDecoder != null) {
+-                    Range<Integer> hevcWidthRange = hevcDecoder.getCapabilitiesForType("video/hevc").getVideoCapabilities().getSupportedWidths();
+-
+-                    LimeLog.info("HEVC supported width range: "+hevcWidthRange.getLower()+" - "+hevcWidthRange.getUpper());
+-
+-                    // If 720p is not reported as supported, ignore all results from this API
+-                    if (hevcWidthRange.contains(1280)) {
+-                        if (hevcWidthRange.contains(3840) && maxSupportedResW < 3840) {
+-                            maxSupportedResW = 3840;
+-                        }
+-                        else if (hevcWidthRange.contains(1920) && maxSupportedResW < 1920) {
+-                            maxSupportedResW = 1920;
+-                        }
+-                        else if (maxSupportedResW < 1280) {
+-                            maxSupportedResW = 1280;
+-                        }
+-                    }
+-                }
+-
+-                LimeLog.info("Maximum resolution slot: "+maxSupportedResW);
+-
+-                if (maxSupportedResW != 0) {
+-                    if (maxSupportedResW < 3840) {
+-                        // 4K is unsupported
+-                        removeEntryFromListAndSetValue(PreferenceConfiguration.RESOLUTION_PREF_STRING, PreferenceConfiguration.RES_4K, PreferenceConfiguration.RES_1440P);
+-                    }
+-                    if (maxSupportedResW < 2560) {
+-                        // 1440p is unsupported
+-                        removeEntryFromListAndSetValue(PreferenceConfiguration.RESOLUTION_PREF_STRING, PreferenceConfiguration.RES_1440P, PreferenceConfiguration.RES_1080P);
+-                    }
+-                    if (maxSupportedResW < 1920) {
+-                        // 1080p is unsupported
+-                        removeEntryFromListAndSetValue(PreferenceConfiguration.RESOLUTION_PREF_STRING, PreferenceConfiguration.RES_1080P, PreferenceConfiguration.RES_720P);
+-                    }
+-                    // Never remove 720p
+-                }
+-            }
+-            else {
+-                // We can get the true metrics via the getRealMetrics() function (unlike the lies
+-                // that getWidth() and getHeight() tell to us).
+-                DisplayMetrics metrics = new DisplayMetrics();
+-                display.getRealMetrics(metrics);
+-                int width = Math.max(metrics.widthPixels, metrics.heightPixels);
+-                int height = Math.min(metrics.widthPixels, metrics.heightPixels);
+-                addNativeResolutionEntries(width, height, false, false);
+-            }
+-
+-            if (!PreferenceConfiguration.readPreferences(this.getActivity()).unlockFps) {
+-                // We give some extra room in case the FPS is rounded down
+-                if (maxSupportedFps < 118) {
+-                    removeEntryFromListAndSetValue(PreferenceConfiguration.FPS_PREF_STRING, "120", "90");
+-                }
+-                if (maxSupportedFps < 88) {
+-                    // 1080p is unsupported
+-                    removeEntryFromListAndSetValue(PreferenceConfiguration.FPS_PREF_STRING, "90", "60");
+-                }
+-                // Never remove 30 FPS or 60 FPS
+-            }
+-            addNativeFrameRateEntry(maxSupportedFps, false);
+-
+-            // Android L introduces the drop duplicate behavior of releaseOutputBuffer()
+-            // that the unlock FPS option relies on to not massively increase latency.
+-            findPreference(PreferenceConfiguration.UNLOCK_FPS_STRING).setOnPreferenceChangeListener(new Preference.OnPreferenceChangeListener() {
+-                @Override
+-                public boolean onPreferenceChange(Preference preference, Object newValue) {
+-                    // HACK: We need to let the preference change succeed before reinitializing to ensure
+-                    // it's reflected in the new layout.
+-                    reloadSettings();
+-
+-                    // Allow the original preference change to take place
+-                    return true;
+-                }
+-            });
+-
+-            // Remove HDR preference for devices below Nougat
+-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+-                LimeLog.info("Excluding HDR toggle based on OS");
+-                PreferenceCategory category =
+-                        (PreferenceCategory) findPreference("category_video_settings");
+-                category.removePreference(findPreference("checkbox_enable_hdr"));
+-            }
+-            else {
+-                Display.HdrCapabilities hdrCaps = display.getHdrCapabilities();
+-                Log.d("HDR CAP", display + "");
+-                // We must now ensure our display is compatible with HDR10
+-                boolean foundHdr10 = false;
+-                if (hdrCaps != null) {
+-                    // getHdrCapabilities() returns null on Lenovo Lenovo Mirage Solo (vega), Android 8.0
+-                    for (int hdrType : hdrCaps.getSupportedHdrTypes()) {
+-                        if (hdrType == Display.HdrCapabilities.HDR_TYPE_HDR10) {
+-                            foundHdr10 = true;
+-                            break;
+-                        }
+-                    }
+-                }
+-
+-                if (!foundHdr10) {
+-                    LimeLog.info("Excluding HDR toggle based on display capabilities");
+-                    PreferenceCategory category =
+-                            (PreferenceCategory) findPreference("category_video_settings");
+-                    category.removePreference(findPreference("checkbox_enable_hdr"));
+-                }
+-                else if (PreferenceConfiguration.isShieldAtvFirmwareWithBrokenHdr()) {
+-                    LimeLog.info("Disabling HDR toggle on old broken SHIELD TV firmware");
+-                    PreferenceCategory category =
+-                            (PreferenceCategory) findPreference("category_video_settings");
+-                    CheckBoxPreference hdrPref = (CheckBoxPreference) category.findPreference("checkbox_enable_hdr");
+-                    hdrPref.setEnabled(false);
+-                    hdrPref.setChecked(false);
+-                    hdrPref.setSummary("Update the firmware on your NVIDIA SHIELD Android TV to enable HDR");
+-                }
+-            }
+-
+-            // Add a listener to the FPS and resolution preference
+-            // so the bitrate can be auto-adjusted
+-            findPreference(PreferenceConfiguration.RESOLUTION_PREF_STRING).setOnPreferenceChangeListener(new Preference.OnPreferenceChangeListener() {
+-                @Override
+-                public boolean onPreferenceChange(Preference preference, Object newValue) {
+-                    SharedPreferences prefs = getPrefs();
+-                    String valueStr = (String) newValue;
+-
+-                    // Detect if this value is the native resolution option
+-                    CharSequence[] values = ((ListPreference)preference).getEntryValues();
+-                    boolean isNativeRes = true;
+-                    for (int i = 0; i < values.length; i++) {
+-                        // Look for a match prior to the start of the native resolution entries
+-                        if (valueStr.equals(values[i].toString()) && i < nativeResolutionStartIndex) {
+-                            isNativeRes = false;
+-                            break;
+-                        }
+-                    }
+-
+-                    // If this is native resolution, show the warning dialog
+-                    if (isNativeRes) {
+-                        Dialog.displayDialog(getActivity(),
+-                                getResources().getString(R.string.title_native_res_dialog),
+-                                getResources().getString(R.string.text_native_res_dialog),
+-                                false);
+-                    }
+-
+-                    // Write the new bitrate value
+-                    resetBitrateToDefault(prefs, valueStr, null);
+-
+-                    // Allow the original preference change to take place
+-                    return true;
+-                }
+-            });
+-            findPreference(PreferenceConfiguration.FPS_PREF_STRING).setOnPreferenceChangeListener(new Preference.OnPreferenceChangeListener() {
+-                @Override
+-                public boolean onPreferenceChange(Preference preference, Object newValue) {
+-                    SharedPreferences prefs = getPrefs();
+-                    String valueStr = (String) newValue;
+-
+-                    // If this is native frame rate, show the warning dialog
+-                    CharSequence[] values = ((ListPreference)preference).getEntryValues();
+-                    if (nativeFramerateShown && values[values.length - 1].toString().equals(newValue.toString())) {
+-                        Dialog.displayDialog(getActivity(),
+-                                getResources().getString(R.string.title_native_fps_dialog),
+-                                getResources().getString(R.string.text_native_res_dialog),
+-                                false);
+-                    }
+-
+-                    // Write the new bitrate value
+-                    resetBitrateToDefault(prefs, null, valueStr);
+-
+-                    // Allow the original preference change to take place
+-                    return true;
+-                }
+-            });
+-
 -            findPreference("checkbox_enable_perf_logging").setOnPreferenceChangeListener(new Preference.OnPreferenceChangeListener() {
-+            Preference perfLogging = findPreference("checkbox_enable_perf_logging"); // not in Moonshine's settings
-+            if (perfLogging != null) perfLogging.setOnPreferenceChangeListener(new Preference.OnPreferenceChangeListener() {
-                 @Override
-                 public boolean onPreferenceChange(Preference preference, Object newValue) {
-                     Boolean loggingEnabled = (Boolean) newValue;
-@@ -785,57 +881,6 @@ public class StreamSettings extends AppCompatActivity implements SearchPreferenc
-                 });
-             }
- 
+-                @Override
+-                public boolean onPreferenceChange(Preference preference, Object newValue) {
+-                    Boolean loggingEnabled = (Boolean) newValue;
+-
+-                    if(!loggingEnabled) {
+-                        new PerformanceDataTracker().clearLogs(preference.getContext());
+-                    }
+-
+-                    // Allow the original preference change to take place
+-                    return true;
+-                }
+-            });
+-
+-            Preference _pref;
+-            _pref = findPreference("import_keyboard_file");
+-            if (_pref != null) {
+-                _pref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
+-                    @Override
+-                    public boolean onPreferenceClick(Preference preference) {
+-                        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+-                        intent.addCategory(Intent.CATEGORY_OPENABLE);
+-                        intent.setType("application/json");
+-                        startActivityForResult(intent, READ_REQUEST_CODE);
+-                        return false;
+-                    }
+-                });
+-            }
+-
+-            _pref = findPreference("import_special_button_file");
+-            if (_pref != null) {
+-                _pref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
+-                    @Override
+-                    public boolean onPreferenceClick(Preference preference) {
+-                        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+-                        intent.addCategory(Intent.CATEGORY_OPENABLE);
+-                        intent.setType("application/json");
+-                        startActivityForResult(intent, READ_REQUEST_SPECIAL_CODE);
+-                        return false;
+-                    }
+-                });
+-            }
+-
 -            _pref = findPreference("share_performance_logs");
 -            if (_pref != null) {
 -                _pref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
@@ -11019,9 +11634,1418 @@ index 271351a6..af0c0b02 100755
 -                });
 -            }
 -
-             _pref = findPreference("export_keyboard_file");
-             if (_pref != null) {
-                 _pref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
+-            _pref = findPreference("export_keyboard_file");
+-            if (_pref != null) {
+-                _pref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
+-                    @Override
+-                    public boolean onPreferenceClick(Preference preference) {
+-                        File file = new File(requireActivity().getExternalCacheDir(),"export_settings");
+-                        if(!file.exists()){
+-                            file.mkdir();
+-                        }
+-                        File file1= getJsonContent(requireActivity(),file);
+-                        if(file1==null){
+-                            Toast.makeText(requireActivity(),getString(R.string.pref_error_occurred),Toast.LENGTH_SHORT).show();
+-                            return false;
+-                        }
+-                        Uri uri;
+-                        Intent intent = new Intent(Intent.ACTION_SEND);
+-                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+-                        String authority= BuildConfig.APPLICATION_ID+".fileprovider";
+-                        uri = FileProvider.getUriForFile(requireActivity(),authority,file1);
+-                        intent.putExtra(Intent.EXTRA_STREAM, uri);
+-                        intent.setType("application/json");
+-                        startActivity(Intent.createChooser(intent,getString(R.string.pref_save_keyboard_profile)));
+-                        return false;
+-                    }
+-                });
+-            }
+-
+-            _pref = findPreference("pref_debug_info");
+-            if (_pref != null) {
+-                _pref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
+-                    @Override
+-                    public boolean onPreferenceClick(@NonNull Preference preference) {
+-                        Intent intent=new Intent(requireActivity(), DebugInfoActivity.class);
+-                        requireActivity().startActivity(intent);
+-                        return false;
+-                    }
+-                });
+-            }
+-
+-            EditTextPreference bitrateEditPref = findPreference(PreferenceConfiguration.CUSTOM_BITRATE_PREF_STRING);
+-            if (bitrateEditPref != null) {
+-                bitrateEditPref.setOnBindEditTextListener((EditText editText) -> {
+-                    editText.setInputType(InputType.TYPE_NUMBER_FLAG_DECIMAL);
+-                    editText.setFilters(new InputFilter[]{new InputFilter.LengthFilter(5)});
+-                });
+-
+-                bitrateEditPref.setOnPreferenceChangeListener((preference, newValue) -> {
+-                    String value = (String) newValue;
+-                    if (TextUtils.isEmpty(value)) {
+-                        Toast.makeText(getActivity(), getString(R.string.pref_enter_value_0_9999), Toast.LENGTH_SHORT).show();
+-                        return false;
+-                    }
+-                    float bitrateValue = Float.parseFloat(value) * 1000;
+-                    int bitrate = (int) bitrateValue;
+-                    SharedPreferences prefs = getPrefs();
+-                    prefs.edit().putInt(PreferenceConfiguration.BITRATE_PREF_STRING, bitrate).apply();
+-                    Toast.makeText(getActivity(), getString(R.string.pref_set_success), Toast.LENGTH_SHORT).show();
+-                    return true;
+-                });
+-            }
+-
+-            EditTextPreference resolutionEditPref = findPreference(PreferenceConfiguration.CUSTOM_RESOLUTION_PREF_STRING);
+-            if (resolutionEditPref != null) {
+-                resolutionEditPref.setOnBindEditTextListener((EditText editText) -> {
+-                    editText.setInputType(InputType.TYPE_CLASS_TEXT);
+-                    editText.setFilters(new InputFilter[]{new InputFilter.LengthFilter(11)});
+-                });
+-
+-                resolutionEditPref.setOnPreferenceChangeListener((preference, newValue) -> {
+-                    String value = (String) newValue;
+-                    if (TextUtils.isEmpty(value)) {
+-                        Toast.makeText(getActivity(), getString(R.string.pref_enter_value_0_9999), Toast.LENGTH_SHORT).show();
+-                        return false;
+-                    }
+-
+-                    // Verify format: [width]x[height]
+-                    String[] resolutionSegments = value.split("x");
+-                    if (resolutionSegments.length != 2) {
+-                        Toast.makeText(getActivity(), getString(R.string.pref_error_occurred), Toast.LENGTH_SHORT).show();
+-                        return false;
+-                    }
+-
+-                    try {
+-                        int width = Integer.parseInt(resolutionSegments[0]);
+-                        int height = Integer.parseInt(resolutionSegments[1]);
+-                        
+-                        if (width <= 0 || height <= 0) {
+-                            Toast.makeText(getActivity(), getString(R.string.pref_error_occurred), Toast.LENGTH_SHORT).show();
+-                            return false;
+-                        }
+-
+-                        // Save the value and reload settings
+-                        editAndReload(PreferenceConfiguration.CUSTOM_RESOLUTION_PREF_STRING, value);
+-
+-                        return true;
+-                    } catch (NumberFormatException e) {
+-                        Toast.makeText(getActivity(), getString(R.string.pref_error_occurred), Toast.LENGTH_SHORT).show();
+-                        return false;
+-                    }
+-                });
+-            }
+-
+-            EditTextPreference customRefreshRatePref = findPreference(PreferenceConfiguration.CUSTOM_REFRESH_RATE_PREF_STRING);
+-            if (customRefreshRatePref != null) {
+-                customRefreshRatePref.setOnBindEditTextListener((EditText editText) -> {
+-                    editText.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+-                    editText.setFilters(new InputFilter[]{new InputFilter.LengthFilter(7)});
+-                });
+-
+-                customRefreshRatePref.setOnPreferenceChangeListener((preference, newValue) -> {
+-                    String value = (String) newValue;
+-                    if (TextUtils.isEmpty(value)) {
+-                        Toast.makeText(getActivity(), getString(R.string.pref_enter_value_0_9999), Toast.LENGTH_SHORT).show();
+-                        return false;
+-                    }
+-                    
+-                    try {
+-                        float refreshRate = Float.parseFloat(value);
+-                        if (refreshRate <= 0) {
+-                            Toast.makeText(getActivity(), getString(R.string.pref_enter_value_0_9999), Toast.LENGTH_SHORT).show();
+-                            return false;
+-                        }
+-                        
+-                        // Format to max 3 decimal places
+-                        String formattedValue = String.format("%.3f", refreshRate);
+-                        // Remove trailing zeros
+-                        formattedValue = formattedValue.replaceAll("0+$", "").replaceAll("\\.$", "");
+-
+-                        editAndReload(PreferenceConfiguration.CUSTOM_REFRESH_RATE_PREF_STRING, formattedValue);
+-
+-                        return true;
+-                    } catch (NumberFormatException e) {
+-                        Toast.makeText(getActivity(), getString(R.string.pref_error_occurred), Toast.LENGTH_SHORT).show();
+-                        return false;
+-                    }
+-                });
+-            }
+-        }
+-
+-        private void removeEntryFromListAndSetValue(String resolutionPrefString, String entryToRemove, String nextDefault) {
+-            removeValue(resolutionPrefString, entryToRemove, new Runnable() {
+-                @Override
+-                public void run() {
+-                    SharedPreferences prefs = getPrefs();
+-                    setValue(resolutionPrefString, nextDefault);
+-                    resetBitrateToDefault(prefs, null, null);
+-                }
+-            });
+-        }
+-
+-        private void editAndReload(String prefKey, String newVal) {
+-            SharedPreferences prefs = getPrefs();
+-            prefs.edit().putString(prefKey, newVal).apply();
+-
+-            reloadSettings();
+-        }
+-
+-        protected void reloadSettings() {
+-            // HACK: We need to let the preference change succeed before reinitializing to ensure
+-            // it's reflected in the new layout.
+-            final Handler h = new Handler();
+-            h.postDelayed(new Runnable() {
+-                @Override
+-                public void run() {
+-                    // Ensure the activity is still open when this timeout expires
+-                    StreamSettings settingsActivity = (StreamSettings) SettingsFragment.this.getActivity();
+-                    if (settingsActivity != null) {
+-                        settingsActivity.reloadSettings();
+-                    }
+-                }
+-            }, 500);
+-        }
+-
+-        int READ_REQUEST_CODE = 1001;
+-        int READ_REQUEST_SPECIAL_CODE = 1002;
+-
+-        @Override
+-        public void onActivityResult(int requestCode, int resultCode, Intent data) {
+-            super.onActivityResult(requestCode, resultCode, data);
+-            if (requestCode == READ_REQUEST_CODE && resultCode == Activity.RESULT_OK && data.getData() != null) {
+-                try {
+-                    Uri uri = data.getData();
+-                    String json = FileUriUtils.openUriForRead(getActivity(), uri);
+-                    if (TextUtils.isEmpty(json)) {
+-                        Toast.makeText(getActivity(), getString(R.string.pref_empty_file), Toast.LENGTH_SHORT).show();
+-                        return;
+-                    }
+-                    String name = getPrefs().getString(KeyBoardControllerConfigurationLoader.OSC_PREFERENCE, KeyBoardControllerConfigurationLoader.OSC_PREFERENCE_VALUE);
+-                    SharedPreferences.Editor prefEditor = requireActivity().getSharedPreferences(name, Activity.MODE_PRIVATE).edit();
+-                    JSONObject object = new JSONObject(json);
+-                    Iterator it = object.keys();
+-                    prefEditor.clear();
+-                    while (it.hasNext()) {
+-                        String key = (String) it.next();// 获得key
+-                        String value = object.getString(key);// 获得value
+-                        prefEditor.putString(key, value);
+-                    }
+-                    prefEditor.apply();
+-                    Toast.makeText(getActivity(), getString(R.string.pref_import_success), Toast.LENGTH_SHORT).show();
+-                } catch (Exception e) {
+-                    e.printStackTrace();
+-                    Toast.makeText(getActivity(), getString(R.string.pref_error_occurred) + e.getMessage(), Toast.LENGTH_SHORT).show();
+-                }
+-                return;
+-            }
+-
+-            if (requestCode == READ_REQUEST_SPECIAL_CODE && resultCode == Activity.RESULT_OK && data.getData() != null) {
+-                try {
+-                    Uri uri = data.getData();
+-                    String json = FileUriUtils.openUriForRead(getActivity(), uri);
+-                    if (TextUtils.isEmpty(json)) {
+-                        Toast.makeText(getActivity(), getString(R.string.pref_empty_file), Toast.LENGTH_SHORT).show();
+-                        return;
+-                    }
+-                    SharedPreferences.Editor prefEditor = getActivity().getSharedPreferences(GameMenu.PREF_NAME, Activity.MODE_PRIVATE).edit();
+-                    prefEditor.putString(GameMenu.KEY_NAME, json);
+-                    prefEditor.apply();
+-                    Toast.makeText(getActivity(), getString(R.string.pref_import_success), Toast.LENGTH_SHORT).show();
+-                } catch (Exception e) {
+-                    e.printStackTrace();
+-                    Toast.makeText(getActivity(), getString(R.string.pref_error_occurred) + e.getMessage(), Toast.LENGTH_SHORT).show();
+-                }
+-            }
+-        }
+-
+-        @Override
+-        public void onDisplayPreferenceDialog(@NonNull Preference preference) {
+-            if (preference instanceof ConfirmDeleteOscPreference) {
+-                DialogFragment dialogFragment = ConfirmDeleteOscPreference.DialogFragmentCompat.newInstance(preference.getKey());
+-                dialogFragment.setTargetFragment(this, 0);
+-                dialogFragment.show(getFragmentManager(), null);
+-            } else if (preference instanceof ConfirmDeleteKeyboardPreference) {
+-                DialogFragment dialogFragment = ConfirmDeleteKeyboardPreference.DialogFragmentCompat.newInstance(preference.getKey());
+-                dialogFragment.setTargetFragment(this, 0);
+-                dialogFragment.show(getFragmentManager(), null);
+-            } else super.onDisplayPreferenceDialog(preference);
+-        }
+-
+-        private File getJsonContent(Context context,File file){
+-            String name = getPrefs().getString(KeyBoardControllerConfigurationLoader.OSC_PREFERENCE, KeyBoardControllerConfigurationLoader.OSC_PREFERENCE_VALUE);
+-            SharedPreferences pref = context.getSharedPreferences(name, Activity.MODE_PRIVATE);
+-            Map<String,?> map = pref.getAll();
+-            File file1= new File(file,name+".json");
+-            String jsonStr=new Gson().toJson(map);
+-            if(!FileUriUtils.writerFileString(file1,jsonStr)){
+-                return null;
+-            }
+-            return file1;
+-        }
+-
+-        //获取所有设置项配置文件
+-        private File getAllJsonData(File file){
+-            SharedPreferences pref = getPrefs();
+-            Map<String,?> map = pref.getAll();
+-            //获取适配电脑的数据库信息
+-//            List<ComputerDetails> map= new ComputerDatabaseManager(context).getAllComputers();
+-            File file1= new File(file,"allJSON.json");
+-            String jsonStr=new Gson().toJson(map);
+-            if(!FileUriUtils.writerFileString(file1,jsonStr)){
+-                return null;
+-            }
+-            return file1;
+-        }
+-    }
+-}
+-
++package com.limelight.preferences;
++
++import static com.limelight.utils.ServerHelper.getActiveDisplay;
++
++import android.content.Context;
++import android.content.Intent;
++import android.content.SharedPreferences;
++import android.content.pm.PackageManager;
++import android.content.res.Configuration;
++import android.media.MediaCodecInfo;
++import android.net.Uri;
++import android.os.Build;
++import android.os.Bundle;
++import android.app.Activity;
++import android.os.Handler;
++import android.os.Vibrator;
++
++import androidx.annotation.NonNull;
++import androidx.appcompat.app.AppCompatActivity;
++import androidx.core.content.FileProvider;
++import androidx.fragment.app.DialogFragment;
++import androidx.preference.CheckBoxPreference;
++import androidx.preference.EditTextPreference;
++import androidx.preference.ListPreference;
++import androidx.preference.Preference;
++import androidx.preference.PreferenceCategory;
++import androidx.preference.PreferenceFragmentCompat;
++import androidx.preference.PreferenceManager;
++import androidx.preference.PreferenceScreen;
++
++import com.bytehamster.lib.preferencesearch.SearchConfiguration;
++import com.bytehamster.lib.preferencesearch.SearchPreferenceResult;
++import com.bytehamster.lib.preferencesearch.SearchPreference;
++import com.bytehamster.lib.preferencesearch.SearchPreferenceResultListener;
++import android.text.InputFilter;
++import android.text.InputType;
++import android.text.TextUtils;
++import android.util.DisplayMetrics;
++import android.util.Log;
++import android.util.Range;
++import android.view.Display;
++import android.view.DisplayCutout;
++import android.view.LayoutInflater;
++import android.view.View;
++import android.view.ViewGroup;
++import android.view.WindowInsets;
++import android.widget.EditText;
++import android.widget.Toast;
++
++import com.google.gson.Gson;
++import com.limelight.DebugInfoActivity;
++import com.limelight.BuildConfig;
++import com.limelight.Game;
++import com.limelight.GameMenu;
++import com.limelight.LimeLog;
++import com.limelight.R;
++import com.limelight.binding.input.virtual_controller.keyboard.KeyBoardControllerConfigurationLoader;
++import com.limelight.binding.video.MediaCodecHelper;
++import com.limelight.utils.Dialog;
++import com.limelight.utils.FileUriUtils;
++import com.limelight.utils.PerformanceDataTracker;
++import com.limelight.utils.UiHelper;
++import org.json.JSONObject;
++import java.io.File;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.nio.charset.StandardCharsets;
++import java.util.Arrays;
++import java.util.Iterator;
++import java.util.Map;
++
++public class StreamSettings extends AppCompatActivity implements SearchPreferenceResultListener {
++    private PreferenceConfiguration previousPrefs;
++    private int previousDisplayPixelCount;
++
++    private SettingsFragment prefsFragment;
++
++    // HACK for Android 9
++    static DisplayCutout displayCutoutP;
++
++    void reloadSettings() {
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
++            Display.Mode mode = getActiveDisplay(StreamSettings.this, previousPrefs).getMode();
++            previousDisplayPixelCount = mode.getPhysicalWidth() * mode.getPhysicalHeight();
++        }
++        prefsFragment = new SettingsFragment(PreferenceConfiguration.readPreferences(
++                this,
++                PreferenceManager.getDefaultSharedPreferences(this)
++        ));
++        getSupportFragmentManager().beginTransaction().replace(
++                R.id.stream_settings, prefsFragment
++        ).commitAllowingStateLoss();
++    }
++
++    @Override
++    public void onSearchResultClicked(SearchPreferenceResult result) {
++        result.closeSearchPage(this);
++        selectedCategory = -1; // the result may be in a category that isn't showing
++        applyCategory();
++        result.highlight(prefsFragment);
++    }
++
++    @Override
++    protected void onCreate(Bundle savedInstanceState) {
++//        setTheme(R.style.AppTheme);
++        super.onCreate(savedInstanceState);
++
++        previousPrefs = PreferenceConfiguration.readPreferences(this);
++
++        UiHelper.setLocale(this);
++
++        // Moonshine: one of the four pages of the bottom bar
++        UiHelper.notifyNewRootView(this);
++        View page = getLayoutInflater().inflate(R.layout.activity_stream_settings, null);
++        int side = com.moonshine.Tv.sidePadding(this) - com.moonshine.Ui.dp(this, 16); // its rows have 16dp of their own
++        page.setPadding(side, 0, side, 0);
++        com.moonshine.MainNav.screen(this, page, com.moonshine.MainNav.SETTINGS);
++        ((android.widget.TextView) findViewById(R.id.settings_version)).setText("Version " + com.limelight.BuildConfig.VERSION_NAME);
++    }
++
++    @Override
++    public void finish() {
++        super.finish();
++        com.moonshine.MainNav.still(this);
++    }
++
++    // ---- Moonshine: the categories as chips under the title, one shown at a time ----------------------
++    private int selectedCategory = 0; // -1 = all (after picking a search result)
++    private final java.util.List<PreferenceCategory> categories = new java.util.ArrayList<>();
++
++    void categoriesReady(androidx.preference.PreferenceScreen screen) {
++        categories.clear();
++        for (int i = 0; i < screen.getPreferenceCount(); i++) {
++            Preference p = screen.getPreference(i);
++            if (p instanceof PreferenceCategory && p.getTitle() != null) categories.add((PreferenceCategory) p);
++        }
++        if (selectedCategory >= categories.size()) selectedCategory = 0;
++        android.widget.LinearLayout chips = findViewById(R.id.settings_chips);
++        chips.removeAllViews();
++        float d = getResources().getDisplayMetrics().density;
++        for (int i = 0; i < categories.size(); i++) {
++            final int index = i;
++            android.widget.TextView chip = new android.widget.TextView(this);
++            chip.setText(categories.get(i).getTitle().toString().replace(" Settings", ""));
++            chip.setTextSize(14);
++            chip.setBackgroundResource(R.drawable.moonshine_chip);
++            chip.setPadding((int) (16 * d), (int) (8 * d), (int) (16 * d), (int) (8 * d));
++            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
++                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
++            lp.rightMargin = (int) (8 * d);
++            chip.setOnClickListener(v -> {
++                selectedCategory = index;
++                applyCategory();
++            });
++            chips.addView(chip, lp);
++        }
++        applyCategory();
++    }
++
++    private void applyCategory() {
++        android.widget.LinearLayout chips = findViewById(R.id.settings_chips);
++        for (int i = 0; i < categories.size(); i++) {
++            categories.get(i).setVisible(selectedCategory < 0 || i == selectedCategory);
++            if (i < chips.getChildCount()) {
++                android.widget.TextView chip = (android.widget.TextView) chips.getChildAt(i);
++                chip.setSelected(i == selectedCategory);
++                chip.setTextColor(i == selectedCategory ? 0xFFFFFFFF : 0xFFB6A6BD);
++            }
++        }
++    }
++
++    @Override
++    public void onAttachedToWindow() {
++        super.onAttachedToWindow();
++
++        // We have to use this hack on Android 9 because we don't have Display.getCutout()
++        // which was added in Android 10.
++        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.P) {
++            // Insets can be null when the activity is recreated on screen rotation
++            // https://stackoverflow.com/questions/61241255/windowinsets-getdisplaycutout-is-null-everywhere-except-within-onattachedtowindo
++            WindowInsets insets = getWindow().getDecorView().getRootWindowInsets();
++            if (insets != null) {
++                displayCutoutP = insets.getDisplayCutout();
++            }
++        }
++
++        reloadSettings();
++    }
++
++    @Override
++    public void onConfigurationChanged(Configuration newConfig) {
++        super.onConfigurationChanged(newConfig);
++
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
++            Display.Mode mode = getActiveDisplay(StreamSettings.this, previousPrefs).getMode();
++
++            // If the display's physical pixel count has changed, we consider that it's a new display
++            // and we should reload our settings (which include display-dependent values).
++            //
++            // NB: We aren't using displayId here because that stays the same (DEFAULT_DISPLAY) when
++            // switching between screens on a foldable device.
++            if (mode.getPhysicalWidth() * mode.getPhysicalHeight() != previousDisplayPixelCount) {
++                reloadSettings();
++            }
++        }
++    }
++
++    @Override
++    // NOTE: This will NOT be called on Android 13+ with android:enableOnBackInvokedCallback="true"
++    public void onBackPressed() {
++        finish();
++
++        // Language changes are handled via configuration changes in Android 13+,
++        // so manual activity relaunching is no longer required.
++        PreferenceConfiguration newPrefs = PreferenceConfiguration.readPreferences(this);
++        if (!newPrefs.language.equals(previousPrefs.language)) {
++            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
++                // Restart the PC view to apply UI changes
++                Intent intent = new Intent(this, com.moonshine.FriendsActivity.class);
++                intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK);
++                startActivity(intent, null);
++            } else {
++                if (newPrefs.language == PreferenceConfiguration.DEFAULT_LANGUAGE) {
++                    Toast.makeText(this, "Language has been reset to default, please restart the app!", Toast.LENGTH_LONG).show();
++                    System.exit(0);
++                }
++            }
++        }
++    }
++
++    public static class SettingsFragment extends PreferenceFragmentCompat {
++        private int nativeResolutionStartIndex = Integer.MAX_VALUE;
++        private boolean nativeFramerateShown = false;
++
++        private PreferenceConfiguration prevPrefConfig;
++
++        public SettingsFragment(PreferenceConfiguration prefCfg) {
++            prevPrefConfig = prefCfg;
++        }
++
++        protected SharedPreferences getPrefs() {
++            return getPreferenceManager().getSharedPreferences();
++        }
++
++        private void setValue(String preferenceKey, String value) {
++            ListPreference pref = (ListPreference) findPreference(preferenceKey);
++
++            pref.setValue(value);
++        }
++
++        private void appendPreferenceEntry(ListPreference pref, String newEntryName, String newEntryValue) {
++            CharSequence[] newEntries = Arrays.copyOf(pref.getEntries(), pref.getEntries().length + 1);
++            CharSequence[] newValues = Arrays.copyOf(pref.getEntryValues(), pref.getEntryValues().length + 1);
++
++            // Add the new option
++            newEntries[newEntries.length - 1] = newEntryName;
++            newValues[newValues.length - 1] = newEntryValue;
++
++            pref.setEntries(newEntries);
++            pref.setEntryValues(newValues);
++        }
++
++        private void addNativeResolutionEntry(int nativeWidth, int nativeHeight, boolean insetsRemoved, boolean portrait, boolean is_custom) {
++            ListPreference pref = (ListPreference) findPreference(PreferenceConfiguration.RESOLUTION_PREF_STRING);
++
++            String newName;
++
++            if (insetsRemoved) {
++                newName = getResources().getString(R.string.resolution_prefix_native_fullscreen);
++            }
++            else {
++                newName = is_custom ? getResources().getString(R.string.resolution_prefix_custom) : getResources().getString(R.string.resolution_prefix_native);
++            }
++
++            if (PreferenceConfiguration.isSquarishScreen(nativeWidth, nativeHeight)) {
++                if (portrait) {
++                    newName += " " + getResources().getString(R.string.resolution_prefix_native_portrait);
++                }
++                else {
++                    newName += " " + getResources().getString(R.string.resolution_prefix_native_landscape);
++                }
++            }
++
++            newName += " ("+nativeWidth+"x"+nativeHeight+")";
++
++            String newValue = nativeWidth+"x"+nativeHeight;
++
++            // Check if the native resolution is already present
++            for (CharSequence value : pref.getEntryValues()) {
++                if (newValue.equals(value.toString())) {
++                    // It is present in the default list, so don't add it again
++                    return;
++                }
++            }
++
++            if (pref.getEntryValues().length < nativeResolutionStartIndex) {
++                nativeResolutionStartIndex = pref.getEntryValues().length;
++            }
++            appendPreferenceEntry(pref, newName, newValue);
++        }
++
++        private void addNativeResolutionEntries(int nativeWidth, int nativeHeight, boolean insetsRemoved, boolean is_custom) {
++            if (PreferenceConfiguration.isSquarishScreen(nativeWidth, nativeHeight)) {
++                addNativeResolutionEntry(nativeHeight, nativeWidth, insetsRemoved, true, is_custom);
++            }
++            addNativeResolutionEntry(nativeWidth, nativeHeight, insetsRemoved, false, is_custom);
++        }
++
++        private void addNativeFrameRateEntry(float framerate, boolean is_custom) {
++            if (!is_custom) {
++                framerate = Math.round(framerate);
++                if (framerate == 0) {
++                    return;
++                }
++            }
++
++            ListPreference pref = (ListPreference) findPreference(PreferenceConfiguration.FPS_PREF_STRING);
++            String fpsValue = is_custom ? Float.toString(framerate) : Integer.toString(Math.round(framerate));
++            String fpsName = (is_custom ? getResources().getString(R.string.resolution_prefix_custom) : getResources().getString(R.string.resolution_prefix_native)) +
++                    " (" + fpsValue + " " + getResources().getString(R.string.fps_suffix_fps) + ")";
++
++            // Check if the native frame rate is already present
++            for (CharSequence value : pref.getEntryValues()) {
++                if (fpsValue.equals(value.toString())) {
++                    // It is present in the default list, so don't add it again
++                    nativeFramerateShown = false;
++                    return;
++                }
++            }
++
++            appendPreferenceEntry(pref, fpsName, fpsValue);
++            nativeFramerateShown = true;
++        }
++
++        private void removeValue(String preferenceKey, String value, Runnable onMatched) {
++            int matchingCount = 0;
++
++            ListPreference pref = (ListPreference) findPreference(preferenceKey);
++
++            // Count the number of matching entries we'll be removing
++            for (CharSequence seq : pref.getEntryValues()) {
++                if (seq.toString().equalsIgnoreCase(value)) {
++                    matchingCount++;
++                }
++            }
++
++            // Create the new arrays
++            CharSequence[] entries = new CharSequence[pref.getEntries().length-matchingCount];
++            CharSequence[] entryValues = new CharSequence[pref.getEntryValues().length-matchingCount];
++            int outIndex = 0;
++            for (int i = 0; i < pref.getEntryValues().length; i++) {
++                if (pref.getEntryValues()[i].toString().equalsIgnoreCase(value)) {
++                    // Skip matching values
++                    continue;
++                }
++
++                entries[outIndex] = pref.getEntries()[i];
++                entryValues[outIndex] = pref.getEntryValues()[i];
++                outIndex++;
++            }
++
++            if (pref.getValue().equalsIgnoreCase(value)) {
++                onMatched.run();
++            }
++
++            // Update the preference with the new list
++            pref.setEntries(entries);
++            pref.setEntryValues(entryValues);
++        }
++
++        private void resetBitrateToDefault(SharedPreferences prefs, String res, String fps) {
++            if (res == null) {
++                res = prefs.getString(PreferenceConfiguration.RESOLUTION_PREF_STRING, PreferenceConfiguration.DEFAULT_RESOLUTION);
++            }
++            if (fps == null) {
++                fps = prefs.getString(PreferenceConfiguration.FPS_PREF_STRING, PreferenceConfiguration.DEFAULT_FPS);
++            }
++
++            prefs.edit()
++                    .putInt(PreferenceConfiguration.BITRATE_PREF_STRING,
++                            PreferenceConfiguration.getDefaultBitrate(res, fps))
++                    .apply();
++        }
++
++        @NonNull
++        @Override
++        public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
++            View view = super.onCreateView(inflater, container, savedInstanceState);
++            return view;
++        }
++
++        @Override
++        public void onViewCreated(@NonNull View view, Bundle savedInstanceState) {
++            super.onViewCreated(view, savedInstanceState);
++            setDivider(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
++            setDividerHeight(0);
++            getListView().setVerticalScrollBarEnabled(false); // Moonshine: no scrollbars anywhere
++            com.moonshine.MainNav.clearBar(getListView());
++            getListView().addOnChildAttachStateChangeListener(new androidx.recyclerview.widget.RecyclerView.OnChildAttachStateChangeListener() {
++                @Override public void onChildViewAttachedToWindow(@NonNull View child) {
++                    View card = child.findViewById(com.bytehamster.lib.preferencesearch.R.id.search_card);
++                    if (card instanceof androidx.cardview.widget.CardView) {
++                        androidx.cardview.widget.CardView c = (androidx.cardview.widget.CardView) card;
++                        c.setCardBackgroundColor(getResources().getColor(R.color.moonshine_surface));
++                        c.setRadius(14 * getResources().getDisplayMetrics().density);
++                        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) c.getLayoutParams();
++                        lp.leftMargin = lp.rightMargin = com.moonshine.Ui.dp(requireContext(), 8); // as wide as the cards below it
++                        c.setLayoutParams(lp);
++                        c.setCardElevation(0);
++                    } else if (card != null) {
++                        card.setBackgroundResource(R.drawable.moonshine_row);
++                    }
++                    android.widget.EditText search = child.findViewById(com.bytehamster.lib.preferencesearch.R.id.search);
++                    if (search != null) {
++                        search.setTextColor(getResources().getColor(R.color.moonshine_text));
++                        search.setHintTextColor(getResources().getColor(R.color.moonshine_muted));
++                    }
++                }
++                @Override public void onChildViewDetachedFromWindow(@NonNull View child) { }
++            });
++            if (getActivity() instanceof StreamSettings) ((StreamSettings) getActivity()).categoriesReady(getPreferenceScreen());
++        }
++
++        public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState, boolean unused) {
++            return super.onCreateView(inflater, container, savedInstanceState);
++        }
++
++        @Override
++        public void onCreatePreferences(Bundle bundle, String s) {
++            initializePreferences();
++
++            SearchPreference searchPreference = findPreference("searchPreference");
++            assert searchPreference != null;
++            SearchConfiguration config = searchPreference.getSearchConfiguration();
++            config.setActivity((AppCompatActivity) requireActivity());
++            config.index(R.xml.preferences);
++        }
++
++        public void initializePreferences() {
++            addPreferencesFromResource(R.xml.preferences);
++            PreferenceScreen screen = getPreferenceScreen();
++
++            AppCompatActivity activity = (AppCompatActivity) requireActivity();
++            PackageManager pm = activity.getPackageManager();
++
++            // hide on-screen controls category on non touch screen devices
++            if (!pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)) {
++                PreferenceCategory category = findPreference("category_onscreen_controls");
++                if (category != null) {
++                    screen.removePreference(category);
++                }
++                category = findPreference("category_special_key_layout");
++                if (category != null) {
++                    screen.removePreference(category);
++                }
++            }
++
++            // Hide remote desktop mouse mode on pre-Oreo (which doesn't have pointer capture)
++            // and NVIDIA SHIELD devices (which support raw mouse input in pointer capture mode)
++            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
++                    getActivity().getPackageManager().hasSystemFeature("com.nvidia.feature.shield")) {
++                PreferenceCategory category =
++                        (PreferenceCategory) findPreference("category_input_settings");
++                category.removePreference(findPreference("checkbox_absolute_mouse_mode"));
++            }
++
++            // Hide gamepad motion sensor option when running on OSes before Android 12.
++            // Support for motion, LED, battery, and other extensions were introduced in S.
++            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
++                PreferenceCategory category =
++                        (PreferenceCategory) findPreference("category_gamepad_settings");
++                category.removePreference(findPreference("checkbox_gamepad_motion_sensors"));
++            }
++
++            // Hide gamepad motion sensor fallback option if the device has no gyro or accelerometer
++            if (!pm.hasSystemFeature(PackageManager.FEATURE_SENSOR_ACCELEROMETER) &&
++                    !activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_SENSOR_GYROSCOPE)) {
++                PreferenceCategory category =
++                        (PreferenceCategory) findPreference("category_gamepad_settings");
++                category.removePreference(findPreference("checkbox_force_device_motion"));
++                category.removePreference(findPreference("checkbox_gamepad_motion_fallback"));
++            }
++
++            // Hide USB driver options on devices without USB host support
++            if (!pm.hasSystemFeature(PackageManager.FEATURE_USB_HOST)) {
++                PreferenceCategory category =
++                        (PreferenceCategory) findPreference("category_gamepad_settings");
++                category.removePreference(findPreference("checkbox_usb_bind_all"));
++                category.removePreference(findPreference("checkbox_usb_driver"));
++            }
++
++            // Remove PiP mode on devices pre-Oreo, where the feature is not available (some low RAM devices),
++            // and on Fire OS where it violates the Amazon App Store guidelines for some reason.
++            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
++                    !pm.hasSystemFeature("android.software.picture_in_picture") ||
++                    pm.hasSystemFeature("com.amazon.software.fireos")) {
++                PreferenceCategory category =
++                        (PreferenceCategory) findPreference("category_ui_settings");
++                category.removePreference(findPreference("checkbox_enable_pip"));
++            }
++
++            // Fire TV apps are not allowed to use WebViews or browsers, so hide the Help category
++            /*if (getActivity().getPackageManager().hasSystemFeature("amazon.hardware.fire_tv")) {
++                PreferenceCategory category =
++                        (PreferenceCategory) findPreference("category_help");
++                screen.removePreference(category);
++            }*/
++            // Software Update checks for a new Moonshine right here (a TV has no browser to send people to)
++            findPreference("option_software_release").setOnPreferenceClickListener(p -> {
++                com.moonshine.Updates.check(requireContext().getApplicationContext(), true, getActivity());
++                return true;
++            });
++            PreferenceCategory category_gamepad_settings =
++                    (PreferenceCategory) findPreference("category_gamepad_settings");
++            // Remove the vibration options if the device can't vibrate
++            if (!((Vibrator)getActivity().getSystemService(Context.VIBRATOR_SERVICE)).hasVibrator()) {
++                category_gamepad_settings.removePreference(findPreference("checkbox_vibrate_fallback"));
++                category_gamepad_settings.removePreference(findPreference("seekbar_vibrate_fallback_strength"));
++                // The entire OSC category may have already been removed by the touchscreen check above
++                PreferenceCategory category = findPreference("category_onscreen_controls");
++                if (category != null) {
++                    category.removePreference(findPreference("checkbox_vibrate_osc"));
++                }
++                category = findPreference("category_special_key_layout");
++                if (category != null) {
++                    category.removePreference(findPreference("checkbox_vibrate_keyboard"));
++                }
++                category = findPreference("category_gamepad_settings");
++                if (category != null) {
++                    category.removePreference(findPreference("checkbox_enable_device_rumble"));
++                }
++            }
++            else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
++                    !((Vibrator)getActivity().getSystemService(Context.VIBRATOR_SERVICE)).hasAmplitudeControl()) {
++                // Remove the vibration strength selector of the device doesn't have amplitude control
++                category_gamepad_settings.removePreference(findPreference("seekbar_vibrate_fallback_strength"));
++            }
++
++            // Check custom resolution
++            String customResStr = prevPrefConfig.customResolution;
++            if(customResStr != null && !customResStr.isEmpty()){
++                String[] resolutionSegments = customResStr.split("x");
++                if(resolutionSegments.length == 2){
++                    try {
++                        addNativeResolutionEntries(Integer.parseInt(resolutionSegments[0]), Integer.parseInt(resolutionSegments[1]), false, true);
++                    } catch (Exception e) {
++                        e.printStackTrace();
++                    }
++                }
++            }
++            
++            // Check custom refresh rate
++            String customRefreshRateStr = prevPrefConfig.customRefreshRate;
++            if (customRefreshRateStr != null && !customRefreshRateStr.isEmpty()) {
++                try {
++                    float customRefreshRateValue = Float.parseFloat(customRefreshRateStr);
++                    if (customRefreshRateValue > 0) {
++                        addNativeFrameRateEntry(customRefreshRateValue, true);
++                    }
++                } catch (NumberFormatException e) {
++                    getPrefs().edit().remove(PreferenceConfiguration.CUSTOM_REFRESH_RATE_PREF_STRING).apply();
++                }
++            }
++
++            Display display = activity.getWindowManager().getDefaultDisplay();
++            float maxSupportedFps = display.getRefreshRate();
++
++            // Hide non-supported resolution/FPS combinations
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
++                int maxSupportedResW = 0;
++
++                // Add a native resolution with any insets included for users that don't want content
++                // behind the notch of their display
++                boolean hasInsets = false;
++                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
++                    DisplayCutout cutout;
++
++                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
++                        // Use the much nicer Display.getCutout() API on Android 10+
++                        cutout = display.getCutout();
++                    }
++                    else {
++                        // Android 9 only
++                        cutout = displayCutoutP;
++                    }
++
++                    if (cutout != null) {
++                        int widthInsets = cutout.getSafeInsetLeft() + cutout.getSafeInsetRight();
++                        int heightInsets = cutout.getSafeInsetBottom() + cutout.getSafeInsetTop();
++
++                        if (widthInsets != 0 || heightInsets != 0) {
++                            DisplayMetrics metrics = new DisplayMetrics();
++                            display.getRealMetrics(metrics);
++
++                            int width = Math.max(metrics.widthPixels - widthInsets, metrics.heightPixels - heightInsets);
++                            int height = Math.min(metrics.widthPixels - widthInsets, metrics.heightPixels - heightInsets);
++
++                            addNativeResolutionEntries(width, height, false, false);
++                            hasInsets = true;
++                        }
++                    }
++                }
++
++                // Always allow resolutions that are smaller or equal to the active
++                // display resolution because decoders can report total non-sense to us.
++                // For example, a p201 device reports:
++                // AVC Decoder: OMX.amlogic.avc.decoder.awesome
++                // HEVC Decoder: OMX.amlogic.hevc.decoder.awesome
++                // AVC supported width range: 64 - 384
++                // HEVC supported width range: 64 - 544
++                for (Display.Mode candidate : display.getSupportedModes()) {
++                    // Some devices report their dimensions in the portrait orientation
++                    // where height > width. Normalize these to the conventional width > height
++                    // arrangement before we process them.
++
++                    int width = Math.max(candidate.getPhysicalWidth(), candidate.getPhysicalHeight());
++                    int height = Math.min(candidate.getPhysicalWidth(), candidate.getPhysicalHeight());
++
++                    // Some TVs report strange values here, so let's avoid native resolutions on a TV
++                    // unless they report greater than 4K resolutions.
++                    if (!activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_TELEVISION) ||
++                            (width > 3840 || height > 2160)) {
++                        addNativeResolutionEntries(width, height, hasInsets, false);
++                    }
++
++                    if ((width >= 3840 || height >= 2160) && maxSupportedResW < 3840) {
++                        maxSupportedResW = 3840;
++                    }
++                    else if ((width >= 2560 || height >= 1440) && maxSupportedResW < 2560) {
++                        maxSupportedResW = 2560;
++                    }
++                    else if ((width >= 1920 || height >= 1080) && maxSupportedResW < 1920) {
++                        maxSupportedResW = 1920;
++                    }
++
++                    if (candidate.getRefreshRate() > maxSupportedFps) {
++                        maxSupportedFps = candidate.getRefreshRate();
++                    }
++                }
++
++                // This must be called to do runtime initialization before calling functions that evaluate
++                // decoder lists.
++                MediaCodecHelper.initialize(getContext(), GlPreferences.readPreferences(requireContext()).glRenderer);
++
++                MediaCodecInfo avcDecoder = MediaCodecHelper.findProbableSafeDecoder("video/avc", -1);
++                MediaCodecInfo hevcDecoder = MediaCodecHelper.findProbableSafeDecoder("video/hevc", -1);
++
++                if (avcDecoder != null) {
++                    Range<Integer> avcWidthRange = avcDecoder.getCapabilitiesForType("video/avc").getVideoCapabilities().getSupportedWidths();
++
++                    LimeLog.info("AVC supported width range: "+avcWidthRange.getLower()+" - "+avcWidthRange.getUpper());
++
++                    // If 720p is not reported as supported, ignore all results from this API
++                    if (avcWidthRange.contains(1280)) {
++                        if (avcWidthRange.contains(3840) && maxSupportedResW < 3840) {
++                            maxSupportedResW = 3840;
++                        }
++                        else if (avcWidthRange.contains(1920) && maxSupportedResW < 1920) {
++                            maxSupportedResW = 1920;
++                        }
++                        else if (maxSupportedResW < 1280) {
++                            maxSupportedResW = 1280;
++                        }
++                    }
++                }
++
++                if (hevcDecoder != null) {
++                    Range<Integer> hevcWidthRange = hevcDecoder.getCapabilitiesForType("video/hevc").getVideoCapabilities().getSupportedWidths();
++
++                    LimeLog.info("HEVC supported width range: "+hevcWidthRange.getLower()+" - "+hevcWidthRange.getUpper());
++
++                    // If 720p is not reported as supported, ignore all results from this API
++                    if (hevcWidthRange.contains(1280)) {
++                        if (hevcWidthRange.contains(3840) && maxSupportedResW < 3840) {
++                            maxSupportedResW = 3840;
++                        }
++                        else if (hevcWidthRange.contains(1920) && maxSupportedResW < 1920) {
++                            maxSupportedResW = 1920;
++                        }
++                        else if (maxSupportedResW < 1280) {
++                            maxSupportedResW = 1280;
++                        }
++                    }
++                }
++
++                LimeLog.info("Maximum resolution slot: "+maxSupportedResW);
++
++                if (maxSupportedResW != 0) {
++                    if (maxSupportedResW < 3840) {
++                        // 4K is unsupported
++                        removeEntryFromListAndSetValue(PreferenceConfiguration.RESOLUTION_PREF_STRING, PreferenceConfiguration.RES_4K, PreferenceConfiguration.RES_1440P);
++                    }
++                    if (maxSupportedResW < 2560) {
++                        // 1440p is unsupported
++                        removeEntryFromListAndSetValue(PreferenceConfiguration.RESOLUTION_PREF_STRING, PreferenceConfiguration.RES_1440P, PreferenceConfiguration.RES_1080P);
++                    }
++                    if (maxSupportedResW < 1920) {
++                        // 1080p is unsupported
++                        removeEntryFromListAndSetValue(PreferenceConfiguration.RESOLUTION_PREF_STRING, PreferenceConfiguration.RES_1080P, PreferenceConfiguration.RES_720P);
++                    }
++                    // Never remove 720p
++                }
++            }
++            else {
++                // We can get the true metrics via the getRealMetrics() function (unlike the lies
++                // that getWidth() and getHeight() tell to us).
++                DisplayMetrics metrics = new DisplayMetrics();
++                display.getRealMetrics(metrics);
++                int width = Math.max(metrics.widthPixels, metrics.heightPixels);
++                int height = Math.min(metrics.widthPixels, metrics.heightPixels);
++                addNativeResolutionEntries(width, height, false, false);
++            }
++
++            if (!PreferenceConfiguration.readPreferences(this.getActivity()).unlockFps) {
++                // We give some extra room in case the FPS is rounded down
++                if (maxSupportedFps < 118) {
++                    removeEntryFromListAndSetValue(PreferenceConfiguration.FPS_PREF_STRING, "120", "90");
++                }
++                if (maxSupportedFps < 88) {
++                    // 1080p is unsupported
++                    removeEntryFromListAndSetValue(PreferenceConfiguration.FPS_PREF_STRING, "90", "60");
++                }
++                // Never remove 30 FPS or 60 FPS
++            }
++            addNativeFrameRateEntry(maxSupportedFps, false);
++
++            // Android L introduces the drop duplicate behavior of releaseOutputBuffer()
++            // that the unlock FPS option relies on to not massively increase latency.
++            findPreference(PreferenceConfiguration.UNLOCK_FPS_STRING).setOnPreferenceChangeListener(new Preference.OnPreferenceChangeListener() {
++                @Override
++                public boolean onPreferenceChange(Preference preference, Object newValue) {
++                    // HACK: We need to let the preference change succeed before reinitializing to ensure
++                    // it's reflected in the new layout.
++                    reloadSettings();
++
++                    // Allow the original preference change to take place
++                    return true;
++                }
++            });
++
++            // Remove HDR preference for devices below Nougat
++            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
++                LimeLog.info("Excluding HDR toggle based on OS");
++                PreferenceCategory category =
++                        (PreferenceCategory) findPreference("category_video_settings");
++                category.removePreference(findPreference("checkbox_enable_hdr"));
++            }
++            else {
++                Display.HdrCapabilities hdrCaps = display.getHdrCapabilities();
++                Log.d("HDR CAP", display + "");
++                // We must now ensure our display is compatible with HDR10
++                boolean foundHdr10 = false;
++                if (hdrCaps != null) {
++                    // getHdrCapabilities() returns null on Lenovo Lenovo Mirage Solo (vega), Android 8.0
++                    for (int hdrType : hdrCaps.getSupportedHdrTypes()) {
++                        if (hdrType == Display.HdrCapabilities.HDR_TYPE_HDR10) {
++                            foundHdr10 = true;
++                            break;
++                        }
++                    }
++                }
++
++                if (!foundHdr10) {
++                    LimeLog.info("Excluding HDR toggle based on display capabilities");
++                    PreferenceCategory category =
++                            (PreferenceCategory) findPreference("category_video_settings");
++                    category.removePreference(findPreference("checkbox_enable_hdr"));
++                }
++                else if (PreferenceConfiguration.isShieldAtvFirmwareWithBrokenHdr()) {
++                    LimeLog.info("Disabling HDR toggle on old broken SHIELD TV firmware");
++                    PreferenceCategory category =
++                            (PreferenceCategory) findPreference("category_video_settings");
++                    CheckBoxPreference hdrPref = (CheckBoxPreference) category.findPreference("checkbox_enable_hdr");
++                    hdrPref.setEnabled(false);
++                    hdrPref.setChecked(false);
++                    hdrPref.setSummary("Update the firmware on your NVIDIA SHIELD Android TV to enable HDR");
++                }
++            }
++
++            // Add a listener to the FPS and resolution preference
++            // so the bitrate can be auto-adjusted
++            findPreference(PreferenceConfiguration.RESOLUTION_PREF_STRING).setOnPreferenceChangeListener(new Preference.OnPreferenceChangeListener() {
++                @Override
++                public boolean onPreferenceChange(Preference preference, Object newValue) {
++                    SharedPreferences prefs = getPrefs();
++                    String valueStr = (String) newValue;
++
++                    // Detect if this value is the native resolution option
++                    CharSequence[] values = ((ListPreference)preference).getEntryValues();
++                    boolean isNativeRes = true;
++                    for (int i = 0; i < values.length; i++) {
++                        // Look for a match prior to the start of the native resolution entries
++                        if (valueStr.equals(values[i].toString()) && i < nativeResolutionStartIndex) {
++                            isNativeRes = false;
++                            break;
++                        }
++                    }
++
++                    // If this is native resolution, show the warning dialog
++                    if (isNativeRes) {
++                        Dialog.displayDialog(getActivity(),
++                                getResources().getString(R.string.title_native_res_dialog),
++                                getResources().getString(R.string.text_native_res_dialog),
++                                false);
++                    }
++
++                    // Write the new bitrate value
++                    resetBitrateToDefault(prefs, valueStr, null);
++
++                    // Allow the original preference change to take place
++                    return true;
++                }
++            });
++            findPreference(PreferenceConfiguration.FPS_PREF_STRING).setOnPreferenceChangeListener(new Preference.OnPreferenceChangeListener() {
++                @Override
++                public boolean onPreferenceChange(Preference preference, Object newValue) {
++                    SharedPreferences prefs = getPrefs();
++                    String valueStr = (String) newValue;
++
++                    // If this is native frame rate, show the warning dialog
++                    CharSequence[] values = ((ListPreference)preference).getEntryValues();
++                    if (nativeFramerateShown && values[values.length - 1].toString().equals(newValue.toString())) {
++                        Dialog.displayDialog(getActivity(),
++                                getResources().getString(R.string.title_native_fps_dialog),
++                                getResources().getString(R.string.text_native_res_dialog),
++                                false);
++                    }
++
++                    // Write the new bitrate value
++                    resetBitrateToDefault(prefs, null, valueStr);
++
++                    // Allow the original preference change to take place
++                    return true;
++                }
++            });
++
++            Preference perfLogging = findPreference("checkbox_enable_perf_logging"); // not in Moonshine's settings
++            if (perfLogging != null) perfLogging.setOnPreferenceChangeListener(new Preference.OnPreferenceChangeListener() {
++                @Override
++                public boolean onPreferenceChange(Preference preference, Object newValue) {
++                    Boolean loggingEnabled = (Boolean) newValue;
++
++                    if(!loggingEnabled) {
++                        new PerformanceDataTracker().clearLogs(preference.getContext());
++                    }
++
++                    // Allow the original preference change to take place
++                    return true;
++                }
++            });
++
++            Preference _pref;
++            _pref = findPreference("import_keyboard_file");
++            if (_pref != null) {
++                _pref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
++                    @Override
++                    public boolean onPreferenceClick(Preference preference) {
++                        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
++                        intent.addCategory(Intent.CATEGORY_OPENABLE);
++                        intent.setType("application/json");
++                        startActivityForResult(intent, READ_REQUEST_CODE);
++                        return false;
++                    }
++                });
++            }
++
++            _pref = findPreference("import_special_button_file");
++            if (_pref != null) {
++                _pref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
++                    @Override
++                    public boolean onPreferenceClick(Preference preference) {
++                        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
++                        intent.addCategory(Intent.CATEGORY_OPENABLE);
++                        intent.setType("application/json");
++                        startActivityForResult(intent, READ_REQUEST_SPECIAL_CODE);
++                        return false;
++                    }
++                });
++            }
++
++            _pref = findPreference("export_keyboard_file");
++            if (_pref != null) {
++                _pref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
++                    @Override
++                    public boolean onPreferenceClick(Preference preference) {
++                        File file = new File(requireActivity().getExternalCacheDir(),"export_settings");
++                        if(!file.exists()){
++                            file.mkdir();
++                        }
++                        File file1= getJsonContent(requireActivity(),file);
++                        if(file1==null){
++                            Toast.makeText(requireActivity(),getString(R.string.pref_error_occurred),Toast.LENGTH_SHORT).show();
++                            return false;
++                        }
++                        Uri uri;
++                        Intent intent = new Intent(Intent.ACTION_SEND);
++                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
++                        String authority= BuildConfig.APPLICATION_ID+".fileprovider";
++                        uri = FileProvider.getUriForFile(requireActivity(),authority,file1);
++                        intent.putExtra(Intent.EXTRA_STREAM, uri);
++                        intent.setType("application/json");
++                        startActivity(Intent.createChooser(intent,getString(R.string.pref_save_keyboard_profile)));
++                        return false;
++                    }
++                });
++            }
++
++            _pref = findPreference("pref_debug_info");
++            if (_pref != null) {
++                _pref.setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
++                    @Override
++                    public boolean onPreferenceClick(@NonNull Preference preference) {
++                        Intent intent=new Intent(requireActivity(), DebugInfoActivity.class);
++                        requireActivity().startActivity(intent);
++                        return false;
++                    }
++                });
++            }
++
++            EditTextPreference bitrateEditPref = findPreference(PreferenceConfiguration.CUSTOM_BITRATE_PREF_STRING);
++            if (bitrateEditPref != null) {
++                bitrateEditPref.setOnBindEditTextListener((EditText editText) -> {
++                    editText.setInputType(InputType.TYPE_NUMBER_FLAG_DECIMAL);
++                    editText.setFilters(new InputFilter[]{new InputFilter.LengthFilter(5)});
++                });
++
++                bitrateEditPref.setOnPreferenceChangeListener((preference, newValue) -> {
++                    String value = (String) newValue;
++                    if (TextUtils.isEmpty(value)) {
++                        Toast.makeText(getActivity(), getString(R.string.pref_enter_value_0_9999), Toast.LENGTH_SHORT).show();
++                        return false;
++                    }
++                    float bitrateValue = Float.parseFloat(value) * 1000;
++                    int bitrate = (int) bitrateValue;
++                    SharedPreferences prefs = getPrefs();
++                    prefs.edit().putInt(PreferenceConfiguration.BITRATE_PREF_STRING, bitrate).apply();
++                    Toast.makeText(getActivity(), getString(R.string.pref_set_success), Toast.LENGTH_SHORT).show();
++                    return true;
++                });
++            }
++
++            EditTextPreference resolutionEditPref = findPreference(PreferenceConfiguration.CUSTOM_RESOLUTION_PREF_STRING);
++            if (resolutionEditPref != null) {
++                resolutionEditPref.setOnBindEditTextListener((EditText editText) -> {
++                    editText.setInputType(InputType.TYPE_CLASS_TEXT);
++                    editText.setFilters(new InputFilter[]{new InputFilter.LengthFilter(11)});
++                });
++
++                resolutionEditPref.setOnPreferenceChangeListener((preference, newValue) -> {
++                    String value = (String) newValue;
++                    if (TextUtils.isEmpty(value)) {
++                        Toast.makeText(getActivity(), getString(R.string.pref_enter_value_0_9999), Toast.LENGTH_SHORT).show();
++                        return false;
++                    }
++
++                    // Verify format: [width]x[height]
++                    String[] resolutionSegments = value.split("x");
++                    if (resolutionSegments.length != 2) {
++                        Toast.makeText(getActivity(), getString(R.string.pref_error_occurred), Toast.LENGTH_SHORT).show();
++                        return false;
++                    }
++
++                    try {
++                        int width = Integer.parseInt(resolutionSegments[0]);
++                        int height = Integer.parseInt(resolutionSegments[1]);
++                        
++                        if (width <= 0 || height <= 0) {
++                            Toast.makeText(getActivity(), getString(R.string.pref_error_occurred), Toast.LENGTH_SHORT).show();
++                            return false;
++                        }
++
++                        // Save the value and reload settings
++                        editAndReload(PreferenceConfiguration.CUSTOM_RESOLUTION_PREF_STRING, value);
++
++                        return true;
++                    } catch (NumberFormatException e) {
++                        Toast.makeText(getActivity(), getString(R.string.pref_error_occurred), Toast.LENGTH_SHORT).show();
++                        return false;
++                    }
++                });
++            }
++
++            EditTextPreference customRefreshRatePref = findPreference(PreferenceConfiguration.CUSTOM_REFRESH_RATE_PREF_STRING);
++            if (customRefreshRatePref != null) {
++                customRefreshRatePref.setOnBindEditTextListener((EditText editText) -> {
++                    editText.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
++                    editText.setFilters(new InputFilter[]{new InputFilter.LengthFilter(7)});
++                });
++
++                customRefreshRatePref.setOnPreferenceChangeListener((preference, newValue) -> {
++                    String value = (String) newValue;
++                    if (TextUtils.isEmpty(value)) {
++                        Toast.makeText(getActivity(), getString(R.string.pref_enter_value_0_9999), Toast.LENGTH_SHORT).show();
++                        return false;
++                    }
++                    
++                    try {
++                        float refreshRate = Float.parseFloat(value);
++                        if (refreshRate <= 0) {
++                            Toast.makeText(getActivity(), getString(R.string.pref_enter_value_0_9999), Toast.LENGTH_SHORT).show();
++                            return false;
++                        }
++                        
++                        // Format to max 3 decimal places
++                        String formattedValue = String.format("%.3f", refreshRate);
++                        // Remove trailing zeros
++                        formattedValue = formattedValue.replaceAll("0+$", "").replaceAll("\\.$", "");
++
++                        editAndReload(PreferenceConfiguration.CUSTOM_REFRESH_RATE_PREF_STRING, formattedValue);
++
++                        return true;
++                    } catch (NumberFormatException e) {
++                        Toast.makeText(getActivity(), getString(R.string.pref_error_occurred), Toast.LENGTH_SHORT).show();
++                        return false;
++                    }
++                });
++            }
++        }
++
++        private void removeEntryFromListAndSetValue(String resolutionPrefString, String entryToRemove, String nextDefault) {
++            removeValue(resolutionPrefString, entryToRemove, new Runnable() {
++                @Override
++                public void run() {
++                    SharedPreferences prefs = getPrefs();
++                    setValue(resolutionPrefString, nextDefault);
++                    resetBitrateToDefault(prefs, null, null);
++                }
++            });
++        }
++
++        private void editAndReload(String prefKey, String newVal) {
++            SharedPreferences prefs = getPrefs();
++            prefs.edit().putString(prefKey, newVal).apply();
++
++            reloadSettings();
++        }
++
++        protected void reloadSettings() {
++            // HACK: We need to let the preference change succeed before reinitializing to ensure
++            // it's reflected in the new layout.
++            final Handler h = new Handler();
++            h.postDelayed(new Runnable() {
++                @Override
++                public void run() {
++                    // Ensure the activity is still open when this timeout expires
++                    StreamSettings settingsActivity = (StreamSettings) SettingsFragment.this.getActivity();
++                    if (settingsActivity != null) {
++                        settingsActivity.reloadSettings();
++                    }
++                }
++            }, 500);
++        }
++
++        int READ_REQUEST_CODE = 1001;
++        int READ_REQUEST_SPECIAL_CODE = 1002;
++
++        @Override
++        public void onActivityResult(int requestCode, int resultCode, Intent data) {
++            super.onActivityResult(requestCode, resultCode, data);
++            if (requestCode == READ_REQUEST_CODE && resultCode == Activity.RESULT_OK && data.getData() != null) {
++                try {
++                    Uri uri = data.getData();
++                    String json = FileUriUtils.openUriForRead(getActivity(), uri);
++                    if (TextUtils.isEmpty(json)) {
++                        Toast.makeText(getActivity(), getString(R.string.pref_empty_file), Toast.LENGTH_SHORT).show();
++                        return;
++                    }
++                    String name = getPrefs().getString(KeyBoardControllerConfigurationLoader.OSC_PREFERENCE, KeyBoardControllerConfigurationLoader.OSC_PREFERENCE_VALUE);
++                    SharedPreferences.Editor prefEditor = requireActivity().getSharedPreferences(name, Activity.MODE_PRIVATE).edit();
++                    JSONObject object = new JSONObject(json);
++                    Iterator it = object.keys();
++                    prefEditor.clear();
++                    while (it.hasNext()) {
++                        String key = (String) it.next();// 获得key
++                        String value = object.getString(key);// 获得value
++                        prefEditor.putString(key, value);
++                    }
++                    prefEditor.apply();
++                    Toast.makeText(getActivity(), getString(R.string.pref_import_success), Toast.LENGTH_SHORT).show();
++                } catch (Exception e) {
++                    e.printStackTrace();
++                    Toast.makeText(getActivity(), getString(R.string.pref_error_occurred) + e.getMessage(), Toast.LENGTH_SHORT).show();
++                }
++                return;
++            }
++
++            if (requestCode == READ_REQUEST_SPECIAL_CODE && resultCode == Activity.RESULT_OK && data.getData() != null) {
++                try {
++                    Uri uri = data.getData();
++                    String json = FileUriUtils.openUriForRead(getActivity(), uri);
++                    if (TextUtils.isEmpty(json)) {
++                        Toast.makeText(getActivity(), getString(R.string.pref_empty_file), Toast.LENGTH_SHORT).show();
++                        return;
++                    }
++                    SharedPreferences.Editor prefEditor = getActivity().getSharedPreferences(GameMenu.PREF_NAME, Activity.MODE_PRIVATE).edit();
++                    prefEditor.putString(GameMenu.KEY_NAME, json);
++                    prefEditor.apply();
++                    Toast.makeText(getActivity(), getString(R.string.pref_import_success), Toast.LENGTH_SHORT).show();
++                } catch (Exception e) {
++                    e.printStackTrace();
++                    Toast.makeText(getActivity(), getString(R.string.pref_error_occurred) + e.getMessage(), Toast.LENGTH_SHORT).show();
++                }
++            }
++        }
++
++        @Override
++        public void onDisplayPreferenceDialog(@NonNull Preference preference) {
++            if (preference instanceof ConfirmDeleteOscPreference) {
++                DialogFragment dialogFragment = ConfirmDeleteOscPreference.DialogFragmentCompat.newInstance(preference.getKey());
++                dialogFragment.setTargetFragment(this, 0);
++                dialogFragment.show(getFragmentManager(), null);
++            } else if (preference instanceof ConfirmDeleteKeyboardPreference) {
++                DialogFragment dialogFragment = ConfirmDeleteKeyboardPreference.DialogFragmentCompat.newInstance(preference.getKey());
++                dialogFragment.setTargetFragment(this, 0);
++                dialogFragment.show(getFragmentManager(), null);
++            } else super.onDisplayPreferenceDialog(preference);
++        }
++
++        private File getJsonContent(Context context,File file){
++            String name = getPrefs().getString(KeyBoardControllerConfigurationLoader.OSC_PREFERENCE, KeyBoardControllerConfigurationLoader.OSC_PREFERENCE_VALUE);
++            SharedPreferences pref = context.getSharedPreferences(name, Activity.MODE_PRIVATE);
++            Map<String,?> map = pref.getAll();
++            File file1= new File(file,name+".json");
++            String jsonStr=new Gson().toJson(map);
++            if(!FileUriUtils.writerFileString(file1,jsonStr)){
++                return null;
++            }
++            return file1;
++        }
++
++        //获取所有设置项配置文件
++        private File getAllJsonData(File file){
++            SharedPreferences pref = getPrefs();
++            Map<String,?> map = pref.getAll();
++            //获取适配电脑的数据库信息
++//            List<ComputerDetails> map= new ComputerDatabaseManager(context).getAllComputers();
++            File file1= new File(file,"allJSON.json");
++            String jsonStr=new Gson().toJson(map);
++            if(!FileUriUtils.writerFileString(file1,jsonStr)){
++                return null;
++            }
++            return file1;
++        }
++    }
++}
++
 diff --git a/app/src/main/java/com/limelight/profiles/ProfilesManager.java b/app/src/main/java/com/limelight/profiles/ProfilesManager.java
 index 0e0a179c..c46b062a 100644
 --- a/app/src/main/java/com/limelight/profiles/ProfilesManager.java
@@ -11428,7 +13452,7 @@ index 00000000..de28ea24
 +}
 diff --git a/app/src/main/java/com/moonshine/CallService.java b/app/src/main/java/com/moonshine/CallService.java
 new file mode 100644
-index 00000000..72d3a6d1
+index 00000000..cc931016
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/CallService.java
 @@ -0,0 +1,139 @@
@@ -11517,7 +13541,7 @@ index 00000000..72d3a6d1
 +                .setContentIntent(open)
 +                .addAction(new Notification.Action.Builder(R.drawable.ic_stat_moonshine, s.muted ? "Unmute" : "Mute", mute).build())
 +                .addAction(new Notification.Action.Builder(R.drawable.ic_stat_moonshine, s.party() ? "Leave voice" : "Hang up", hangUp).build());
-+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) b.setColor(0xFFF0708C);
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) b.setColor(0xFFEC5A76);
 +        return b.build();
 +    }
 +
@@ -12883,10 +14907,10 @@ index 00000000..5c7625d2
 +}
 diff --git a/app/src/main/java/com/moonshine/Connect.java b/app/src/main/java/com/moonshine/Connect.java
 new file mode 100644
-index 00000000..04e07853
+index 00000000..b993fde7
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Connect.java
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,190 @@
 +package com.moonshine;
 +
 +import android.content.Context;
@@ -12943,6 +14967,17 @@ index 00000000..04e07853
 +        for (String a : addrs) {
 +            if (!Tunnels.isTunnelAddress(a)) {
 +                ComputerDetails d = add(binder, hostUuid, a, port);
++                if (d == null) continue;
++                if (d.pairState == PairState.PAIRED || target == null) return d;
++                // Not paired yet: go through a direct connection, where the service tells that PC whose device this is.
++                // Asked any other way it only sees an address, and would ask its user.
++                try {
++                    ComputerDetails t = add(binder, hostUuid, m.tunnels.connect(target), port);
++                    if (t != null) return t;
++                } catch (IOException e) {
++                    // no direct connection: pair where it was found
++                }
++                d = add(binder, hostUuid, a, port);
 +                if (d != null) return d;
 +            }
 +        }
@@ -13739,10 +15774,10 @@ index 00000000..17e7ce8f
 +}
 diff --git a/app/src/main/java/com/moonshine/FriendsActivity.java b/app/src/main/java/com/moonshine/FriendsActivity.java
 new file mode 100644
-index 00000000..7dad51f0
+index 00000000..2d82eaab
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/FriendsActivity.java
-@@ -0,0 +1,2118 @@
+@@ -0,0 +1,2148 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -13780,9 +15815,7 @@ index 00000000..7dad51f0
 +import androidx.core.graphics.drawable.RoundedBitmapDrawableFactory;
 +
 +import com.limelight.AppView;
-+import com.limelight.HelpActivity;
 +import com.limelight.R;
-+import com.limelight.preferences.StreamSettings;
 +import com.limelight.computers.ComputerManagerService;
 +import com.limelight.nvstream.http.ComputerDetails;
 +import com.limelight.nvstream.http.NvApp;
@@ -14080,6 +16113,7 @@ index 00000000..7dad51f0
 +        m.arcade.setChatListener(this::paintChat);
 +        m.refreshFriendsIfOld();
 +        render();
++        if (nav.getVisibility() == View.VISIBLE) MainNav.arrive(content, nav, tab);
 +        WhatsNew.showIfUpdated(this);
 +        // Messages and "join my game" invites arrive as notifications: Android 13+ asks once
 +        if (m.signedIn() && Build.VERSION.SDK_INT >= 33 && !getSharedPreferences("moonshine", MODE_PRIVATE).getBoolean("askedNotify", false)
@@ -14444,16 +16478,16 @@ index 00000000..7dad51f0
 +        applyInsets();
 +        if (!show) return;
 +        MainNav.fill(nav, this, tab, which -> {
-+            if (which == MainNav.SETTINGS) {
-+                startActivity(new Intent(this, StreamSettings.class));
-+            } else if (which == MainNav.HELP) {
-+                startActivity(new Intent(this, HelpActivity.class));
++            if (which == MainNav.SETTINGS || which == MainNav.HELP) {
++                MainNav.open(this, which);
 +            } else if (which == MainNav.ARCADE && !m.signedIn()) {
 +                toast("Sign in to use the Arcade.");
 +            } else {
++                if (which != tab) ((ScrollView) content.getParent()).scrollTo(0, 0);
 +                tab = which;
 +                if (which == MainNav.ARCADE) m.run(m.arcade::refresh);
 +                render();
++                MainNav.arrive(content, nav, tab);
 +            }
 +        });
 +    }
@@ -14582,9 +16616,9 @@ index 00000000..7dad51f0
 +        }
 +        // In use first, then on standby, then off
 +        java.util.Collections.sort(devices, (a, b) -> (a.optBoolean("offline") ? 2 : a.optBoolean("idle") ? 1 : 0) - (b.optBoolean("offline") ? 2 : b.optBoolean("idle") ? 1 : 0));
-+        final boolean web = f.optBoolean("mineWeb");
++        final boolean webOpen = f.optBoolean("mineWeb"), web = webOpen || f.optBoolean("mineWebClosed");
 +        if (devices.isEmpty() && !web) return;
-+        int online = web ? 1 : 0, standby = 0;
++        int online = webOpen ? 1 : 0, standby = 0;
 +        for (JSONObject dev : devices) {
 +            if (dev.optBoolean("offline")) continue;
 +            if (dev.optBoolean("idle")) standby++; else online++;
@@ -14607,24 +16641,56 @@ index 00000000..7dad51f0
 +        chev.setColorFilter(MUTED);
 +        r.addView(chev, new LinearLayout.LayoutParams(dp(24), dp(24)));
 +        c.addView(r);
-+        c.setOnClickListener(v -> showMyDevices(devices, web));
++        c.setOnClickListener(v -> showMyDevices(devices, web, webOpen));
 +        c.setContentDescription("My other devices");
 +    }
 +
-+    /** The list behind that line. Tapping a phone or TV that is on sends it files (not from a TV, which has no file picker). */
-+    private void showMyDevices(java.util.List<JSONObject> devices, boolean web) {
-+        boolean canSend = !Tv.is(this);
-+        Sheet s = Sheet.open(this, "My other devices", canSend ? "Tap one that’s on to send it files" : "", false);
++    /** The list behind that line: each device with Send files (when it is on; not from a TV, which has no file picker) and Sign out. */
++    private void showMyDevices(java.util.List<JSONObject> devices, boolean web, boolean webOpen) {
++        Sheet s = Sheet.open(this, "My other devices", "Lost one, or gave it away? Sign it out here.", false);
 +        for (JSONObject dev : devices) {
 +            String name = deviceName(dev);
-+            boolean sends = canSend && !dev.optBoolean("offline") && takesFiles(dev);
-+            s.row("tv".equals(dev.optString("kind")) ? R.drawable.ic_tv : R.drawable.ic_phone, name, deviceState(dev), "", true, () -> {
-+                if (sends) pickFilesFor(dev.optLong("device"), name);
-+                else if (canSend) toast(dev.optBoolean("offline") ? name + " is offline." : name + " needs a newer Moonshine to get files.");
-+            });
++            java.util.List<View> actions = new java.util.ArrayList<>();
++            if (!Tv.is(this) && !dev.optBoolean("offline") && takesFiles(dev)) {
++                View send = Ui.iconButton(this, R.drawable.ic_send, false, 38, v -> {
++                    s.dismiss();
++                    pickFilesFor(dev.optLong("device"), name);
++                });
++                send.setContentDescription("Send a file to " + name);
++                actions.add(send);
++            }
++            actions.add(signOutButton(s, dev.optLong("device"), name));
++            s.info("tv".equals(dev.optString("kind")) ? R.drawable.ic_tv : R.drawable.ic_phone, name, deviceState(dev), !dev.optBoolean("offline"), actions);
 +        }
-+        if (web) s.row(R.drawable.ic_web, "Web", "Moonshine in a browser", "", true, () -> { });
++        if (web) s.info(R.drawable.ic_web, "Web", webOpen ? "Online" : "Offline", webOpen, java.util.Collections.singletonList(signOutButton(s, 0, "Web")));
 +        s.show();
++    }
++
++    private View signOutButton(Sheet s, long device, String name) {
++        View b = Ui.iconButton(this, R.drawable.ic_signout, false, 38, v -> {
++            s.dismiss();
++            askSignOut(device, name);
++        });
++        b.setContentDescription("Sign out " + name);
++        return b;
++    }
++
++    /** Sign out one of your own other devices, after asking. `device` 0 = every browser. */
++    private void askSignOut(long device, String name) {
++        new AlertDialog.Builder(this, R.style.MoonshineDialog)
++                .setTitle(device == 0 ? "Sign out of every browser?" : "Sign out “" + name + "”?")
++                .setMessage(device == 0 ? "Every browser you use Moonshine in is signed out."
++                        : "It leaves your account and your PCs stop letting it in. To use it again, sign in on it.")
++                .setPositiveButton("Sign out", (d, w) -> {
++                    try {
++                        friendAction("/me/devices/signout", device == 0 ? new JSONObject().put("web", true) : new JSONObject().put("device", device),
++                                device == 0 ? "Signed out of your browsers." : name + " is signed out.");
++                    } catch (JSONException ignored) {
++                        // fixed keys
++                    }
++                })
++                .setNegativeButton("Cancel", null)
++                .show();
 +    }
 +
 +    /** A friend's online phones and TVs, each with a button to send it a file (it asks them first). */
@@ -14657,33 +16723,16 @@ index 00000000..7dad51f0
 +        LinearLayout r = new LinearLayout(this);
 +        r.setOrientation(LinearLayout.VERTICAL);
 +        r.setGravity(Gravity.CENTER_HORIZONTAL);
-+        View more = Ui.iconButton(this, R.drawable.ic_more, false, 38, v -> PcSheets.pc(this, m, uuid, defaultName, live, new PcSheets.PcActions() {
-+            @Override
-+            public void sendFiles() {
-+                pickFiles(pc);
-+            }
-+
-+            @Override
-+            public void changed() {
-+                render();
-+            }
-+        }));
++        View more = Ui.iconButton(this, R.drawable.ic_more, false, 38, v -> PcSheets.pc(this, m, uuid, defaultName, live, this::render,
++                m.isMyPc(uuid) && pc.optLong("device") > 0 ? () -> askSignOut(pc.optLong("device"), pcName) : null));
 +        more.setContentDescription("More for " + pcName);
 +        TextView nameView = text(pcName, nameSp, TEXT, true);
 +        nameView.setSingleLine(true);
 +        nameView.setEllipsize(TextUtils.TruncateAt.END);
 +        nameView.setGravity(Gravity.CENTER);
-+        if (live) {
-+            r.addView(nameView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-+        } else {
-+            // Moonshine: with no play buttons the 3-dot menu sits to the right of the name (a same-size gap on the left keeps the name centred)
-+            LinearLayout nameRow = row();
-+            nameRow.setGravity(Gravity.CENTER_VERTICAL);
-+            nameRow.addView(gap(38));
-+            nameRow.addView(nameView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-+            nameRow.addView(more);
-+            r.addView(nameRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-+        }
++        LinearLayout about = new LinearLayout(this); // the name with the state under it
++        about.setOrientation(LinearLayout.VERTICAL);
++        about.addView(nameView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 +        String state = !online ? "Offline" : !hosting ? (pc.optBoolean("dnd") ? "Do not disturb" : "Not hosting") : !game.isEmpty() ? (game.equalsIgnoreCase("desktop") ? "Streaming" : "Playing " + game)
 +                : guests > 0 ? (guests == 1 ? "1 person watching" : guests + " people watching") : pc.optBoolean("busy") ? "In use" : "Ready";
 +        LinearLayout stateLine = row();
@@ -14691,7 +16740,17 @@ index 00000000..7dad51f0
 +        stateLine.addView(Ui.dot(this, live ? ONLINE : 0xFF6E6076, 8));
 +        stateLine.addView(gap(6));
 +        stateLine.addView(text(state, 13, live ? ONLINE : MUTED, false));
-+        r.addView(stateLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++        about.addView(stateLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++        if (live) {
++            r.addView(about, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++        } else {
++            // Moonshine: with no play buttons the 3-dot menu sits to the right, level with the middle of the name and state (a same-size gap on the left keeps them centred)
++            LinearLayout line = row();
++            line.addView(gap(38));
++            line.addView(about, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++            line.addView(more);
++            r.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++        }
 +        LinearLayout buttons = row();
 +        buttons.setGravity(Gravity.CENTER);
 +        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -14714,6 +16773,12 @@ index 00000000..7dad51f0
 +            if (noApps) play.setTag("live");
 +            buttons.addView(play);
 +            buttons.addView(gap(6));
++            if (!Tv.is(this)) { // a TV has no file picker
++                View send = Ui.iconButton(this, R.drawable.ic_send, false, 38, v -> pickFiles(pc));
++                send.setContentDescription("Send a file to " + pcName);
++                buttons.addView(send);
++                buttons.addView(gap(6));
++            }
 +            buttons.addView(more);
 +        }
 +        return r;
@@ -16311,18 +18376,21 @@ index 00000000..46ec66b6
 +}
 diff --git a/app/src/main/java/com/moonshine/MainNav.java b/app/src/main/java/com/moonshine/MainNav.java
 new file mode 100644
-index 00000000..bfd54221
+index 00000000..54292bf8
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/MainNav.java
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,160 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
 +import android.content.Context;
 +import android.content.Intent;
++import android.os.Build;
 +import android.view.Gravity;
 +import android.view.View;
 +import android.view.ViewGroup;
++import android.view.WindowInsets;
++import android.view.animation.OvershootInterpolator;
 +import android.widget.FrameLayout;
 +import android.widget.ImageView;
 +import android.widget.LinearLayout;
@@ -16332,12 +18400,14 @@ index 00000000..bfd54221
 +
 +/**
 + * The bottom bar every main page shares: Friends, Arcade, Settings and Help. Friends and Arcade are pages of
-+ * {@link FriendsActivity}; Settings and Help are their own screens that carry the same bar, so the four feel like
-+ * tabs of one app.
++ * {@link FriendsActivity}; Settings and Help are their own screens with the same bar in the same place. Going from one
++ * to another never moves the window: only the page slides in, from the side its tab is on ({@link #arrive}).
 + */
 +public final class MainNav {
 +    public static final int FRIENDS = 0, ARCADE = 1, SETTINGS = 2, HELP = 3;
 +    public static final String EXTRA_TAB = "moonshine_tab";
++
++    private static int shown = -1; // the page last on screen, whichever screen it was on
 +
 +    public interface Pick {
 +        void on(int which);
@@ -16349,7 +18419,7 @@ index 00000000..bfd54221
 +    /** The empty floating glass bar, ready for {@link #fill}. */
 +    public static LinearLayout create(Context a) {
 +        LinearLayout nav = new LinearLayout(a);
-+        nav.setBackground(Ui.shape(a, Ui.GLASS, Ui.STROKE, 32));
++        nav.setBackground(Ui.shape(a, 0xF71C1523, Ui.STROKE, 32)); // less see-through than Ui.GLASS: text passing behind it doesn't get in the way
 +        nav.setElevation(Ui.dp(a, 10));
 +        nav.setPadding(Ui.dp(a, 8), Ui.dp(a, 8), Ui.dp(a, 8), Ui.dp(a, 8));
 +        return nav;
@@ -16365,16 +18435,83 @@ index 00000000..bfd54221
 +        }
 +    }
 +
-+    /** What the bar does on the screens that are not FriendsActivity: go to the page asked for, and close this one. */
-+    public static Pick from(Activity a, int current) {
-+        return which -> {
-+            if (which == current) return;
-+            Intent i = which == SETTINGS ? new Intent(a, com.limelight.preferences.StreamSettings.class)
-+                    : which == HELP ? new Intent(a, com.limelight.HelpActivity.class)
-+                    : new Intent(a, FriendsActivity.class).putExtra(EXTRA_TAB, which).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-+            a.startActivity(i);
++    /** Open a page that is on another screen, with no window animation. */
++    public static void open(Activity a, int which) {
++        Intent i = which == SETTINGS ? new Intent(a, com.limelight.preferences.StreamSettings.class)
++                : which == HELP ? new Intent(a, com.limelight.HelpActivity.class)
++                : new Intent(a, FriendsActivity.class).putExtra(EXTRA_TAB, which).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
++        a.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION));
++        still(a);
++    }
++
++    /** No window animation for the change that was just asked for (call it from finish() too, so Back is the same). */
++    public static void still(Activity a) {
++        a.overridePendingTransition(0, 0);
++    }
++
++    /** The Settings or Help screen: its page under the floating bar, with the bar exactly where FriendsActivity has it. */
++    public static void screen(Activity a, View page, int which) {
++        FrameLayout root = new FrameLayout(a);
++        root.setBackgroundResource(R.drawable.moonshine_sky);
++        root.addView(page, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        LinearLayout nav = create(a);
++        FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
++        np.leftMargin = np.rightMargin = Tv.sidePadding(a);
++        np.bottomMargin = Ui.dp(a, 12);
++        root.addView(nav, np);
++        fill(nav, a, which, to -> {
++            if (to == which) return;
++            open(a, to);
 +            a.finish();
-+        };
++        });
++        a.setContentView(root);
++        View frame = a.findViewById(android.R.id.content);
++        frame.setOnApplyWindowInsetsListener(null); // the page keeps clear of the system bars itself
++        frame.setPadding(0, 0, 0, 0);
++        root.setOnApplyWindowInsetsListener((v, insets) -> {
++            page.setPadding(page.getPaddingLeft(), inset(insets, true), page.getPaddingRight(), page.getPaddingBottom());
++            np.bottomMargin = Ui.dp(a, 12) + inset(insets, false);
++            nav.setLayoutParams(np);
++            return insets;
++        });
++        root.requestApplyInsets();
++        a.getWindow().setStatusBarColor(Ui.BG);
++        a.getWindow().setNavigationBarColor(Ui.BG);
++        arrive(page, nav, which);
++    }
++
++    private static int inset(WindowInsets insets, boolean top) {
++        if (Build.VERSION.SDK_INT < 30) return top ? insets.getSystemWindowInsetTop() : insets.getSystemWindowInsetBottom();
++        android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
++        return top ? bars.top : bars.bottom;
++    }
++
++    /** Let a list pass under the floating bar, with room at its end so the last row can be scrolled clear of it. */
++    public static void clearBar(ViewGroup list) {
++        list.setClipToPadding(false);
++        list.setPadding(list.getPaddingLeft(), list.getPaddingTop(), list.getPaddingRight(), Ui.barSpace(list.getContext()));
++        list.setOnApplyWindowInsetsListener((v, insets) -> {
++            v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(), Ui.barSpace(v.getContext()) + inset(insets, false));
++            return insets;
++        });
++        list.post(list::requestApplyInsets);
++    }
++
++    /** A page is now on screen: if it isn't the one that was, it springs in from the side its tab is on. */
++    public static void arrive(View page, LinearLayout nav, int which) {
++        int from = shown;
++        shown = which;
++        if (from < 0 || from == which) return;
++        page.animate().cancel();
++        page.setTranslationX((which > from ? 1 : -1) * page.getResources().getDisplayMetrics().widthPixels * 0.3f);
++        page.setAlpha(0f);
++        View pill = nav.findViewWithTag("pill");
++        if (pill != null) pill.setScaleX(0.4f);
++        page.post(() -> page.postOnAnimation(() -> {
++            page.animate().translationX(0).setInterpolator(new OvershootInterpolator(1.4f)).setDuration(430).start();
++            android.animation.ObjectAnimator.ofFloat(page, View.ALPHA, 1f).setDuration(160).start();
++            if (pill != null) pill.animate().scaleX(1f).setInterpolator(new OvershootInterpolator(2.2f)).setDuration(380).start();
++        }));
 +    }
 +
 +    private static View item(Context a, int icon, String label, boolean active, View.OnClickListener onClick) {
@@ -16385,6 +18522,7 @@ index 00000000..bfd54221
 +        // The selected tab sits in a rose pill behind its icon
 +        FrameLayout pill = new FrameLayout(a);
 +        pill.setBackground(active ? Ui.shape(a, Ui.TONAL_STRONG, 0, 16) : null);
++        if (active) pill.setTag("pill");
 +        ImageView iv = new ImageView(a);
 +        iv.setImageResource(icon);
 +        iv.setColorFilter(active ? Ui.ACCENT : Ui.MUTED);
@@ -16404,7 +18542,7 @@ index 00000000..bfd54221
 +}
 diff --git a/app/src/main/java/com/moonshine/Moonshine.java b/app/src/main/java/com/moonshine/Moonshine.java
 new file mode 100644
-index 00000000..af7ee654
+index 00000000..322a6c31
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Moonshine.java
 @@ -0,0 +1,1293 @@
@@ -17688,7 +19826,7 @@ index 00000000..af7ee654
 +                .setStyle(new android.app.Notification.BigTextStyle().bigText(text))
 +                .setAutoCancel(true)
 +                .setContentIntent(pi);
-+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) b.setColor(0xFFF0708C);
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) b.setColor(0xFFEC5A76);
 +        try {
 +            nm.notify(key, 1, b.build());
 +        } catch (SecurityException ignored) {
@@ -18094,10 +20232,10 @@ index 00000000..98c631a1
 +}
 diff --git a/app/src/main/java/com/moonshine/PcSheets.java b/app/src/main/java/com/moonshine/PcSheets.java
 new file mode 100644
-index 00000000..c7d2a14d
+index 00000000..9e638bec
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/PcSheets.java
-@@ -0,0 +1,371 @@
+@@ -0,0 +1,362 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -18250,22 +20388,15 @@ index 00000000..c7d2a14d
 +
 +    // ---- a PC ------------------------------------------------------------------------------------------
 +
-+    public interface PcActions {
-+        /** Pick files and send them to this PC. */
-+        void sendFiles();
-+
-+        /** Something changed that the list should redraw (a new name). */
-+        void changed();
-+    }
-+
-+    public static void pc(Activity a, Moonshine m, String uuid, String defaultName, boolean online, PcActions actions) {
++    /** `changed`: the list should redraw (a new name). `signOut`: take this PC off your account, or null for a friend's. */
++    public static void pc(Activity a, Moonshine m, String uuid, String defaultName, boolean online, Runnable changed, Runnable signOut) {
 +        PcPrefs p = PcPrefs.get(a);
 +        String name = p.name(uuid, defaultName);
 +        Sheet s = Sheet.open(a, name, online ? "Online" : "Offline", false);
 +        s.row(R.drawable.ic_edit, "Rename", "A name only you see", "", true, () ->
 +                prompt(a, "Rename this PC", "Name (empty to use " + defaultName + ")", 40, p.name(uuid, ""), t -> {
 +                    p.setName(uuid, t);
-+                    actions.changed();
++                    changed.run();
 +                }));
 +        if (!online && p.canWake(uuid)) {
 +            s.row(R.drawable.ic_power, "Wake", "Sends a wake-up signal over your network", "", true, () -> wake(a, m, uuid, defaultName));
@@ -18279,9 +20410,7 @@ index 00000000..c7d2a14d
 +            s.row(R.drawable.ic_tv, "Play on TV", tvs.size() == 1 ? "Opens this PC’s games on " + Moonshine.clean(tvs.get(0).optString("name"), 40) : "Opens this PC’s games on one of your TVs", "", true,
 +                    () -> m.playOnTv(a, uuid, "", name));
 +        }
-+        if (online && !Tv.is(a)) { // a TV has no file picker
-+            s.row(R.drawable.ic_file, "Send files", "To this PC", "", true, actions::sendFiles);
-+        }
++        if (signOut != null) s.row(R.drawable.ic_signout, "Sign out this PC", "Takes it off your account, if you no longer have it", "", true, signOut);
 +        s.show();
 +    }
 +
@@ -18958,10 +21087,10 @@ index 00000000..104cd38d
 +}
 diff --git a/app/src/main/java/com/moonshine/Sheet.java b/app/src/main/java/com/moonshine/Sheet.java
 new file mode 100644
-index 00000000..49370d16
+index 00000000..c5717937
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Sheet.java
-@@ -0,0 +1,401 @@
+@@ -0,0 +1,412 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -19047,6 +21176,7 @@ index 00000000..49370d16
 +            }
 +        };
 +        scroll.setVerticalScrollBarEnabled(false);
++        scroll.setFocusable(false); // so the remote starts on a button, not on the whole list
 +        scroll.addView(list);
 +        panel.scroll = scroll;
 +        panel.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -19220,6 +21350,16 @@ index 00000000..49370d16
 +            if (closes) dialog.dismiss();
 +            onClick.run();
 +        });
++        return this;
++    }
++
++    /** A row that only tells something, with its own buttons on the right. */
++    public Sheet info(int icon, String title, String detail, boolean active, java.util.List<View> buttons) {
++        LinearLayout r = baseRow(icon, title, detail, active);
++        for (View b : buttons) {
++            ((LinearLayout.LayoutParams) b.getLayoutParams()).leftMargin = Ui.dp(a, 8);
++            r.addView(b);
++        }
 +        return this;
 +    }
 +
@@ -19462,7 +21602,7 @@ index 00000000..be110dc7
 +}
 diff --git a/app/src/main/java/com/moonshine/StayOnlineService.java b/app/src/main/java/com/moonshine/StayOnlineService.java
 new file mode 100644
-index 00000000..0f026525
+index 00000000..88d922cc
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/StayOnlineService.java
 @@ -0,0 +1,93 @@
@@ -19529,7 +21669,7 @@ index 00000000..0f026525
 +                .setContentText("Friends and your phone can send files or start a game here")
 +                .setOngoing(true)
 +                .setContentIntent(open);
-+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) b.setColor(0xFFF0708C);
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) b.setColor(0xFFEC5A76);
 +        return b.build();
 +    }
 +
@@ -19561,7 +21701,7 @@ index 00000000..0f026525
 +}
 diff --git a/app/src/main/java/com/moonshine/TransferService.java b/app/src/main/java/com/moonshine/TransferService.java
 new file mode 100644
-index 00000000..44b1e827
+index 00000000..4e93f19b
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/TransferService.java
 @@ -0,0 +1,124 @@
@@ -19661,7 +21801,7 @@ index 00000000..44b1e827
 +                .setContentIntent(open)
 +                .setProgress(100, pct, allAsking)
 +                .addAction(new Notification.Action.Builder(R.drawable.ic_stat_moonshine, active > 1 ? "Cancel all" : "Cancel", cancel).build());
-+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) b.setColor(0xFFF0708C);
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) b.setColor(0xFFEC5A76);
 +        return b.build();
 +    }
 +
@@ -20093,7 +22233,7 @@ index 00000000..7b2a7178
 +}
 diff --git a/app/src/main/java/com/moonshine/Tv.java b/app/src/main/java/com/moonshine/Tv.java
 new file mode 100644
-index 00000000..1f5f9c14
+index 00000000..13e8f5f6
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Tv.java
 @@ -0,0 +1,209 @@
@@ -20122,7 +22262,7 @@ index 00000000..1f5f9c14
 + * things a TV can't do (a file picker, a browser to sign in with) are replaced or left out.
 + */
 +public final class Tv {
-+    private static final int RING = 0xFFF0708C;
++    private static final int RING = 0xFFEC5A76;
 +    private static Boolean cached;
 +    private static final Map<View, Boolean> done = new WeakHashMap<>();
 +    private static final Map<View, Boolean> watched = new WeakHashMap<>();
@@ -20308,7 +22448,7 @@ index 00000000..1f5f9c14
 +}
 diff --git a/app/src/main/java/com/moonshine/Ui.java b/app/src/main/java/com/moonshine/Ui.java
 new file mode 100644
-index 00000000..d62d6fb0
+index 00000000..d7ab91f2
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Ui.java
 @@ -0,0 +1,257 @@
@@ -20346,12 +22486,12 @@ index 00000000..d62d6fb0
 +    public static final int STROKE = 0xFF3D2C40;
 +    public static final int TEXT = 0xFFF7F1F3;
 +    public static final int MUTED = 0xFFB6A6BD;
-+    public static final int ACCENT = 0xFFF0708C;
-+    public static final int BUTTON = 0xFFD6405F;
++    public static final int ACCENT = 0xFFEC5A76;
++    public static final int BUTTON = 0xFFC42847;
 +    public static final int ONLINE = 0xFF4ADE80;
-+    public static final int TONAL = 0x33F0708C;       // accent at 20%
-+    public static final int TONAL_STRONG = 0x59F0708C; // accent at 35%
-+    public static final int GLASS = 0xE61C1523;        // the floating bar: plum, a little see-through
++    public static final int TONAL = 0x33EC5A76;       // accent at 20%
++    public static final int TONAL_STRONG = 0x59EC5A76; // accent at 35%
++    public static final int GLASS = 0xE61C1523;        // a sheet over the stream: plum, a little see-through
 +
 +    private Ui() {}
 +
@@ -34004,9 +36144,29 @@ index 00000000..e655d084
 +</vector>
 diff --git a/app/src/main/res/drawable/ic_send.xml b/app/src/main/res/drawable/ic_send.xml
 new file mode 100644
-index 00000000..bbd8a763
+index 00000000..eb4768af
 --- /dev/null
 +++ b/app/src/main/res/drawable/ic_send.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- The paper plane of the PC app -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:strokeColor="#FFFFFF"
++        android:strokeWidth="2"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round"
++        android:pathData="M22,2L11,13M22,2l-7,20 -4,-9 -9,-4z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_signout.xml b/app/src/main/res/drawable/ic_signout.xml
+new file mode 100644
+index 00000000..16a44ddc
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_signout.xml
 @@ -0,0 +1,10 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<vector xmlns:android="http://schemas.android.com/apk/res/android"
@@ -34016,7 +36176,7 @@ index 00000000..bbd8a763
 +    android:viewportHeight="24">
 +    <path
 +        android:fillColor="#FFFFFF"
-+        android:pathData="M2.01,21L23,12 2.01,3 2,10l15,2 -15,2z" />
++        android:pathData="M17,7l-1.41,1.41L18.17,11H8v2h10.17l-2.58,2.58L17,17l5,-5zM4,5h8V3H4c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h8v-2H4V5z" />
 +</vector>
 diff --git a/app/src/main/res/drawable/ic_speed.xml b/app/src/main/res/drawable/ic_speed.xml
 new file mode 100644
@@ -34362,7 +36522,7 @@ index 00000000..e0ceb255
 +        </vector>
 diff --git a/app/src/main/res/drawable/tv_tile_ring.xml b/app/src/main/res/drawable/tv_tile_ring.xml
 new file mode 100644
-index 00000000..9d363e64
+index 00000000..8e164a1e
 --- /dev/null
 +++ b/app/src/main/res/drawable/tv_tile_ring.xml
 @@ -0,0 +1,27 @@
@@ -34371,19 +36531,19 @@ index 00000000..9d363e64
 +    <item android:state_selected="true">
 +        <shape android:shape="rectangle">
 +            <corners android:radius="28dp" />
-+            <stroke android:width="4dp" android:color="#F0708C" />
++            <stroke android:width="4dp" android:color="#EC5A76" />
 +        </shape>
 +    </item>
 +    <item android:state_focused="true">
 +        <shape android:shape="rectangle">
 +            <corners android:radius="28dp" />
-+            <stroke android:width="4dp" android:color="#F0708C" />
++            <stroke android:width="4dp" android:color="#EC5A76" />
 +        </shape>
 +    </item>
 +    <item android:state_pressed="true">
 +        <shape android:shape="rectangle">
 +            <corners android:radius="28dp" />
-+            <stroke android:width="4dp" android:color="#F0708C" />
++            <stroke android:width="4dp" android:color="#EC5A76" />
 +            <solid android:color="#22FFFFFF" />
 +        </shape>
 +    </item>
@@ -34772,10 +36932,10 @@ index 6b4384d1..00000000
 -
 -</RelativeLayout>
 diff --git a/app/src/main/res/layout/activity_stream_settings.xml b/app/src/main/res/layout/activity_stream_settings.xml
-index 4b85f975..6732521a 100755
+index 4b85f975..c9e05fa3 100755
 --- a/app/src/main/res/layout/activity_stream_settings.xml
 +++ b/app/src/main/res/layout/activity_stream_settings.xml
-@@ -1,8 +1,73 @@
+@@ -1,8 +1,71 @@
 -<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
 +<?xml version="1.0" encoding="utf-8"?>
 +<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -34785,7 +36945,6 @@ index 4b85f975..6732521a 100755
      android:layout_width="match_parent"
      android:layout_height="match_parent"
 +    android:orientation="vertical"
-+    android:background="@drawable/moonshine_sky"
      tools:context=".preferences.StreamSettings">
  
 -</RelativeLayout>
@@ -34794,7 +36953,7 @@ index 4b85f975..6732521a 100755
 +        android:layout_width="match_parent"
 +        android:layout_height="wrap_content"
 +        android:paddingLeft="16dp"
-+        android:paddingRight="20dp"
++        android:paddingRight="16dp"
 +        android:paddingTop="16dp">
 +
 +        <TextView
@@ -34802,8 +36961,8 @@ index 4b85f975..6732521a 100755
 +            android:layout_width="wrap_content"
 +            android:layout_height="wrap_content"
 +            android:layout_alignParentTop="true"
-+            android:layout_marginLeft="8dp"
-+            android:layout_marginTop="12dp"
++            android:minHeight="50dp"
++            android:gravity="center_vertical"
 +            android:text="Settings"
 +            android:textColor="@color/moonshine_text"
 +            android:textSize="32sp"
@@ -34824,7 +36983,6 @@ index 4b85f975..6732521a 100755
 +            android:layout_width="wrap_content"
 +            android:layout_height="wrap_content"
 +            android:layout_below="@+id/settings_title"
-+            android:layout_marginLeft="8dp"
 +            android:layout_marginTop="2dp"
 +            android:text="How your streams look and feel."
 +            android:textColor="@color/moonshine_muted"
@@ -45482,7 +47640,7 @@ index 8fd289ca..37833335 100755
      <string name="fps_suffix_fps">FPS</string>
      <string name="title_native_fps_dialog">原生 FPS 警告</string>
 diff --git a/app/src/main/res/values/colors.xml b/app/src/main/res/values/colors.xml
-index 27cd1ce9..3cf5485c 100644
+index 27cd1ce9..0c0afe97 100644
 --- a/app/src/main/res/values/colors.xml
 +++ b/app/src/main/res/values/colors.xml
 @@ -1,4 +1,14 @@
@@ -45491,7 +47649,7 @@ index 27cd1ce9..3cf5485c 100644
 -    <color name="profileAccent">#FF4081</color>
 -</resources>
 \ No newline at end of file
-+    <color name="profileAccent">#f0708c</color>
++    <color name="profileAccent">#ec5a76</color>
 +
 +    <!-- Moonshine's palette (the same as the desktop app's) -->
 +    <color name="moonshine_bg">#0e0a14</color>
@@ -45499,8 +47657,8 @@ index 27cd1ce9..3cf5485c 100644
 +    <color name="moonshine_surface_high">#271e30</color>
 +    <color name="moonshine_text">#F7F1F3</color>
 +    <color name="moonshine_muted">#B6A6BD</color>
-+    <color name="moonshine_accent">#f0708c</color>
-+    <color name="moonshine_button">#d6405f</color>
++    <color name="moonshine_accent">#ec5a76</color>
++    <color name="moonshine_button">#c42847</color>
 +    <color name="moonshine_online">#4ADE80</color>
 +</resources>
 diff --git a/app/src/main/res/values/ic_launcher_background.xml b/app/src/main/res/values/ic_launcher_background.xml

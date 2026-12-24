@@ -34,6 +34,36 @@ function iconButton(name, label, onClick) {
   return b;
 }
 
+// ---- Your own devices ------------------------------------------------------------------------
+
+/** What one of your devices, or a friend's phone or TV, is doing. "Standby": reachable, with Moonshine not on screen. */
+const deviceState = (d) => (d.offline ? 'Offline' : d.dnd ? 'Do not disturb' : d.idle ? 'Standby' : 'Online');
+const deviceDot = (d) => `dot ${d.offline ? '' : d.dnd || d.idle ? 'busy' : 'online'}`;
+const DEVICE_KINDS = { pc: 'PC', phone: 'Phone', tv: 'TV', web: 'Browser' };
+
+/**
+ * The devices signed in to your account, each with Sign out. `devices`: { kind, name, offline, idle, dnd, device } (a
+ * browser has no `device`: they are one entry, signed out together). `signOut` tells the service.
+ */
+function accountDevices(devices, signOut) {
+  if (!devices.length) return [el('div', { className: 'empty', textContent: 'You’re not signed in on any other device.' })];
+  return devices.map((d) => {
+    const out = el('button', { type: 'button', className: 'danger', textContent: 'Sign out' });
+    out.addEventListener('click', async () => {
+      const text = d.kind === 'web' ? 'Sign out of every browser you use Moonshine in?'
+        : `Sign out “${d.name}”? It leaves your account and your PCs stop letting it in. To use it again, sign in on it.`;
+      if (!(await askConfirm(text, 'Sign out'))) return;
+      busy(out, 'Signing out…', async () => {
+        await signOut(d.kind === 'web' ? { web: true } : { device: d.device });
+        toast(d.kind === 'web' ? 'Signed out of your browsers.' : `${d.name} is signed out.`);
+      });
+    });
+    return el('div', { className: 'item' }, el('span', { className: deviceDot(d) }),
+      el('div', { className: 'grow' }, el('div', { className: 'account-device-name', textContent: d.name }),
+        el('div', { className: 'meta hint', textContent: d.name === DEVICE_KINDS[d.kind] ? deviceState(d) : `${DEVICE_KINDS[d.kind]} · ${deviceState(d)}` })), out);
+  });
+}
+
 // ---- Quick messages ------------------------------------------------------------------------
 
 const QUICK_MESSAGES = ['Want to play?', 'Join me!', 'On my way', 'Give me 5 minutes', 'Can’t right now', 'GG!'];

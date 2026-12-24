@@ -51,7 +51,7 @@ AutoCloseWindow true ; go straight from installing to the finish page
 !define BG "0E0A14"
 !define TEXT "F4EEEF"
 !define MUTED "B6A6BD"
-!define ACCENT "D6405F"
+!define ACCENT "C42847"
 !define RING_OFF "6B5A78"
 !define SURFACE "19131F"
 !define BG_REF 0x00140A0E

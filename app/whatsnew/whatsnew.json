@@ -2,6 +2,26 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.7.9",
+      "new": [
+        "Sign out your own devices from any other one, for example a lost phone. The device disappears for everyone, and your PCs stop letting it in. Signing out on a device itself does the same.",
+        "Moonshine in a browser stays in your device list as Offline after you close it, as one entry however many browsers you use.",
+        "A darker crimson look everywhere, with matching buttons and warnings.",
+        "On the phone and TV, Settings and Help now switch like the other tabs, sliding in from the side their tab is on.",
+        "Send file is a paper plane button right on a PC’s row on the phone, and next to the PC’s name for your own devices on the PC."
+      ],
+      "fixes": [
+        "Your own other PC can be reached from a different network. It used to say “isn’t hosting any more” or keep asking to pair.",
+        "Your own devices are recognized on the same network and over Tailscale, pair without a popup and get full access.",
+        "Your own devices can pair with a PC that is on Do not disturb.",
+        "A file from your own PC no longer asks first while you’re streaming from it.",
+        "Dropping a file on a guest’s card now tells you to drop it on their device’s card instead.",
+        "Change window and Close party line up with the other buttons.",
+        "The 3-dot menu on the phone is centered next to the PC’s name and status.",
+        "On TV, opening your other devices puts the remote on a button instead of the whole list."
+      ]
+    },
+    {
       "version": "0.9.7.8",
       "new": [
         "The web page can now do voice calls and party voice, messages, game invites and friend profiles. You can also rename your PCs, test your speed and report a problem there.",

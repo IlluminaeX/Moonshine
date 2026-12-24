@@ -21,12 +21,12 @@ const page = (headline, sub, chips) => `<!doctype html><meta charset="utf-8"><st
   i { position: absolute; background: #fff; border-radius: 50%; }
   .moon { position: absolute; right: -40px; top: 25px; width: 580px; height: 580px; }
   .copy { position: absolute; left: 80px; top: 0; bottom: 0; width: 600px; display: flex; flex-direction: column; justify-content: center; }
-  .brand { font-size: 30px; font-weight: 700; letter-spacing: .5px; color: #f0708c; margin-bottom: 18px; }
+  .brand { font-size: 30px; font-weight: 700; letter-spacing: .5px; color: #ec5a76; margin-bottom: 18px; }
   h1 { font-size: 78px; line-height: 1.04; font-weight: 800; letter-spacing: -1.5px; margin-bottom: 22px; }
-  h1 em { font-style: normal; background: linear-gradient(90deg, #ff8fa8, #d6405f); -webkit-background-clip: text; color: transparent; }
+  h1 em { font-style: normal; background: linear-gradient(90deg, #ff7d95, #c42847); -webkit-background-clip: text; color: transparent; }
   p { font-size: 29px; line-height: 1.4; color: #cdbfd3; margin-bottom: 30px; max-width: 560px; }
   .chips { display: flex; gap: 12px; flex-wrap: wrap; }
-  .chips span { padding: 9px 18px; border-radius: 999px; font-size: 22px; font-weight: 600; background: rgba(255,255,255,.07); border: 1px solid rgba(240,112,140,.45); color: #f7f1f3; }
+  .chips span { padding: 9px 18px; border-radius: 999px; font-size: 22px; font-weight: 600; background: rgba(255,255,255,.07); border: 1px solid rgba(236,90,118,.45); color: #f7f1f3; }
 </style>${stars}<div class="moon">${moon}</div>
 <div class="copy"><div class="brand">MOONSHINE</div><h1>${headline}</h1><p>${sub}</p><div class="chips">${chips.map((c) => `<span>${c}</span>`).join('')}</div></div>`;
 

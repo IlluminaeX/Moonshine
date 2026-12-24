@@ -280,6 +280,9 @@
                 <button id="signoutBtn" class="secondary">Sign out</button>
               </div>
             </div>
+            <h2 class="settings-heading">Your other devices</h2>
+            <p class="hint">Signed in to your account. Lost one, or gave it away? Sign it out here: it disappears for everyone.</p>
+            <div class="panel"><div id="account-devices" class="list account-devices"></div></div>
           </div>
 
           <div class="pane hidden" data-pane="help">
@@ -487,7 +490,13 @@
     let data = {};
     try { data = await res.json(); } catch { /* not JSON */ }
     if (!res.ok) {
-      if (res.status === 401 && auth && !auth.guest) forgetLogin();
+      if (res.status === 401 && auth && !auth.guest) {
+        forgetLogin();
+        if (!current) { // signed out from another device (a game being played goes on until it ends)
+          leaveAccount();
+          toast('This browser was signed out. Sign in again to use Moonshine here.');
+        }
+      }
       throw Object.assign(new Error(data.error || `Something went wrong (${res.status}).`), { status: res.status });
     }
     return data;
@@ -506,12 +515,20 @@
   async function signOutNow() {
     calls.shutdown();
     closeLink();
-    closeMessages();
-    try { await api('/auth/signout', {}); } catch { /* gone anyway */ }
+    const token = auth && auth.token;
     forgetLogin();
+    try { await fetch('/auth/signout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }); } catch { /* gone anyway */ }
+    leaveAccount();
+  }
+
+  /** Signed out, here or from another device: nothing of the account stays on the page. */
+  function leaveAccount() {
+    calls.shutdown();
+    closeLink();
+    closeMessages();
     friendsData = null;
     for (const k of Object.keys(unread)) delete unread[k];
-    accountView = requestsView = friendsView = partyView = '';
+    accountView = requestsView = friendsView = partyView = devicesView = '';
     shownCards.clear();
     $('friends').replaceChildren();
     route();
@@ -739,19 +756,34 @@
 
   /** Your own phone or TV, or a friend's: what it is doing. */
   function deviceRow(d) {
-    const state = d.offline ? 'Offline' : d.dnd ? 'Do not disturb' : d.idle ? 'Standby' : 'Online';
     const label = el('div', { className: 'friend-pc-name static', textContent: d.name || (d.kind === 'tv' ? 'TV' : 'Phone') });
-    label.prepend(el('span', { className: `dot ${d.offline ? '' : d.dnd || d.idle ? 'busy' : 'online'}` }));
+    label.prepend(el('span', { className: deviceDot(d) }));
     return el('div', { className: 'friend-pc' },
-      el('div', { className: 'friend-pc-text' }, label, el('div', { className: 'friend-pc-status', textContent: `${d.kind === 'tv' ? 'TV' : 'Phone'} · ${state}` })));
+      el('div', { className: 'friend-pc-text' }, label, el('div', { className: 'friend-pc-status', textContent: `${d.kind === 'tv' ? 'TV' : 'Phone'} · ${deviceState(d)}` })));
   }
 
-  /** Moonshine open in a browser: one row however many browsers are open. */
-  function webRow() {
-    const label = el('div', { className: 'friend-pc-name static', textContent: 'Web' });
-    label.prepend(el('span', { className: 'dot online' }));
+  /** Moonshine in a browser: one row however many browsers are signed in. Your own are the ones other than this. */
+  function webRow(offline, mine) {
+    const label = el('div', { className: 'friend-pc-name static', textContent: mine ? 'Other browsers' : 'Web' });
+    label.prepend(el('span', { className: deviceDot({ offline }) }));
     return el('div', { className: 'friend-pc' },
-      el('div', { className: 'friend-pc-text' }, label, el('div', { className: 'friend-pc-status', textContent: 'Moonshine in a browser' })));
+      el('div', { className: 'friend-pc-text' }, label, el('div', { className: 'friend-pc-status', textContent: `Browser · ${deviceState({ offline })}` })));
+  }
+
+  let devicesView = '';
+  /** Settings > Account: every other device signed in to your account, with Sign out. */
+  function renderAccountDevices(data) {
+    const names = data.names || {};
+    const devices = [...(data.mine || []).map((p) => ({ kind: 'pc', device: p.device, name: names[p.hostUuid] || p.name, offline: !p.online })),
+      ...(data.minePhones || []).map((d) => ({ ...d, name: d.name || (d.kind === 'tv' ? 'TV' : 'Phone') })),
+      ...(data.mineWeb || data.mineWebClosed ? [{ kind: 'web', name: 'Other browsers', offline: !data.mineWeb }] : [])];
+    const view = JSON.stringify(devices.map((d) => [d.device, d.kind, d.name, deviceState(d)]));
+    if (view === devicesView) return; // keeps a button that is working
+    devicesView = view;
+    $('account-devices').replaceChildren(...accountDevices(devices, async (which) => {
+      await api('/me/devices/signout', which);
+      await loadFriends();
+    }));
   }
 
   async function loadFriends() {
@@ -770,6 +802,7 @@
     renderAccount(data.me || {});
     renderRequests(data.friends || []);
     renderFriends(data);
+    renderAccountDevices(data);
     clearTimeout(listTimer);
     // With the live link up, changes are pushed here as they happen
     if (currentTab === 'friends' && onHome()) listTimer = setTimeout(loadFriends, link.up ? 60000 : 15000);
@@ -869,7 +902,7 @@
   }
 
   function renderFriends(data) {
-    const view = JSON.stringify([data.friends, data.mine, data.minePhones, data.mineWeb, data.names, data.me, unread, calls.inCall()]);
+    const view = JSON.stringify([data.friends, data.mine, data.minePhones, data.mineWeb, data.mineWebClosed, data.names, data.me, unread, calls.inCall()]);
     if (view === friendsView) return;
     friendsView = view;
     const names = data.names || {};
@@ -877,7 +910,8 @@
     // One card per friend, and one for your own PCs; friends online first, your PCs after them (as in the PC app)
     const cards = (data.friends || []).filter((f) => f.status === 'accepted').map((f) => ({ key: f.username, account: f, pcs: f.pcs || [] }));
     const myPhones = data.minePhones || [];
-    if ((data.mine || []).length || myPhones.length || data.mineWeb) cards.push({ key: 'me', pcs: data.mine || [] });
+    const myWeb = data.mineWeb || data.mineWebClosed;
+    if ((data.mine || []).length || myPhones.length || myWeb) cards.push({ key: 'me', pcs: data.mine || [] });
     const rank = (c) => (!c.account ? 2 : c.account.online || c.pcs.some((p) => p.online) ? 0 : 1);
     cards.sort((a, b) => (rank(a) - rank(b)) || a.key.localeCompare(b.key));
     if (!cards.length) {
@@ -926,7 +960,7 @@
       }
       const rows = list.map((pc) => pcRow(pc, names[pc.hostUuid] || pc.name, !acc));
       rows.push(...((acc ? acc.phones : myPhones) || []).map(deviceRow));
-      if (acc ? acc.web : data.mineWeb) rows.push(webRow());
+      if (acc ? acc.web : myWeb) rows.push(webRow(!acc && !data.mineWeb, !acc));
       parts.push(rows.length
         ? el('div', { className: 'friend-pcs' }, ...rows)
         : el('div', { className: 'friend-summary', textContent: 'No devices with Moonshine open yet.' }));

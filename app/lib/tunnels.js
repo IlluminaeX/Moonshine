@@ -62,7 +62,7 @@ function friendlyError(code, name) {
     case 'not-in-party': return `${name} hasn’t let you into the party (any more).`;
     case 'not-invited': return `${name} didn’t accept the invite. Ask for a new link.`;
     case 'busy': return `${name} has too many connections open. Try again in a minute.`;
-    case 'offline': return `Moonshine on ${name} isn’t connected right now. Ask your friend to open Moonshine.`;
+    case 'offline': return `Moonshine on ${name} isn’t connected right now. It has to be open on that PC.`;
     case 'no-answer': return `${name} didn’t answer. Their Moonshine may have just closed.`;
     case 'no-service': return 'Can’t reach Moonshine’s service right now. Check your internet connection.';
     case 'no-ports': return 'Couldn’t find free ports on this PC for the connection.';
@@ -204,7 +204,7 @@ async function ensureFor(address) {
   const open = clients.get(rec.hostUuid);
   if (open && open.open) return open.address;
   const pc = await hooks.friendPc(rec.hostUuid);
-  if (!pc) throw new Error('That friend’s PC isn’t online, or you’re no longer friends.');
+  if (!pc) throw new Error('That PC isn’t online right now, or you’re no longer friends with its owner.');
   return connect({ hostUuid: rec.hostUuid, ...pc });
 }
 

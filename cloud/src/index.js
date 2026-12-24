@@ -12,6 +12,7 @@
 //   GET  /auth/poll?session=S            app: { token, username } once signed in
 //   POST /auth/signout                   app: forget this PC's token
 //   POST /auth/tv/start {session}        TV: a short code to sign in with; GET /tv[/<code>] is where it's typed
+//   POST /me/devices/signout {device | web:true}   sign out one of your other devices, or every other browser
 //   GET  /me                             { username }
 //   POST /me/username {name}             pick or change your username
 //   GET  /me/settings, POST /me/settings {changes}   settings that follow your account
@@ -104,6 +105,7 @@ const SILENT_MS = 80 * 1000; // no ping for this long: it lost power, fell aslee
 const SWEEP_MS = 3 * 60 * 1000; // how often a user's links are looked over for dead ones
 const ASK_WAIT_MS = 5000;
 const ASK_MAX = 24;
+const REMOVED_KEPT = 30; // signed-out devices a PC that was off is still told about
 const OFFLINE_GRACE_MS = 20 * 1000; // a link that drops without "bye" may just be reconnecting
 const MESSAGE_MAX = 200;
 const MESSAGES_PER_MINUTE = 20;
@@ -137,7 +139,7 @@ const fail = (status, error) => json({ error }, status);
 const page = (title, text, status = 200) => new Response(
   `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>
 <body style="${PAGE_STYLE}">
-<div style="text-align:center;max-width:420px;padding:24px"><h1 style="color:#f0708c;font-size:24px">${title}</h1><p style="color:#b6a6bd">${text}</p></div>`,
+<div style="text-align:center;max-width:420px;padding:24px"><h1 style="color:#ec5a76;font-size:24px">${title}</h1><p style="color:#b6a6bd">${text}</p></div>`,
   { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } },
 );
 
@@ -241,10 +243,10 @@ async function tvPage(env, url, code) {
   if (!typed) {
     return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Moonshine on TV</title>
 <body style="${PAGE_STYLE}">
-<form method="get" action="/tv" style="text-align:center;max-width:420px;padding:24px"><h1 style="color:#f0708c;font-size:24px">Sign in on your TV</h1>
+<form method="get" action="/tv" style="text-align:center;max-width:420px;padding:24px"><h1 style="color:#ec5a76;font-size:24px">Sign in on your TV</h1>
 <p style="color:#b6a6bd">Type the code your TV is showing.</p>
 <input name="code" autofocus autocomplete="off" autocapitalize="characters" maxlength="12" style="font-size:28px;letter-spacing:4px;text-align:center;width:100%;box-sizing:border-box;padding:12px;border-radius:14px;border:1px solid #3d2c40;background:#2b2134;color:#f7f1f3">
-<button style="margin-top:16px;font-size:18px;padding:12px 28px;border:0;border-radius:24px;background:#d6405f;color:#fff">Continue</button></form>`,
+<button style="margin-top:16px;font-size:18px;padding:12px 28px;border:0;border-radius:24px;background:#c42847;color:#fff">Continue</button></form>`,
       { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
   }
   if (!/^[A-Z2-9]{8}$/.test(typed)) return page('That code didn’t work', 'Check the code on your TV and try again.', 400);
@@ -399,14 +401,60 @@ async function presence(env, ctx, me, body, request) {
     next.name, next.host_uuid, next.port, next.addrs, next.public_ip, next.hosting, next.busy, next.guests, next.tunnel,
     next.version, next.game, next.kind, next.dnd, live && await hasLink(env, me) ? LINKED_SEEN : now, me.device_id,
   ).first();
+  // Its first report since signing in: if it was signed out before, PCs that haven't heard yet mustn't unpair it now
+  if (before && !before.name && next.name) ctx.waitUntil(hubOf(env, me.user_id).fetch('https://hub/returned', { method: 'POST', body: JSON.stringify({ name: next.name }) }));
   if (!before || !after || deviceView(before, now) !== deviceView(after, now)) ctx.waitUntil(notifyFriends(env, me.user_id));
   if (next.game && (!before || before.game !== next.game)) ctx.waitUntil(rememberGame(env, me.user_id, next.game, now));
   return json({ ok: true, publicIp });
 }
 
+const hubOf = (env, userId) => env.HUB.get(env.HUB.idFromName(String(userId)));
+
+/**
+ * Take devices of one account off it: their logins stop working, they leave everyone's lists, a party one of them
+ * hosts closes, and the account's PCs are told to unpair them. Used for signing out, here or from another device.
+ */
+async function removeDevices(env, ctx, userId, devices) {
+  const { results: all } = await env.DB.prepare("SELECT id, name FROM devices WHERE user_id = ? AND kind != 'web'").bind(userId).all();
+  const kept = new Set(all.filter((d) => !devices.some((x) => x.id === d.id)).map((d) => d.name)); // PCs know devices by name: a namesake stays paired
+  for (const d of devices) {
+    const party = await env.DB.prepare('SELECT * FROM parties WHERE host_device = ?').bind(d.id).first();
+    if (party) await closeParty(env, party, 'closed');
+  }
+  await env.DB.batch(devices.flatMap((d) => [
+    env.DB.prepare('DELETE FROM hub_tickets WHERE device_id = ?').bind(d.id),
+    env.DB.prepare('DELETE FROM devices WHERE id = ? AND user_id = ?').bind(d.id, userId),
+  ]));
+  ctx.waitUntil((async () => {
+    await hubOf(env, userId).fetch('https://hub/removed', { method: 'POST', body: JSON.stringify(devices.map((d) => ({ id: d.id, name: d.kind === 'web' || kept.has(d.name) ? '' : d.name }))) });
+    await notifyFriends(env, userId);
+  })().catch((err) => console.error('removed', err && err.message)));
+}
+
+/** A device with its older sign-ins: lists hide those behind it (listFriends), so they would show up again once it is gone. */
+const withOlder = (all, it) => all.filter((d) => d === it || (it.kind !== 'web' && d.kind === it.kind && d.last_seen <= it.last_seen && Date.now() - d.last_seen >= ONLINE_MS
+  && ((it.host_uuid && d.host_uuid === it.host_uuid) || (it.name && d.name === it.name))));
+const devicesOf = async (env, userId) => (await env.DB.prepare('SELECT id, name, kind, host_uuid, last_seen FROM devices WHERE user_id = ?').bind(userId).all()).results;
+
+async function signOut(env, ctx, me) {
+  const all = await devicesOf(env, me.user_id);
+  await removeDevices(env, ctx, me.user_id, withOlder(all, all.find((d) => d.id === me.device_id)));
+  return json({ ok: true });
+}
+
+/** Sign out one of your own other devices (lost, stolen, given away), or with `web` every other browser. */
+async function signOutDevice(env, ctx, me, body) {
+  const mine = (await devicesOf(env, me.user_id)).filter((d) => d.id !== me.device_id);
+  const it = mine.find((d) => d.id === Number(body.device));
+  const gone = body.web === true ? mine.filter((d) => d.kind === 'web') : it ? withOlder(mine, it) : [];
+  if (!gone.length) return fail(404, 'That device isn’t signed in any more.');
+  await removeDevices(env, ctx, me.user_id, gone);
+  return json({ ok: true });
+}
+
 /** Whether this device's live link is really up (one that dropped a moment ago must not count as online until 2100). */
 async function hasLink(env, me) {
-  const res = await env.HUB.get(env.HUB.idFromName(String(me.user_id))).fetch(`https://hub/linked?device=${me.device_id}`);
+  const res = await hubOf(env, me.user_id).fetch(`https://hub/linked?device=${me.device_id}`);
   return (await res.json()).linked;
 }
 
@@ -511,7 +559,7 @@ async function accountSettings(env, me, body, post) {
       if (Object.hasOwn(SETTING_CHECKS, k) && SETTING_CHECKS[k](v)) changes[k] = v;
     }
   }
-  const hub = env.HUB.get(env.HUB.idFromName(String(me.user_id)));
+  const hub = hubOf(env, me.user_id);
   const res = await hub.fetch('https://hub/settings', { method: 'POST', body: JSON.stringify(changes) });
   return json({ settings: await res.json() });
 }
@@ -632,7 +680,7 @@ async function sendMessage(env, me, body) {
     return fail(409, `${them.username}’s Moonshine is too old for messages. Ask them to update it.`);
   }
   await countSend(env, me.user_id, now);
-  const hub = env.HUB.get(env.HUB.idFromName(String(them.id)));
+  const hub = hubOf(env, them.id);
   const res = await hub.fetch('https://hub/broadcast', {
     method: 'POST', body: JSON.stringify({ type: 'message', from: me.username, text, at: now }),
   });
@@ -806,7 +854,7 @@ async function playInvite(env, me, body) {
     return fail(409, `${them.username}’s Moonshine is too old for invites. Ask them to update it.`);
   }
   await countSend(env, me.user_id, now);
-  const hub = env.HUB.get(env.HUB.idFromName(String(them.id)));
+  const hub = hubOf(env, them.id);
   const res = await hub.fetch('https://hub/broadcast', {
     method: 'POST',
     body: JSON.stringify({
@@ -875,6 +923,7 @@ async function listFriends(env, me, request) {
   const phones = new Map(); // user id -> their online phones
   const webCalls = new Set(); // the ones among `web` whose page can take a call
   const web = new Set(); // users with Moonshine open in a browser: listed once however many browsers or addresses they use
+  let myBrowsers = false; // signed in on another browser, open or not: your own stays listed while it is closed
   // Friends' devices, and (not for a guest) the signed-in person's own other PCs, reachable with no friend step
   const owners = me.guest ? accepted : [...accepted, me.user_id];
   if (owners.length) {
@@ -891,15 +940,17 @@ async function listFriends(env, me, request) {
     const newestByName = new Map();
     for (const d of results) newestByName.set(nameKey(d), Math.max(newestByName.get(nameKey(d)) || 0, d.last_seen));
     for (const d of results) {
-      if (!d.kind && d.last_seen < newest.get(pcKey(d))) continue;
-      if (d.last_seen < newestByName.get(nameKey(d)) && Date.now() - d.last_seen >= ONLINE_MS) continue;
       if (d.kind === 'web') {
-        if (d.id !== me.device_id && Date.now() - d.last_seen < WEB_ONLINE_MS) {
+        if (d.id === me.device_id) continue;
+        if (d.user_id === me.user_id) myBrowsers = true;
+        if (Date.now() - d.last_seen < WEB_ONLINE_MS) {
           web.add(d.user_id);
           if (compareVersions(d.version, CALLS_SINCE) >= 0) webCalls.add(d.user_id);
         }
         continue;
       }
+      if (!d.kind && d.last_seen < newest.get(pcKey(d))) continue;
+      if (d.last_seen < newestByName.get(nameKey(d)) && Date.now() - d.last_seen >= ONLINE_MS) continue;
       if (d.kind === 'phone' || d.kind === 'tv') {
         // Phones only watch: listed apart from PCs (so no Moonshine shows them as a PC to connect to), with
         // the addresses their owner's friends may see them pair from (Tailscale, or the same network)
@@ -957,6 +1008,7 @@ async function listFriends(env, me, request) {
     mine: me.guest ? [] : (devices.get(me.user_id) || []).filter((p) => p.name && p.device !== me.device_id),
     minePhones: me.guest ? [] : (phones.get(me.user_id) || []).filter((p) => p.device !== me.device_id),
     mineWeb: !me.guest && web.has(me.user_id),
+    mineWebClosed: !me.guest && myBrowsers && !web.has(me.user_id),
     friends: rows.map((r) => {
       const status = r.status === 'accepted' ? 'accepted' : r.a === me.user_id ? 'outgoing' : 'incoming';
       const pcs = status === 'accepted' ? (devices.get(r.other) || []).filter((p) => p.name) : [];
@@ -1034,7 +1086,7 @@ async function notifyUsers(env, userIds) {
   ).bind(Date.now() - ONLINE_MS, ...ids).all();
   await Promise.all(results.map(async (r) => {
     try {
-      const hub = env.HUB.get(env.HUB.idFromName(String(r.user_id)));
+      const hub = hubOf(env, r.user_id);
       await hub.fetch('https://hub/broadcast', { method: 'POST', body: JSON.stringify({ type: 'friends-changed' }) });
     } catch (err) {
       console.error('notify', r.user_id, err && err.message);
@@ -1068,7 +1120,7 @@ async function checkFriends(env, me, body) {
   let offline = 0;
   await Promise.all(devices.map(async (d) => {
     try {
-      const res = await env.HUB.get(env.HUB.idFromName(String(d.user_id))).fetch('https://hub/ask', { method: 'POST', body: JSON.stringify({ device: d.id }) });
+      const res = await hubOf(env, d.user_id).fetch('https://hub/ask', { method: 'POST', body: JSON.stringify({ device: d.id }) });
       if ((await res.json()).alive) return;
       offline++;
       await markOffline(env, d.id, d.user_id, Date.now());
@@ -1086,7 +1138,7 @@ async function markOffline(env, deviceId, userId, since) {
 
 /** Push a message to one PC over its live link. False if that PC isn't connected right now. */
 async function pushTo(env, target, message) {
-  const hub = env.HUB.get(env.HUB.idFromName(String(target.user_id)));
+  const hub = hubOf(env, target.user_id);
   const res = await hub.fetch('https://hub/send', { method: 'POST', body: JSON.stringify({ device: target.id, message }) });
   return res.ok && (await res.json()).sent === true;
 }
@@ -1108,7 +1160,7 @@ async function hubConnect(env, ctx, request, url) {
   // A ticket works once, for a minute
   const row = await env.DB.prepare('DELETE FROM hub_tickets WHERE ticket = ? RETURNING device_id, user_id, created').bind(ticket).first();
   if (!row || Date.now() - row.created > TICKET_TTL_MS) return fail(401, 'Sign in again.');
-  const hub = env.HUB.get(env.HUB.idFromName(String(row.user_id)));
+  const hub = hubOf(env, row.user_id);
   const res = await hub.fetch(`https://hub/connect?device=${row.device_id}&user=${row.user_id}`, { headers: request.headers });
   // A browser reports no presence or version of its own: its live link says it is here, and can take calls and invites
   const web = await env.DB.prepare("UPDATE devices SET version = ?, last_seen = ? WHERE id = ? AND kind = 'web'").bind(CALLS_SINCE, Date.now(), row.device_id).run();
@@ -1247,6 +1299,11 @@ export class Hub extends DurableObject {
       // Messages that came in while nobody was connected (taken from the list as they're sent, so two PCs never both get them)
       const { results: held } = await this.env.DB.prepare('DELETE FROM pending_messages WHERE recipient = ? RETURNING sender, text, at').bind(Number(user)).all();
       for (const m of held.sort((a, b) => a.at - b.at)) pair[1].send(JSON.stringify({ type: 'message', from: m.sender, text: m.text, at: m.at }));
+      // Devices signed out while this one was off
+      const removed = await this.removed();
+      const news = removed.filter((r) => !r.told.includes(Number(device)));
+      for (const r of news) { pair[1].send(JSON.stringify({ type: 'device-removed', name: r.name })); r.told.push(Number(device)); }
+      if (news.length) await this.saveRemoved(removed);
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
     if (url.pathname === '/send' && request.method === 'POST') {
@@ -1259,6 +1316,27 @@ export class Hub extends DurableObject {
         } catch { /* closing */ }
       }
       return Response.json({ sent });
+    }
+    if (url.pathname === '/removed') { // devices signed out: cut their links, and have this account's PCs unpair them
+      const devices = await request.json();
+      for (const d of devices) for (const ws of this.ctx.getWebSockets(String(d.id))) { try { ws.close(4003, 'signed out'); } catch { /* closed */ } }
+      const names = [...new Set(devices.map((d) => d.name).filter(Boolean))];
+      if (!names.length) return Response.json({ ok: true });
+      const told = [];
+      for (const ws of this.openLinks()) {
+        const who = ws.deserializeAttachment();
+        if (!who || devices.some((d) => d.id === who.device)) continue;
+        try { for (const name of names) ws.send(JSON.stringify({ type: 'device-removed', name })); told.push(who.device); } catch { /* closing */ }
+      }
+      const at = Date.now();
+      await this.saveRemoved([...(await this.removed()).filter((r) => !names.includes(r.name)), ...names.map((name) => ({ name, at, told }))]);
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === '/returned') { // signed in again before every PC had heard
+      const { name } = await request.json();
+      const list = await this.removed();
+      if (list.some((r) => r.name === name)) await this.saveRemoved(list.filter((r) => r.name !== name));
+      return Response.json({ ok: true });
     }
     if (url.pathname === '/linked') return Response.json({ linked: this.openLinks(url.searchParams.get('device')).length > 0 });
     if (url.pathname === '/ask' && request.method === 'POST') { // "are you there?": answered over the link within a few seconds
@@ -1313,6 +1391,15 @@ export class Hub extends DurableObject {
   async webSocketError(ws) {
     try { ws.close(1011, 'error'); } catch { /* already closed */ }
     await this.linkGone(ws, 1011);
+  }
+
+  /** Names of devices signed out lately, each with the devices that know: [{ name, at, told }]. */
+  async removed() {
+    return ((await this.ctx.storage.get('removed')) || []).filter((r) => Date.now() - r.at < DEVICE_SHOWN_MS);
+  }
+
+  async saveRemoved(list) {
+    if (list.length) await this.ctx.storage.put('removed', list.slice(-REMOVED_KEPT)); else await this.ctx.storage.delete('removed');
   }
 
   /** The open links of one device, or of all of them. */
@@ -1519,17 +1606,17 @@ const openApp = (link) => `<script>var left=false;function gone(){left=true}addE
 /** The page a link opens in the browser: who invited you, and a button that opens Moonshine. It does not use the link up. */
 async function joinPage(env, secret) {
   const wrap = (inner) => linkPage('Moonshine invite', inner);
-  if (!validInviteSecret(secret)) return wrap('<h1 style="color:#f0708c;font-size:24px">Invite not found</h1><p style="color:#b6a6bd">This link isn’t right. Ask for a new one.</p>');
+  if (!validInviteSecret(secret)) return wrap('<h1 style="color:#ec5a76;font-size:24px">Invite not found</h1><p style="color:#b6a6bd">This link isn’t right. Ask for a new one.</p>');
   const row = await env.DB.prepare(
     `SELECT i.status, i.expires, u.username FROM invites i JOIN users u ON u.id = i.host_user WHERE i.token_hash = ?`,
   ).bind(await sha256(secret)).first();
   if (!row || row.status !== 'open' || row.expires < Date.now()) {
-    return wrap('<h1 style="color:#f0708c;font-size:24px">This invite is used up</h1><p style="color:#b6a6bd">An invite link works once, and only for a little while. Ask for a new one.</p>');
+    return wrap('<h1 style="color:#ec5a76;font-size:24px">This invite is used up</h1><p style="color:#b6a6bd">An invite link works once, and only for a little while. Ask for a new one.</p>');
   }
   const who = row.username ? esc(row.username) : 'Someone';
-  return wrap(`<h1 style="color:#f0708c;font-size:24px">${who} invited you to play</h1>
+  return wrap(`<h1 style="color:#ec5a76;font-size:24px">${who} invited you to play</h1>
 <p style="color:#b6a6bd">Moonshine streams a game from their PC to yours. This link works once.</p>
-<p><a href="moonshine://join/${secret}" style="${BUTTON}background:#d6405f;color:#fff">Open in Moonshine</a></p>
+<p><a href="moonshine://join/${secret}" style="${BUTTON}background:#c42847;color:#fff">Open in Moonshine</a></p>
 <p><a href="/web#invite=${secret}" style="${BUTTON}background:#271e30;color:#f7f1f3">Play in your browser</a></p>
 <p style="color:#b6a6bd;font-size:13px">No install: the game streams into a browser tab (best in Chrome or Edge).</p>
 ${getMoonshine()}`);
@@ -1545,15 +1632,15 @@ function playPage(url) {
   // No question here: Moonshine is opened at once and joins by itself. If it doesn't open (not installed,
   // or the browser blocked it: the page can't tell which), the buttons show.
   const inner = ok
-    ? `<h1 style="color:#f0708c;font-size:24px">Opening Moonshine…</h1>
+    ? `<h1 style="color:#ec5a76;font-size:24px">Opening Moonshine…</h1>
 <p style="color:#b6a6bd">Joining ${esc(u)}’s stream${a && !/^desktop$/i.test(a) ? ` (${esc(a)})` : ''}.</p>
 <div id="fallback" style="display:none">
 <p style="color:#b6a6bd;font-size:14px">Nothing opened? Moonshine may not be installed here yet, or it needs updating (joining needs 0.8.0 or newer).</p>
-<p><a href="${esc(open)}" style="${BUTTON}background:#d6405f;color:#fff">Open Moonshine</a></p>
+<p><a href="${esc(open)}" style="${BUTTON}background:#c42847;color:#fff">Open Moonshine</a></p>
 ${getMoonshine()}
 </div>
 ${openApp(open)}`
-    : '<h1 style="color:#f0708c;font-size:24px">Link not right</h1><p style="color:#b6a6bd">Ask your friend to share their status again.</p>';
+    : '<h1 style="color:#ec5a76;font-size:24px">Link not right</h1><p style="color:#b6a6bd">Ask your friend to share their status again.</p>';
   return linkPage('Join in Moonshine', inner);
 }
 
@@ -1563,16 +1650,16 @@ function partyPage(url) {
   const ok = /^[A-Z0-9]{4,10}$/.test(c);
   const open = ok ? 'moonshine://party?c=' + c : '';
   const inner = ok
-    ? `<h1 style="color:#f0708c;font-size:24px">Opening Moonshine…</h1>
+    ? `<h1 style="color:#ec5a76;font-size:24px">Opening Moonshine…</h1>
 <p style="color:#b6a6bd">Joining a party. Its code is <b>${esc(c)}</b>.</p>
 <div id="fallback" style="display:none">
 <p style="color:#b6a6bd;font-size:14px">Nothing opened? Moonshine may not be installed here yet, or it needs updating.</p>
-<p><a href="${esc(open)}" style="${BUTTON}background:#d6405f;color:#fff">Open Moonshine</a></p>
+<p><a href="${esc(open)}" style="${BUTTON}background:#c42847;color:#fff">Open Moonshine</a></p>
 <p><a href="/web#party=${c}" style="${BUTTON}background:#271e30;color:#f7f1f3">Play in your browser</a></p>
 <p><a href="${RELEASES_URL}" style="${BUTTON}background:#271e30;color:#f7f1f3">Get Moonshine</a></p>
 </div>
 ${openApp(open)}`
-    : '<h1 style="color:#f0708c;font-size:24px">Link not right</h1><p style="color:#b6a6bd">Ask the host to share the party link again.</p>';
+    : '<h1 style="color:#ec5a76;font-size:24px">Link not right</h1><p style="color:#b6a6bd">Ask the host to share the party link again.</p>';
   return linkPage('Join a party in Moonshine', inner);
 }
 
@@ -1611,7 +1698,7 @@ const partyCode = () => {
 /** Tell all of a user's connected PCs that a party changed. */
 async function notifyParty(env, userId, message) {
   try {
-    const hub = env.HUB.get(env.HUB.idFromName(String(userId)));
+    const hub = hubOf(env, userId);
     await hub.fetch('https://hub/broadcast', { method: 'POST', body: JSON.stringify({ type: 'party', ...message }) });
   } catch (err) {
     console.error('party notify', userId, err && err.message);
@@ -2065,7 +2152,7 @@ async function declineCall(env, me, body) {
  */
 async function stopRinging(env, userId, call, type = 'call-taken') {
   try {
-    await env.HUB.get(env.HUB.idFromName(String(userId))).fetch('https://hub/broadcast', { method: 'POST', body: JSON.stringify({ type, call }) });
+    await hubOf(env, userId).fetch('https://hub/broadcast', { method: 'POST', body: JSON.stringify({ type, call }) });
   } catch { /* nothing connected */ }
 }
 
@@ -2453,9 +2540,8 @@ export default {
       if (me.guest && !GUEST_ROUTES.has(route)) return fail(403, 'Not available to guests.');
       const body = request.method === 'POST' ? await readJson(request) : {};
       switch (route) {
-        case 'POST /auth/signout':
-          await env.DB.prepare('DELETE FROM devices WHERE id = ?').bind(me.device_id).run();
-          return json({ ok: true });
+        case 'POST /auth/signout': return await signOut(env, ctx, me);
+        case 'POST /me/devices/signout': return await signOutDevice(env, ctx, me, body);
         case 'GET /me': return json({ username: me.username });
         case 'POST /me/username': return await setUsername(env, ctx, me, body);
         case 'POST /presence': return await presence(env, ctx, me, body, request);

@@ -32,6 +32,7 @@ const localApi = require('./lib/local-api');
 const service = require('./lib/friends-service');
 const hub = require('./lib/hub');
 const tunnels = require('./lib/tunnels');
+const { findPc, knownAddresses, isTailnetAddress, isPrivateAddress } = require('./lib/account-pcs');
 const arcade = require('./lib/arcade');
 const calls = require('./lib/calls');
 const webplay = require('./lib/webplay');
@@ -177,8 +178,16 @@ function userInvited(who) {
   const until = who && invitedUsers.get(who);
   return Boolean(until && until > Date.now());
 }
-// Addresses of Moonshine friends' PCs (Tailscale or same home network only) -> their username
+// Addresses of friends' devices (Tailscale or same home network) and your own (Tailscale only) -> their username
 let friendAddresses = new Map();
+/** Does this address belong to a device signed in to this PC's own account? (Vouched for by the service or by Tailscale.) */
+function isOwnAddress(address) {
+  const me = service.username();
+  if (!me) return false;
+  const src = tunnels.friendForSource(address);
+  if (src && (src.invite || src.party)) return false;
+  return ((src && src.username) || friendAddresses.get(address) || '').toLowerCase() === me.toLowerCase();
+}
 const openPrompts = new Set(); // request keys whose prompt is on screen or queued
 // Addresses with a Moonshine pairing request in hand. Its PIN came with the request, so the host's
 // "needs a PIN" entry for that address must not raise the PIN prompt. Value: Infinity while the
@@ -280,7 +289,7 @@ async function promptForOffer(offer) {
         return;
       }
       // A phone or PC on your own account is yours: it streams without asking each time
-      const ownDevice = Boolean(friend) && friend === service.username();
+      const ownDevice = isOwnAddress(offer.address);
       await setUpNewDevice(added, ownDevice ? { require_approval: false, perm: NEW_DEVICE_PERMS.full >>> 0 }
         : choice.checked || asGuest ? { require_approval: false } : {});
       if (!asGuest) await replaceStaleDevice(added, friend || (device && device.user)).catch(() => {});
@@ -313,11 +322,11 @@ async function promptForPin(request) {
   const added = await waitForNewClient(before, 8000);
   if (added) {
     // A friend connecting directly is known by their Moonshine name, so files can be sent to them
-    const friendUser = (tunnels.friendForSource(request.address) || {}).username;
+    const friendUser = (tunnels.friendForSource(request.address) || {}).username || friendAddresses.get(request.address);
     const owner = friendUser || (device && device.user);
     rememberUser(added.uuid, owner);
     // Your own devices get everything; the PIN way still asks before each stream
-    await setUpNewDevice(added, friendUser && friendUser === service.username() ? { perm: NEW_DEVICE_PERMS.full >>> 0 } : {}).catch(() => {});
+    await setUpNewDevice(added, isOwnAddress(request.address) ? { perm: NEW_DEVICE_PERMS.full >>> 0 } : {}).catch(() => {});
     await replaceStaleDevice(added, owner).catch(() => {});
     await limitFriendDevices().catch(() => {});
     notifyRenderer('app:toast', `Paired with ${added.name}. It will ask before each stream.`);
@@ -340,7 +349,23 @@ async function refuseChain(guests) {
   notifyRenderer('app:toast', `${others.map((g) => g.name).join(', ')} was disconnected: you can’t host a stream while you’re watching another one. Leave that stream first.`);
 }
 
+/** A device paired as a stranger that turns out to be yours: from now on it is treated as your own. */
+async function claimOwnDevice(request) {
+  if (isOwnDevice(request.uuid) || lentOut(request.uuid) || !isOwnAddress(request.address)) return false;
+  const client = (await apollo.listClients()).find((c) => c.uuid === request.uuid);
+  if (!client) return false;
+  rememberUser(client.uuid, service.username());
+  await apollo.updateClient(client, { require_approval: false, perm: NEW_DEVICE_PERMS.full >>> 0, only_app: '' });
+  notifyRenderer('host:changed');
+  return true;
+}
+
 async function promptForStream(request) {
+  if (await claimOwnDevice(request)) {
+    letIn.set(request.uuid, Date.now());
+    await apollo.decideStream(request.id, true);
+    return;
+  }
   if (streamProcess && !isOwnDevice(request.uuid)) { // watching another PC: see refuseChain
     await apollo.decideStream(request.id, false);
     return;
@@ -534,7 +559,8 @@ async function onWatchingOffer(msg) {
   const size = Number(msg.size) || 0;
   const ext = path.extname(name);
   const answer = (status) => hub.isConnected() && service.answerFileOffer({ id: msg.id, device: msg.from && msg.from.device, status }).catch(() => {});
-  const choice = await prompts.ask({
+  const own = from.toLowerCase() === String(service.username() || '').toLowerCase(); // your own PC never asks
+  const choice = own ? { ok: true } : await prompts.ask({
     key: `file:${msg.id}`,
     title: `${from} wants to send you a file`,
     details: [
@@ -1170,6 +1196,7 @@ async function watchGuests() {
     if (running) {
       const clients = await apollo.listClients();
       await setUpUnknownDevices(clients);
+      await unpairRemoved(clients);
       // Left over from a Moonshine that closed or crashed while a window was shared or a party was open
       if (!invShare) await restoreInvitedDevices();
       await arcade.cleanUp();
@@ -1272,7 +1299,7 @@ async function pollHostRequests() {
 
     for (const request of streams) {
       const key = `stream:${request.id}`;
-      if (isHostingOff() && !isGuestRequest(request.address) && !mayStay(request.uuid) && !isOwnDevice(request.uuid)) {
+      if (isHostingOff() && !isGuestRequest(request.address) && !mayStay(request.uuid) && !isOwnDevice(request.uuid) && !isOwnAddress(request.address)) {
         if (!prompted.has(key)) {
           prompted.add(key);
           apollo.decideStream(request.id, false).catch(() => {});
@@ -1284,7 +1311,7 @@ async function pollHostRequests() {
     }
     for (const offer of offers) {
       const key = `offer:${offer.id}`;
-      if (isHostingOff() && !isGuestRequest(offer.address)) {
+      if (isHostingOff() && !isGuestRequest(offer.address) && !isOwnAddress(offer.address)) {
         if (!prompted.has(key)) {
           prompted.add(key);
           apollo.decidePair(offer.id, false).catch(() => {});
@@ -1474,6 +1501,7 @@ ipcMain.handle('host:updateClient', async (_e, uuid, changes, session = false) =
     if (changes.user) users[uuid] = { ...users[uuid], user: changes.user.slice(0, 40) };
     else delete users[uuid];
     store.set('pairedDevices', users);
+    if (isOwnDevice(uuid) && allowed.perm === undefined) allowed.perm = NEW_DEVICE_PERMS.full >>> 0; // your own devices get everything
   }
   if (Object.keys(allowed).length) await apollo.updateClient(client, allowed);
 
@@ -1521,13 +1549,27 @@ ipcMain.handle('host:setMinFps', async (_e, fps) => {
 ipcMain.handle('host:setPadOrder', (_e, pads) => apollo.setPadOrder(pads));
 ipcMain.handle('host:disconnectClient', (_e, uuid) => { markKicked(uuid); return apollo.disconnectClient(uuid); });
 
-ipcMain.handle('host:unpair', async (_e, uuid) => {
+async function unpairDevice(uuid) {
   markKicked(uuid);
   await apollo.unpair(uuid);
   const users = { ...store.get('pairedDevices') };
   delete users[uuid];
   store.set('pairedDevices', users);
-});
+}
+ipcMain.handle('host:unpair', (_e, uuid) => unpairDevice(uuid));
+
+/**
+ * One of your devices was signed out of your account (it may be lost or stolen): this PC stops letting it in. Noted
+ * first and done once the host answers (watchGuests), since the news can come while the host is still starting.
+ */
+async function unpairRemoved(clients) {
+  const names = store.get('removedDevices');
+  if (!names.length || !service.signedIn()) return;
+  const gone = clients.filter((c) => names.includes(c.name) && isOwnDevice(c.uuid));
+  for (const c of gone) await unpairDevice(c.uuid);
+  store.set('removedDevices', store.get('removedDevices').filter((n) => !names.includes(n)));
+  if (gone.length) notifyRenderer('host:changed');
+}
 
 // ---- IPC: host settings, applications, logs --------------------------------
 
@@ -2333,10 +2375,29 @@ async function pairWith(host, { quiet = false } = {}) {
   return code === 0 ? { ok: true } : { ok: false, reason: 'error' };
 }
 
+/**
+ * Pair with a PC from the friends list. One reached some other way (home network, Tailscale, a forwarded port) can't
+ * tell whose device is asking and would ask its user, so pairing goes through a direct connection when one can be
+ * made: there the service vouches for the account. Afterwards the PC is used at the address it was found at.
+ */
+async function pairWithAccountPc(host, opts) {
+  const pc = tunnels.isTunnelAddress(host.address) ? null : await friendPcByUuid(host.uuid);
+  if (pc && !pc.guest && pc.tunnel && pc.device && hub.isConnected()) {
+    const wasOpen = Boolean(tunnels.openAddress(host.uuid));
+    const address = await tunnels.connect({ hostUuid: host.uuid, device: pc.device, port: pc.port, name: host.name }).catch(() => '');
+    if (address) {
+      const res = await pairWith({ ...host, address }, opts);
+      if (!wasOpen) tunnels.closeFor(host.uuid);
+      if (res.ok || res.reason !== 'error') return res;
+    }
+  }
+  return pairWith(host, opts);
+}
+
 ipcMain.handle('connect:hosts', async () => ({ tailscale: Boolean(await tailscale.status()), hosts: await findHosts() }));
 
 ipcMain.handle('connect:pair', async (_e, host) => {
-  const res = await withPairLock(() => pairWith(host)); // after any pairing running in the background
+  const res = await withPairLock(() => pairWithAccountPc(host)); // after any pairing running in the background
   if (res.ok) markFriendPcPaired(host.uuid);
   if (res.ok) reachCache.delete(host.uuid); // the Friends tab shows it paired straight away
   return res;
@@ -2410,9 +2471,6 @@ const REACH_CACHE_MS = 60000;
 let friendsCache = { at: 0, data: null, error: '' };
 const reachCache = new Map(); // host uuid -> { at, address, paired }
 
-const isTailnetAddress = (a) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a) || /^fd7a:115c:a1e0:/i.test(a);
-const isPrivateAddress = (a) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a);
-
 async function serviceFriends(fresh = false) {
   if (!service.signedIn()) return null;
   const maxAge = hub.isConnected() ? FRIENDS_LIVE_CACHE_MS : FRIENDS_CACHE_MS;
@@ -2422,16 +2480,7 @@ async function serviceFriends(fresh = false) {
     friendsCache = { at: Date.now(), data, error: '' };
     syncPcNames(data.names);
     syncVolumes(data.volumes);
-    // Remember where friends' PCs connect from, to let their pairing requests through
-    const addrs = new Map();
-    for (const f of data.friends) {
-      if (f.status !== 'accepted') continue;
-      // Their phones too (Moonshine for Android), which only watch but pair the same way
-      for (const pc of [...f.pcs, ...(f.phones || [])]) {
-        for (const a of pc.addrs) if (isTailnetAddress(a) || isPrivateAddress(a)) addrs.set(a, f.username);
-      }
-    }
-    friendAddresses = addrs;
+    friendAddresses = knownAddresses(data, service.username()); // to let their pairing requests through
     return data;
   } catch (err) {
     friendsCache = { at: Date.now(), data: friendsCache.data, error: err.message };
@@ -2540,9 +2589,10 @@ async function accountFriends(fresh = false) {
     web: Boolean(f.web), // Moonshine open in a browser
     phones: (f.phones || []).filter((p) => p.device && updater.compareVersions(p.version, '0.8.0') >= 0).map((p) => ({ device: p.device, name: p.name, kind: p.kind === 'tv' ? 'tv' : 'phone', idle: Boolean(p.idle), dnd: Boolean(p.dnd) })),
   }));
-  state.myWeb = Boolean(data.mineWeb);
-  state.myPhones = (data.minePhones || []).filter((p) => p.device && updater.compareVersions(p.version, '0.8.0') >= 0).map((p) => ({ device: p.device, name: p.name, kind: p.kind === 'tv' ? 'tv' : 'phone', offline: Boolean(p.offline), idle: Boolean(p.idle), dnd: Boolean(p.dnd) }));
   const names = store.get('pcNames');
+  state.myWeb = data.mineWeb ? 'online' : data.mineWebClosed ? 'offline' : ''; // your other browsers, as one device
+  state.myPcs = (data.mine || []).map((p) => ({ device: p.device, name: names[p.hostUuid] || p.name, offline: !p.online }));
+  state.myPhones = (data.minePhones || []).filter((p) => p.device && updater.compareVersions(p.version, '0.8.0') >= 0).map((p) => ({ device: p.device, name: p.name, kind: p.kind === 'tv' ? 'tv' : 'phone', offline: Boolean(p.offline), idle: Boolean(p.idle), dnd: Boolean(p.dnd) }));
   // A PC the player has a saved pairing with counts as paired before, even if this list never saw it online
   const savedPaired = new Set((await library.readSavedHosts().catch(() => [])).filter((h) => h.paired).map((h) => String(h.uuid).toUpperCase()));
   const pcs = [];
@@ -2651,7 +2701,7 @@ async function autoPairOne(pc) {
     markFriendPcPaired(pc.uuid);
     return 'paired';
   }
-  const res = await pairWith({ uuid: pc.uuid, name: pc.name, address }, { quiet: true });
+  const res = await pairWithAccountPc({ uuid: pc.uuid, name: pc.name, address }, { quiet: true });
   if (res.ok) {
     reachCache.set(pc.uuid, { at: Date.now(), address, paired: true });
     markFriendPcPaired(pc.uuid);
@@ -2757,13 +2807,22 @@ ipcMain.handle('service:signIn', async () => {
 });
 ipcMain.handle('service:cancelSignIn', () => service.cancelSignIn());
 ipcMain.handle('service:signedIn', () => service.signedIn()); // local only: lets the window open without waiting for the network
-ipcMain.handle('service:signOut', async () => {
+/** Drop everything that ran on this account's sign-in. */
+async function leaveAccount() {
   tunnels.closeAll();
   webplay.stopAll();
   await hub.stop({ bye: true });
-  await service.signOut();
   friendsCache = { at: 0, data: null, error: '' };
   friendAddresses = new Map();
+}
+ipcMain.handle('service:signOut', async () => {
+  await leaveAccount();
+  await service.signOut();
+  friendsCache = { at: 0, data: null, error: '' };
+});
+ipcMain.handle('service:signOutDevice', async (_e, d) => {
+  await service.signOutDevice(d && d.web ? { web: true } : { device: Number(d && d.device) });
+  friendsCache.at = 0;
 });
 ipcMain.handle('service:setUsername', async (_e, name) => {
   const username = await service.setUsername(name);
@@ -2875,16 +2934,10 @@ async function friendPcByUuid(uuid) {
   if (g && g.host.uuid === uuid) {
     return { device: g.host.device, port: g.host.port, name: g.host.name, username: g.host.user || '', guest: { token: guestToken(), link: ensureGuestLink() } };
   }
-  const data = await serviceFriends();
-  for (const f of (data && data.friends) || []) {
-    if (f.status !== 'accepted') continue;
-    const pc = f.pcs.find((p) => p.hostUuid === uuid && p.online && p.hosting);
-    if (pc) return { device: pc.device, port: pc.port, name: pc.name, username: f.username };
-  }
-  return null;
+  return findPc(await serviceFriends(), service.username(), uuid);
 }
 
-/** Open a direct connection to a friend's PC; returns it as a host the Connect tab can use. */
+/** Open a direct connection to a friend's (or your own other) PC; returns it as a host the Connect tab can use. */
 ipcMain.handle('friends:connect', async (_e, uuid) => {
   const pc = await friendPcByUuid(uuid);
   if (!pc || !pc.device) throw new Error('That PC isn’t hosting any more.');
@@ -2948,7 +3001,7 @@ async function joinFriendGame(username, hostUuid, hostName, appName) {
   const target = { uuid: hostUuid, name, address, moonshine: true };
   if (!(await moonlight.listApps(address))) {
     showWindow();
-    const res = await pairWith(target);
+    const res = await pairWithAccountPc(target);
     notifyRenderer('pair:state', null);
     if (!res.ok) throw new Error(res.reason === 'cancelled' ? 'Joining cancelled.' : `Couldn’t pair with ${name}.`);
   }
@@ -3875,6 +3928,12 @@ app.whenReady().then(() => {
     else if (msg.type === 'call-taken') calls.onStopRinging(msg, false);
     else if (msg.type === 'call-over') calls.onStopRinging(msg, true);
     else if (msg.type === 'web-start') webplay.onStart(msg);
+    else if (msg.type === 'device-removed' && msg.name) store.set('removedDevices', [...new Set([...store.get('removedDevices'), String(msg.name).slice(0, 64)])]);
+  });
+  service.events.on('signed-out', () => {
+    leaveAccount().catch(() => {});
+    notifyRenderer('app:toast', 'This PC was signed out of Moonshine from another device.');
+    notifyRenderer('friends:changed');
   });
   // Asleep, this PC can't be streamed from: show it offline now, and back online on waking
   powerMonitor.on('suspend', () => { hub.stop({ bye: true }); });
