@@ -14,7 +14,6 @@ const store = require('./lib/store');
 const apollo = require('./lib/apollo');
 const moonlight = require('./lib/moonlight');
 const library = require('./lib/library');
-const beta = require('./lib/beta');
 const wol = require('./lib/wol');
 const gameDetect = require('./lib/game-detect');
 const discord = require('./lib/discord-presence');
@@ -290,7 +289,7 @@ async function promptForOffer(offer) {
       }
       // A phone or PC on your own account is yours: it streams without asking each time
       const ownDevice = isOwnAddress(offer.address);
-      await setUpNewDevice(added, ownDevice ? { require_approval: false, perm: NEW_DEVICE_PERMS.full >>> 0 }
+      await setUpNewDevice(added, ownDevice ? { require_approval: false, perm: OWN_DEVICE_PERMS }
         : choice.checked || asGuest ? { require_approval: false } : {});
       if (!asGuest) await replaceStaleDevice(added, friend || (device && device.user)).catch(() => {});
       await limitFriendDevices().catch(() => {});
@@ -325,8 +324,7 @@ async function promptForPin(request) {
     const friendUser = (tunnels.friendForSource(request.address) || {}).username || friendAddresses.get(request.address);
     const owner = friendUser || (device && device.user);
     rememberUser(added.uuid, owner);
-    // Your own devices get everything; the PIN way still asks before each stream
-    await setUpNewDevice(added, isOwnAddress(request.address) ? { perm: NEW_DEVICE_PERMS.full >>> 0 } : {}).catch(() => {});
+    await setUpNewDevice(added, isOwnAddress(request.address) ? { require_approval: false, perm: OWN_DEVICE_PERMS } : {}).catch(() => {});
     await replaceStaleDevice(added, owner).catch(() => {});
     await limitFriendDevices().catch(() => {});
     notifyRenderer('app:toast', `Paired with ${added.name}. It will ask before each stream.`);
@@ -355,9 +353,28 @@ async function claimOwnDevice(request) {
   const client = (await apollo.listClients()).find((c) => c.uuid === request.uuid);
   if (!client) return false;
   rememberUser(client.uuid, service.username());
-  await apollo.updateClient(client, { require_approval: false, perm: NEW_DEVICE_PERMS.full >>> 0, only_app: '' });
+  await apollo.updateClient(client, { require_approval: false, perm: OWN_DEVICE_PERMS, only_app: '' });
   notifyRenderer('host:changed');
   return true;
+}
+
+const ownFixed = new Map(); // device uuid -> how it stood when it was last put right (so a change the host won't keep isn't tried forever)
+
+/**
+ * Your own devices always have everything and never ask; there is no setting for it. This puts right any that don't: one
+ * paired long ago, or one that took over an old entry's settings. Limits of a running party or shared window, and a
+ * change made for one stream on its guest card, stay until those end.
+ */
+async function fullAccessForOwnDevices(clients) {
+  if (isHostingOff()) return; // everyone asks then (see enforcePause); your own devices are let in by promptForStream
+  for (const c of clients) {
+    if (!isOwnDevice(c.uuid) || lentOut(c.uuid) || c.uuid in (store.get('sessionPerm') || {})) continue;
+    if ((c.perm & OWN_DEVICE_PERMS) >>> 0 === OWN_DEVICE_PERMS && !c.require_approval && !c.only_app) continue;
+    const now = `${c.perm}|${c.require_approval}|${c.only_app || ''}`;
+    if (ownFixed.get(c.uuid) === now) continue;
+    ownFixed.set(c.uuid, now);
+    await apollo.updateClient(c, { perm: (c.perm | OWN_DEVICE_PERMS) >>> 0, require_approval: false, only_app: '' }).catch(() => ownFixed.delete(c.uuid));
+  }
 }
 
 async function promptForStream(request) {
@@ -832,13 +849,14 @@ async function joinInvite(inv) {
 // set chosen in the Devices list, however it paired; devices paired before keep theirs.
 
 const P = { list: 1 << 24, view: 1 << 25, launch: 1 << 26, controller: 1 << 8, touch: 1 << 9, pen: 1 << 10,
-  mouse: 1 << 11, keyboard: 1 << 12, clipboardSet: 1 << 16, clipboardRead: 1 << 17 };
+  mouse: 1 << 11, keyboard: 1 << 12, clipboardSet: 1 << 16, clipboardRead: 1 << 17, serverCommands: 1 << 20 };
 const NEW_DEVICE_PERMS = {
   controller: P.list | P.view | P.launch | P.controller,
   full: P.list | P.view | P.launch | P.controller | P.touch | P.pen | P.mouse | P.keyboard
     | P.clipboardSet | P.clipboardRead,
   watch: P.list | P.view,
 };
+const OWN_DEVICE_PERMS = (NEW_DEVICE_PERMS.full | P.serverCommands) >>> 0; // your own devices: everything
 
 function newDevicePerm() {
   return (NEW_DEVICE_PERMS[store.get('newDevicePerm')] ?? NEW_DEVICE_PERMS.controller) >>> 0;
@@ -868,7 +886,7 @@ async function replaceStaleDevice(added, user) {
   if (!stale.length) return;
   const old = stale[0];
   const settings = Object.fromEntries(['perm', 'display_mode', 'do', 'undo', 'require_approval', 'always_use_virtual_display',
-    'allow_client_commands', 'enable_legacy_ordering', 'only_app'].filter((k) => old[k] !== undefined).map((k) => [k, old[k]]));
+    'enable_legacy_ordering', 'only_app'].filter((k) => old[k] !== undefined).map((k) => [k, old[k]]));
   await apollo.updateClient(added, settings);
   Object.assign(added, settings);
   for (const c of stale) {
@@ -992,8 +1010,6 @@ ipcMain.handle('host:setNewDevicePerm', (_e, preset) => {
   if (!NEW_DEVICE_PERMS[preset]) throw new Error('Unknown permission set.');
   store.set('newDevicePerm', preset);
 });
-ipcMain.handle('beta:list', () => beta.list());
-ipcMain.handle('beta:set', (_e, id, on) => { beta.set(String(id), on); return beta.list(); });
 // Voice settings (Settings › Voice): microphone, speaker, noise suppression, the mute key and the stream button
 ipcMain.handle('call:getSettings', () => ({
   mic: store.get('callMic'), speaker: store.get('callSpeaker'), noise: store.get('callNoise') !== false,
@@ -1064,11 +1080,11 @@ async function noticeLeave(uuid) {
   if (store.get('joinNotice') === false) return;
   const who = ((store.get('pairedDevices')[uuid] || {}).user || '').replace(/@.*$/, '');
   const name = guestNames.get(uuid);
-  const device = (who && renamedGuestPc(who, name)) || name; // nicknames everywhere: the name you gave their PC, and the friend's nickname
+  const device = (who && renamedGuestPc(who, name)) || name || ''; // nicknames everywhere: the friend's, and the name you gave their PC
   await prompts.ask({
     key: `left:${uuid}:${Date.now()}`,
-    title: `${device || 'A device'} left your stream`,
-    details: [who ? `${friendLabel(who)}’s device` : ''],
+    title: `${who ? friendLabel(who) : device || 'A device'} left your stream`,
+    details: [who ? device : ''],
     accept: 'Dismiss',
     sound: noticeSound(),
     reverseSound: true,
@@ -1197,10 +1213,13 @@ async function watchGuests() {
       const clients = await apollo.listClients();
       await setUpUnknownDevices(clients);
       await unpairRemoved(clients);
+      // The host can run commands saved for a device when it connects. Moonshine doesn't use that: saving a device turns it off
+      for (const c of clients) if (c.allow_client_commands) await apollo.updateClient(c, {}).catch(() => {});
       // Left over from a Moonshine that closed or crashed while a window was shared or a party was open
       if (!invShare) await restoreInvitedDevices();
       await arcade.cleanUp();
       if (isHostingOff()) await enforcePause(clients);
+      await fullAccessForOwnDevices(clients);
       const apps = await apollo.getApps().catch(() => null);
       const current = apps && (apps.apps || []).find((a) => a.uuid && a.uuid === apps.current_app);
       // While someone streams, the real game beats the app's name ("Desktop"); only looked at when it's shared
@@ -1438,7 +1457,7 @@ ipcMain.handle('host:processes', () => new Promise((resolve) => {
 // ---- IPC: Devices ------------------------------------------------------------
 
 const CLIENT_SETTINGS = ['name', 'perm', 'display_mode', 'require_approval', 'always_use_virtual_display',
-  'allow_client_commands', 'enable_legacy_ordering', 'only_app'];
+  'enable_legacy_ordering', 'only_app'];
 
 ipcMain.handle('host:clients', async () => {
   const users = store.get('pairedDevices');
@@ -1501,7 +1520,7 @@ ipcMain.handle('host:updateClient', async (_e, uuid, changes, session = false) =
     if (changes.user) users[uuid] = { ...users[uuid], user: changes.user.slice(0, 40) };
     else delete users[uuid];
     store.set('pairedDevices', users);
-    if (isOwnDevice(uuid) && allowed.perm === undefined) allowed.perm = NEW_DEVICE_PERMS.full >>> 0; // your own devices get everything
+    if (isOwnDevice(uuid) && allowed.perm === undefined) allowed.perm = OWN_DEVICE_PERMS;
   }
   if (Object.keys(allowed).length) await apollo.updateClient(client, allowed);
 
@@ -1659,8 +1678,7 @@ async function buildDiagnostics() {
   push('Direct connections', `${td.outgoing} open (${td.outgoingRelayed} relayed), ${td.outgoingConnecting} connecting, ${td.incoming} incoming`);
 
   const ss = streamSettings.get();
-  push('Beta features on', beta.list().filter((f) => f.on).map((f) => f.id).join(', ') || 'none');
-  push('Stream settings', `${ss.resolution || 'default'} resolution, ${ss.fps || 'default'} fps, codec ${ss.videoCodec}, virtual display ${ss.virtualDisplay ? 'on' : 'off'}`);
+  push('Stream settings', `${ss.resolution || 'default'} resolution, ${ss.fps || 'default'} fps, codec ${ss.videoCodec}, auto-tuned quality ${ss.autoQuality ? 'on' : 'off'}, virtual display ${ss.virtualDisplay ? 'on' : 'off'}`);
 
   const upd = updater.getState();
   push('Updates', `checks ${store.get('updateEvery') || 'day'}, last check: ${upd.status}`);
@@ -2012,7 +2030,8 @@ function playerLogStart(host, appName) {
 
 function playerLogAdd(chunk) {
   for (const line of String(chunk).split(/\r?\n/)) {
-    if (!line.trim() || /MOONSHINE_DROPPED/.test(line)) continue;
+    // (the video decoder's chatter would push out the lines that matter)
+    if (!line.trim() || /MOONSHINE_DROPPED|FFmpeg: \[(hevc|h264|av1) @|^[\s\d]+$/.test(line)) continue;
     playerLog.lines.push(redact(line));
   }
   if (playerLog.lines.length > PLAYER_LOG_LINES) playerLog.lines.splice(0, playerLog.lines.length - PLAYER_LOG_LINES);
@@ -2238,6 +2257,7 @@ async function startStream(host, appName, { resumed = false } = {}) {
   }
 
   let errorOutput = '';
+  let slowStart = false; // the PC took the stream, but its answer never came
   streamVolumeKey = volumeKey(host);
   writeVolumeFile(volumeFor(streamVolumeKey));
   const reconnects = streamSettings.get().autoReconnect !== false;
@@ -2283,6 +2303,13 @@ async function startStream(host, appName, { resumed = false } = {}) {
     else if (chunk.includes('MOONSHINE_CAPTURE')) streamButton.setOpen(false);
     errorOutput = (errorOutput + chunk).slice(-4000); // only the end is needed, for the error message
     playerLogAdd(chunk);
+    // A PC's first stream after Moonshine opens there can be slow to start, and the answer can get lost: the player
+    // then gives up (10060 = timed out). Try once more instead of showing its error; it works once the PC is ready.
+    if (!slowStart && !resumed && reconnects && !endedByUser && /RTSP .+ request failed: 10060/.test(errorOutput)) {
+      slowStart = true;
+      playerLogAdd('Starting timed out: trying once more');
+      streamProcess.kill();
+    }
   });
   if (streamProcess.stdout) streamProcess.stdout.on('data', playerLogAdd);
   streamProcess.on('exit', (code) => {
@@ -2312,8 +2339,8 @@ async function startStream(host, appName, { resumed = false } = {}) {
     const lastLine = errorOutput.trim().split(/\r?\n/).filter((l) => !/MOONSHINE_DROPPED/.test(l)).pop();
     if (Date.now() - startedAt >= STEADY_MS) reconnectTries = 0; // it was working: a fresh set of tries
     // Dropped, or a try to get it back that didn't start: try (again), unless the user ended it
-    if (reconnects && !endedByUser && (dropped || crashed || (resumed && code))) {
-      scheduleReconnect(requested, appName, dropped || crashed ? '' : lastLine);
+    if (reconnects && !endedByUser && (dropped || crashed || slowStart || (resumed && code))) {
+      scheduleReconnect(requested, appName, dropped || crashed || slowStart ? '' : lastLine);
       return;
     }
     stopReconnecting();
@@ -2618,6 +2645,8 @@ async function accountFriends(fresh = false) {
         moonshine: true,
         saved: false,
         online: pc.online && pc.hosting,
+        notHosting: Boolean(pc.online && !pc.hosting), // on, with Moonshine open, but not taking streams
+        dnd: Boolean(pc.dnd),
         reachable: Boolean(reach.address),
         kind: reach.address ? connectionKind(reach.address, pc.hostUuid) : '',
         ms: reach.address ? msBucket(reach.ms) : 0,
@@ -2629,6 +2658,7 @@ async function accountFriends(fresh = false) {
         guests: pc.guests,
         game: pc.game || '',
         version: pc.version || '',
+        virtualDisplay: Boolean(streamSettings.getFor({ uuid: pc.hostUuid }).virtualDisplay),
         everPaired: Boolean(store.get('friendPcsPaired')[pc.hostUuid]) || savedPaired.has(String(pc.hostUuid).toUpperCase()),
         pairing: (autoPairs.get(pc.hostUuid) || {}).state === 'pairing',
       });

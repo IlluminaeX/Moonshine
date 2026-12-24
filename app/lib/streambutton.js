@@ -62,10 +62,28 @@ function bounds() {
 }
 
 let wantShown = false;
+let tucked = false; // shown once, now cut down to nothing (see setShown)
+let shape = []; // the moon, and its panel while that is open: the parts of the window that show and take clicks
+const NO_SHAPE = [{ x: 0, y: 0, width: 1, height: 1 }]; // one see-through pixel (an empty shape would mean the whole window)
+
+/**
+ * Shows the button or puts it away. Once shown the window is never really hidden: after a hide and a show, Windows no longer
+ * passes clicks to the page inside it, so the panel opened but its buttons did nothing. Its shape is cut to nothing instead.
+ */
+function setShown(on) {
+  if (!win.isVisible()) {
+    if (on && !win.webContents.isLoading()) win.showInactive();
+    return;
+  }
+  if (tucked === !on) return;
+  tucked = !on;
+  win.setShape(tucked ? NO_SHAPE : shape);
+}
 
 function create() {
   area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
   expanded = false;
+  tucked = false;
   win = new BrowserWindow({
     ...bounds(),
     frame: false,
@@ -83,7 +101,8 @@ function create() {
   });
   // Only the moon and its panel take clicks: the window's shape is just those (the page sends the panel's), so the rest of it
   // lets the stream underneath get every click. (Passing clicks through by watching the mouse did not work while the player held the mouse.)
-  win.setShape([{ x: WIN_W / 2 - SIZE / 2, y: WIN_H / 2 - SIZE / 2, width: SIZE, height: SIZE }]);
+  shape = [{ x: WIN_W / 2 - SIZE / 2, y: WIN_H / 2 - SIZE / 2, width: SIZE, height: SIZE }];
+  win.setShape(shape);
   win.setAlwaysOnTop(true, 'screen-saver');
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   win.on('closed', () => { win = null; lastSent = ''; });
@@ -122,7 +141,7 @@ function tick() {
   const streaming = deps.isStreaming();
   if (!streaming) { playerRect = null; playerFront = false; pinned = false; hidden = false; peek = false; }
   const on = streaming ? (shown() || peek) && playerFront : Boolean(deps.calls.view() && deps.mainHidden());
-  // While streaming the window stays loaded but hidden, so the panel is already filled in when it is shown again
+  // While streaming the window stays loaded but out of sight, so the panel is already filled in when it is shown again
   if (!on && !(streaming && playerRect)) {
     if (win && !win.isDestroyed()) win.destroy();
     win = null;
@@ -135,13 +154,11 @@ function tick() {
   if (!win) create();
   if (win && !win.isDestroyed()) {
     if (!on) expanded = false;
-    if (!on) {
-      if (win.isVisible()) win.hide();
-    } else {
+    if (on) {
       if (!dragFrom) win.setBounds(bounds()); // (while it is dragged the drag decides where it is)
       win.setAlwaysOnTop(true, 'screen-saver'); // a full-screen stream can pull itself back to the front (moveTop() could minimise it)
-      if (!win.isVisible() && !win.webContents.isLoading()) win.showInactive();
     }
+    setShown(on);
     const text = JSON.stringify(snapshot());
     if (text !== lastSent && !win.webContents.isLoading()) {
       lastSent = text;
@@ -167,7 +184,9 @@ ipcMain.handle('streambutton:shape', (event, rects) => {
   if (!mine(event) || !Array.isArray(rects)) return;
   const clean = rects.slice(0, 4).map((r) => ({ x: Math.round(Number(r.x)), y: Math.round(Number(r.y)), width: Math.round(Number(r.width)), height: Math.round(Number(r.height)) }))
     .filter((r) => [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width > 0 && r.height > 0);
-  if (clean.length) win.setShape(clean);
+  if (!clean.length) return;
+  shape = clean;
+  if (!tucked) win.setShape(shape);
 });
 ipcMain.handle('streambutton:drag', (event, dx, dy) => {
   if (!mine(event)) return;

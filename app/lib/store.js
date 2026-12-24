@@ -71,7 +71,6 @@ const defaults = {
   guestInvite: null, // the invite this PC joined as a guest: { invite, host: { device, uuid, port, name, user } } (its login is a secret)
   friendPcsPaired: {}, // friends' host uuids this PC has paired with (to tell, while they're off)
   streamSettings: {},
-  beta: {}, // beta feature id -> on (lib/beta.js)
   hostMacs: {}, // host uuid -> network (MAC) address, learned while the PC was on this network, to wake it later
   hostStreamSettings: {}, // host uuid (or address) -> { name, values: the stream settings that PC overrides }
   startAtLogin: false,

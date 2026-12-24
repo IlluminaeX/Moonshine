@@ -67,10 +67,6 @@ contextBridge.exposeInMainWorld('moonshine', {
     onPairState: listen('pair:state'),
     onStreamState: listen('stream:state'),
   },
-  beta: {
-    list: invoke('beta:list'),
-    set: invoke('beta:set'),
-  },
   notifications: {
     get: invoke('notify:get'),
     set: invoke('notify:set'),

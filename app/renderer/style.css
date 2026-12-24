@@ -912,6 +912,7 @@ body.prompt.compact .actions button { padding: 5px 12px; font-size: 12px; }
   animation: pop-in 0.3s var(--ease);
 }
 .friend.away { opacity: 0.6; }
+.friend:not(.away) .friend-pc.off .friend-pc-text { opacity: 0.55; } /* one device that is off; its Wake button stays bright */
 .friend.mine { outline: 1.5px dashed rgb(236 90 118 / 0.4); outline-offset: -5px; } /* your own card: where your own devices are, and where files are dropped to send them */
 .friend-head { display: flex; align-items: center; gap: 12px; }
 .friend .avatar {
@@ -1108,12 +1109,6 @@ button.friend-pc-name:hover { background: none; color: var(--accent-bright); tex
 #settings-form label.check:has(input:disabled), #settings-form label:has(select:disabled) { opacity: 0.4; }
 
 /* The "Can I connect directly?" answer */
-
-/* Beta tab */
-.beta-list { display: flex; flex-direction: column; gap: 14px; }
-.beta-item .hint { margin: 4px 0 0 26px; font-size: 12.5px; }
-.beta-name { font-weight: 500; display: flex; align-items: center; gap: 8px; }
-.beta-pill { font-size: 10.5px; padding: 0 7px; line-height: 16px; border-radius: 999px; color: #f0c47d; border: 1px solid rgb(240 196 125 / 0.35); background: rgb(240 196 125 / 0.08); font-weight: 500; }
 
 /* Sending files: drop target, and the transfers panel */
 .dropping { outline: 2px dashed var(--accent); outline-offset: -4px; border-radius: 12px; }
@@ -1357,10 +1352,12 @@ body:has(.stream-banner:not(.hidden)) main { padding-top: 76px; }
 .icon-svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .icon-button .unread-count { position: absolute; top: -6px; right: -6px; margin: 0; min-width: 17px; line-height: 17px; font-size: 10.5px; }
 .friend-actions { justify-content: center; margin-left: 0; margin-right: 0; }
-.friend-pc { flex-wrap: wrap; row-gap: 8px; justify-content: center; }
+.friend-pc { flex-wrap: wrap; gap: 8px 6px; justify-content: center; }
 /* The name takes the whole first line, centred (long names never push a button around); the buttons sit together on the line below */
 .friend-pc-text { flex: 1 1 calc(100% - 26px); text-align: center; padding-right: 18px; }
 /* The play button on a PC row matches the buttons beside it */
+/* A switch that is on (virtual display) */
+.friend-pc .icon-button.on { color: var(--accent-bright); border-color: var(--accent-bright); background: rgb(196 40 71 / 0.18); }
 /* Send file beside the name and status of your own devices; the padding keeps the name centred */
 .friend-pc.with-send .friend-pc-text { flex-basis: calc(100% - 70px); padding: 0 0 0 24px; }
 .friend-pc .icon-button { width: 32px; height: 32px; padding: 0; border-radius: 9px; }

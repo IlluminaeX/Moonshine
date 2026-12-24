@@ -2,6 +2,23 @@
   "_about": "Shown once after updating, by the PC app (main.js) and the Android app (WhatsNew.java). Newest version first. Plain words, one short line per bullet.",
   "versions": [
     {
+      "version": "0.9.7.10",
+      "new": [
+        "Virtual display is now a switch right beside play on every PC, on the PC app, web page, phone and TV. It’s remembered for each PC.",
+        "Auto-tuned quality is out of Beta: it’s on by default in the streaming settings, and now works on the phone and TV too."
+      ],
+      "fixes": [
+        "The buttons in the stream overlay work again after you switch to another app and back.",
+        "A slow first connection to a PC is tried once more by itself instead of ending in an error, and the connection recovers faster from lost data.",
+        "The message when someone leaves your stream shows their nickname and device name.",
+        "Play on the phone and TV now follows your virtual display setting. It used to ignore it.",
+        "A person’s card is greyed out only when all of their devices are offline. Otherwise only the devices that are off are grey.",
+        "A PC that is on but not sharing says so instead of showing as Offline.",
+        "Your own devices always have full access to your PCs and never have to ask, so their permission settings are gone.",
+        "Devices can no longer have their own commands that run on your PC when they connect. It’s turned off for every device."
+      ]
+    },
+    {
       "version": "0.9.7.9",
       "new": [
         "Sign out your own devices from any other one, for example a lost phone. The device disappears for everyone, and your PCs stop letting it in. Signing out on a device itself does the same.",

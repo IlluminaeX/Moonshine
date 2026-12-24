@@ -80,7 +80,6 @@ document.addEventListener('click', (e) => {
 const tabLoaders = {
   friends: () => { showHostList(); loadFriends(true); loadHost(true); },
   arcade: () => loadArcade(),
-  beta: () => loadBeta(),
   settings: () => showSettingsPane(settingsPane),
 };
 
@@ -882,7 +881,7 @@ document.querySelectorAll('[data-add-cmd]').forEach((b) => b.addEventListener('c
 let apolloApps = { apps: [], current_app: '' };
 let editingApp = null;
 const appForm = $('#app-form');
-const APP_CHECKS = ['virtual-display', 'elevated', 'auto-detach', 'wait-all', 'terminate-on-pause', 'allow-client-commands',
+const APP_CHECKS = ['virtual-display', 'elevated', 'auto-detach', 'wait-all', 'terminate-on-pause',
   'use-app-identity', 'per-client-app-identity', 'exclude-global-prep-cmd', 'exclude-global-state-cmd'];
 const NEW_APP = {
   name: '', cmd: '', 'working-dir': '', 'image-path': '', detached: [], 'prep-cmd': [], 'state-cmd': [], 'exit-timeout': 5,
@@ -1529,6 +1528,7 @@ function versionBadge(list, mine) {
 
 function friendPcStatus(pc) {
   if (pc.guest) return { dot: 'online', text: `Invited${pc.hostUser ? ` by ${pc.hostUser}` : ''} · you can play on this PC until you leave`, title: 'This PC was shared with you by an invite link. It ends when you leave or they end it.' };
+  if (pc.notHosting) return { dot: 'busy', text: pc.dnd ? 'Do not disturb' : 'Online · not sharing right now' };
   if (!pc.online) return pc.account && !pc.everPaired
     ? { dot: '', text: 'Offline · pairs by itself once it’s on', title: 'Moonshine pairs with your own and your friends’ PCs automatically the first time it sees it online. Nobody has to type a PIN.' }
     : { dot: '', text: 'Offline' };
@@ -1553,7 +1553,7 @@ function friendDeviceRow(target) {
     if (paths.length) target.sendPaths(paths);
   });
   const send = iconButton('send', `Send a file to ${target.name}. They get to say yes or no first.`, () => pick.click());
-  const row = el('div', { className: `friend-pc${target.offline ? '' : ' with-send'}` },
+  const row = el('div', { className: `${deviceRowClass(target.offline)}${target.offline ? '' : ' with-send'}` },
     el('span', { className: deviceDot(target) }),
     el('div', { className: 'friend-pc-text' },
       el('div', { className: 'friend-pc-name static', textContent: target.name }),
@@ -1564,7 +1564,7 @@ function friendDeviceRow(target) {
 }
 
 /** Moonshine in a browser: one row however many browsers are signed in. */
-const webDeviceRow = (offline) => dotByName(el('div', { className: 'friend-pc' },
+const webDeviceRow = (offline) => dotByName(el('div', { className: deviceRowClass(offline) },
   el('span', { className: deviceDot({ offline }) }),
   el('div', { className: 'friend-pc-text' },
     el('div', { className: 'friend-pc-name static', textContent: 'Web' }),
@@ -1589,7 +1589,7 @@ async function busyIcon(button, fn) {
 const friendPcRow = (pc) => dotByName(buildFriendPcRow(pc));
 function buildFriendPcRow(pc) {
   const status = friendPcStatus(pc);
-  const row = el('div', { className: 'friend-pc' },
+  const row = el('div', { className: deviceRowClass(!pc.online && !pc.notHosting && !pc.guest) },
     el('span', { className: `dot ${status.dot}` }),
     el('div', { className: 'friend-pc-text' },
       friendPcName(pc),
@@ -1720,7 +1720,14 @@ function buildFriendPcRow(pc) {
       row.append(b);
     }
   }
-  if (play && !pc.guest) row.append(play); // a guest invite is for one app, not the screen
+  if (play && !pc.guest) { // a guest invite is for one app, not the screen
+    row.append(virtualDisplayButton(pc.name, Boolean(pc.virtualDisplay), async (on) => {
+      // The same choice as in Settings › Streaming for this PC; matching the default needs no setting of its own
+      const { settings } = await window.moonshine.settings.get();
+      if (on === Boolean(settings.virtualDisplay)) await window.moonshine.settings.resetForHost(pc.uuid, 'virtualDisplay');
+      else await window.moonshine.settings.setForHost(pc.uuid, pc.name, { virtualDisplay: on });
+    }, toast), play);
+  }
   if (pc.guest) {
     const leave = el('button', { className: 'secondary', textContent: 'Leave' });
     leave.title = 'Give up this invite. The link can’t be used again.';
@@ -2025,7 +2032,7 @@ function renderFriends({ me, tailscale, pcs, alerts, shareGame, discordStatus, v
     // Every device the person has shows in one list: PCs first, then phones and TVs
     const rows = [...list.map(friendPcRow), ...phoneTargets.map(friendDeviceRow)];
     if (key === 'me' ? service && service.myWeb : isAccount && account.web) rows.push(webDeviceRow(key === 'me' && service.myWeb === 'offline'));
-    const card = el('div', { className: `friend${online || (account && account.online) ? '' : ' away'}${key === 'me' ? ' mine' : ''}` },
+    const card = el('div', { className: `friend${cardAway(online || (account && account.online), rows) ? ' away' : ''}${key === 'me' ? ' mine' : ''}` },
       head,
       ...(actions.children.length ? [actions] : []),
       rows.length
@@ -2198,27 +2205,6 @@ $('#refresh-friends').addEventListener('click', (e) => busy(e.target, 'Refreshin
   friendsFullAt = 0;
   await loadFriends(false, true);
 }));
-
-// ---- Beta features ----------------------------------------------------------------
-
-async function loadBeta() {
-  const features = await window.moonshine.beta.list();
-  $('#beta-list').replaceChildren(...features.map((f) => {
-    const box = el('input', { type: 'checkbox', checked: f.on });
-    box.addEventListener('change', async () => {
-      try {
-        await window.moonshine.beta.set(f.id, box.checked);
-        toast(box.checked ? `${f.name} is on. It applies to your next stream.` : `${f.name} is off.`);
-      } catch (err) {
-        box.checked = !box.checked;
-        toast(err.message);
-      }
-    });
-    return el('div', { className: 'beta-item' },
-      el('label', { className: 'check beta-name' }, box, el('span', { textContent: f.name }), el('span', { className: 'beta-pill', textContent: 'Beta' })),
-      el('p', { className: 'hint', textContent: f.description }));
-  }));
-}
 
 // ---- Stream settings -------------------------------------------------------------
 
@@ -2408,7 +2394,6 @@ async function updateGroup(g, change, message) {
 
 function groupDetails(g, person) {
   const first = g.devices[0];
-  const own = g.devices.every((c) => c.own);
   // `some`: only part of the person's devices have it on. The box shows a dash, and a click sets it for all of them.
   const box = (checked, onChange, label, title, some = false) => {
     const input = el('input', { type: 'checkbox', checked });
@@ -2449,13 +2434,12 @@ function groupDetails(g, person) {
       return false;
     }
   };
-  // Your own devices always can; people without an account name can't be told apart, so they only get the whole PC
-  const apps = own || !g.user ? null : el('div', { className: 'perm-group' }, el('h3', { textContent: 'Apps' }),
+  // People without an account name can't be told apart, so they only get the whole PC
+  const apps = !g.user ? null : el('div', { className: 'perm-group' }, el('h3', { textContent: 'Apps' }),
     box(Boolean(first.launchApps), setLaunch, 'Allow launching apps', 'On: they can start any app in your Applications list. Off: they can only press play to join your whole PC.'));
   const files = el('div', { className: 'perm-group' }, el('h3', { textContent: 'Files' }),
-    own ? el('div', { className: 'hint', textContent: 'Your own devices can always send and receive files, with no asking.' })
-      : g.user ? box(Boolean(first.fileBypass), setBypass, 'Bypass file restrictions', BYPASS_TIP)
-        : el('div', { className: 'hint', textContent: 'This device is asked before each file it sends.' }));
+    g.user ? box(Boolean(first.fileBypass), setBypass, 'Bypass file restrictions', BYPASS_TIP)
+      : el('div', { className: 'hint', textContent: 'This device is asked before each file it sends.' }));
 
   const name = el('input', { value: first.name, maxLength: 60 });
   const rename = el('button', { className: 'secondary', textContent: 'Rename' });
@@ -2465,7 +2449,7 @@ function groupDetails(g, person) {
     if (await updateGroup(g, () => ({ name: value }), 'Renamed.')) loadClients();
   }));
 
-  // A device paired by hand has no owner, so it can't group with its person's other devices: let it be assigned
+  // A device with no Moonshine account has no owner, so it can't group with its person's other devices: let it be assigned
   const belongs = el('select', {}, el('option', { value: '', textContent: 'Nobody in particular' }));
   const me = lastFriendsService && lastFriendsService.username;
   if (me) belongs.append(el('option', { value: me, textContent: `Me (${me})` }));
@@ -2479,8 +2463,7 @@ function groupDetails(g, person) {
     ...(g.user ? [] : [el('div', { className: 'detail-row' }, el('span', { className: 'detail-label', textContent: 'Belongs to' }), belongs)]),
     el('div', { className: 'perm-grid' }, ...groups, ...(apps ? [apps] : []), files),
     el('div', { className: 'perm-group' },
-      option('always_use_virtual_display', 'Always give their devices their own virtual display'),
-      option('allow_client_commands', 'Run their devices’ own commands when they connect')));
+      option('always_use_virtual_display', 'Always give their devices their own virtual display')));
 }
 
 let clientsPerson = ''; // the person whose settings the open window shows (their username, lower case), or '' for the list
@@ -2518,25 +2501,29 @@ function fillAccountDevices() {
   }));
 }
 
-/** The Devices window for one person (their username), or for you: your own devices, and any not tied to someone. */
+/**
+ * The Devices window for one person (their username), or for you: the devices on your account (they always have full access,
+ * so there is nothing to set), and below them any paired device that is neither yours nor a friend's, only when there is one.
+ */
 function openClientsDialog(key, title, pcs = []) {
   fillClientsPcs(pcs);
   $('#clients-account').classList.toggle('hidden', key !== 'me');
   if (key === 'me') fillAccountDevices();
   const friends = new Set(((lastFriendsService && lastFriendsService.friends) || []).map((f) => f.username.toLowerCase()));
-  const me = String((lastFriendsService && lastFriendsService.username) || '').toLowerCase();
   clientsPerson = '';
   if (key === 'me') {
-    clientsFilter = (g) => !g.user || g.key === me || !friends.has(g.key);
-    clientsEmpty = 'No devices are paired with this PC yet.';
-    $('#clients-hint').textContent = 'Your own devices never ask before sending or receiving files. A device you paired by hand isn’t tied to anyone: open Manage and choose who it belongs to.';
+    clientsFilter = (g) => !friends.has(g.key) && !g.devices.every((c) => c.own);
+    clientsEmpty = ''; // the whole part is hidden then
+    $('#clients-hint').textContent = 'These aren’t on your account or a friend’s. Remove any you don’t know. If one is yours or a friend’s, open Manage and choose who it belongs to.';
   } else {
     const wanted = key.toLowerCase();
     clientsPerson = wanted;
-    clientsFilter = (g) => g.key === wanted; // devices paired by hand are listed in your own Devices window, where they can be given to someone
+    clientsFilter = (g) => g.key === wanted; // devices that belong to nobody are listed in your own Devices window, where they can be given to someone
     clientsEmpty = `${title} hasn’t paired any device with this PC yet.`;
     $('#clients-hint').textContent = 'With “Ask before streaming” on, you get a popup to allow each stream. Remove them to revoke access completely.';
   }
+  $('#clients-others').classList.toggle('hidden', key !== 'me');
+  $('#clients-part').classList.toggle('hidden', key === 'me'); // until there is something to show
   $('#clients-title').textContent = key === 'me' ? title : `${title} on this PC`;
   clientsSnapshot = null;
   $('#clients').replaceChildren(el('div', { className: 'empty', textContent: serviceRunning ? 'Loading…' : 'Starting the host…' }));
@@ -2567,6 +2554,7 @@ async function loadClients(known) {
   }
   clientsSnapshot = clientsKey(clients);
   const groups = groupClients(clients).filter(clientsFilter);
+  $('#clients-part').classList.toggle('hidden', !groups.length && !clientsEmpty);
   if (!groups.length) {
     $('#clients').replaceChildren(el('div', { className: 'empty', textContent: clientsEmpty }));
     return;
@@ -2629,8 +2617,7 @@ async function loadClients(known) {
         ...(buttons.length > 1 ? [el('div', { className: 'item' }, el('div', { className: 'grow' }), ...buttons.slice(1))] : []),
         details);
     }
-    const own = g.devices.every((c) => c.own);
-    const status = [g.user ? g.devices.map((c) => c.name).join(', ') : '', own ? 'Your devices' : '', live.length ? 'Streaming now' : ''].filter(Boolean).join(' · ');
+    const status = [g.user ? g.devices.map((c) => c.name).join(', ') : '', live.length ? 'Streaming now' : ''].filter(Boolean).join(' · ');
     return el('div', { className: 'device' },
       el('div', { className: 'item' },
         el('div', { className: 'grow' },

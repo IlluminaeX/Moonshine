@@ -64,6 +64,24 @@ test('a tunnel carries TCP, survives a network check and closes when nobody answ
   assert.strictEqual(reason, 'peer-gone');
 });
 
+test('an answer lost while the connection stalls arrives soon after it is back', async (t) => {
+  const server = net.createServer((s) => s.pipe(s)).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { client, host } = await pair(server.address().port);
+  t.after(() => { client.close(); host.close(); server.close(); });
+  const offset = await client.listen('127.0.0.1', server.address().port, 1000);
+  host.rto = 3000; // as after a busy moment on that PC
+  host.dropRate = 1;
+  const socket = net.connect(server.address().port + offset, '127.0.0.1');
+  t.after(() => socket.destroy());
+  socket.write('hello');
+  await new Promise((r) => setTimeout(r, 3500));
+  host.dropRate = 0;
+  const back = Date.now();
+  await once(socket, 'data');
+  assert.ok(Date.now() - back < 1500, `took ${Date.now() - back} ms`);
+});
+
 test('an unanswered control connection is reported', async (t) => {
   const { client, host } = await pair(1); // nothing listens on port 11
   t.after(() => { client.close(); host.close(); });

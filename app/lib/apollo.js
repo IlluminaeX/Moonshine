@@ -245,7 +245,7 @@ async function updateClient(client, changes) {
     undo: c.undo,
     perm: c.perm,
     enable_legacy_ordering: c.enable_legacy_ordering,
-    allow_client_commands: c.allow_client_commands,
+    allow_client_commands: false, // Moonshine has no per-device commands: never run any
     always_use_virtual_display: c.always_use_virtual_display,
     require_approval: c.require_approval,
     only_app: c.only_app, // the app uuid this device is limited to, '' for any; left out by an older host

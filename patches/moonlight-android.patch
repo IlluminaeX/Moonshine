@@ -7835,7 +7835,7 @@ zPnqxfwjX{|aSrz{0F|u>MyTG-hVWyX<*i}H<lnObcYAk-@Va7#mBe@*KBc#ov4O_}
 o{~#ggt002o+(Ha`4l=(}6dNpaT|VO;2>4lATsZa4%q{x=0R7OAGynhq
 
 diff --git a/app/src/main/java/com/limelight/AppView.java b/app/src/main/java/com/limelight/AppView.java
-index ea0cf3ec..f4a919f7 100755
+index ea0cf3ec..2673a9e6 100755
 --- a/app/src/main/java/com/limelight/AppView.java
 +++ b/app/src/main/java/com/limelight/AppView.java
 @@ -79,6 +79,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
@@ -7855,7 +7855,15 @@ index ea0cf3ec..f4a919f7 100755
                              // Despite my best efforts to catch all conditions that could
                              // cause the activity to be destroyed when we try to commit
                              // I haven't been able to, so we have this try-catch block.
-@@ -330,6 +333,10 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -173,6 +176,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+         super.onConfigurationChanged(newConfig);
+ 
+         this.prefConfig = PreferenceConfiguration.readPreferences(this);
++        if (uuidString != null) prefConfig.useVirtualDisplay = com.moonshine.PcPrefs.get(this).virtualDisplay(uuidString); // Moonshine: this PC's own switch
+ 
+         // If appGridAdapter is initialized, let it know about the configuration change.
+         // If not, it will pick it up when it initializes.
+@@ -330,8 +334,13 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
          TextView label = findViewById(R.id.appListText);
          setTitle(computerName);
          label.setText(computerName);
@@ -7865,8 +7873,11 @@ index ea0cf3ec..f4a919f7 100755
 +        if (com.moonshine.Tv.is(this)) findViewById(R.id.appBack).setVisibility(View.GONE);
  
          this.prefConfig = PreferenceConfiguration.readPreferences(this);
++        if (uuidString != null) prefConfig.useVirtualDisplay = com.moonshine.PcPrefs.get(this).virtualDisplay(uuidString); // Moonshine: this PC's own switch
  
-@@ -478,6 +485,10 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+         // Bind to the computer manager service
+         bindService(new Intent(this, ComputerManagerService.class), serviceConnection,
+@@ -478,6 +487,10 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
              hideAppItem.setChecked(selectedApp.isHidden);
          }
  
@@ -7877,7 +7888,7 @@ index ea0cf3ec..f4a919f7 100755
          menu.add(Menu.NONE, VIEW_DETAILS_ID, 4, getResources().getString(R.string.applist_menu_details));
  
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-@@ -573,6 +584,11 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -573,6 +586,11 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
                  return true;
              }
  
@@ -7889,7 +7900,7 @@ index ea0cf3ec..f4a919f7 100755
              case VIEW_DETAILS_ID: {
                  Dialog.displayDialog(AppView.this, getResources().getString(R.string.title_details), app.app.toString(), false);
                  return true;
-@@ -622,11 +638,48 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -622,11 +640,48 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
          }
      }
  
@@ -7938,7 +7949,7 @@ index ea0cf3ec..f4a919f7 100755
  
                      // Look through our current app list to tag the running app
                  for (int i = 0; i < appGridAdapter.getCount(); i++) {
-@@ -655,12 +708,19 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -655,12 +710,19 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
  
                  if (updated) {
                      appGridAdapter.notifyDataSetChanged();
@@ -7959,7 +7970,7 @@ index ea0cf3ec..f4a919f7 100755
          AppView.this.runOnUiThread(new Runnable() {
              @Override
              public void run() {
-@@ -729,6 +789,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -729,6 +791,7 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
  
                  if (updated) {
                      appGridAdapter.notifyDataSetChanged();
@@ -7967,7 +7978,7 @@ index ea0cf3ec..f4a919f7 100755
                  }
              }
          });
-@@ -736,13 +797,61 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
+@@ -736,13 +799,61 @@ public class AppView extends AppCompatActivity implements AdapterFragmentCallbac
  
      @Override
      public int getAdapterFragmentLayoutId() {
@@ -8030,7 +8041,7 @@ index ea0cf3ec..f4a919f7 100755
              @Override
              public void onItemClick(AdapterView<?> arg0, View arg1, int pos,
 diff --git a/app/src/main/java/com/limelight/Game.java b/app/src/main/java/com/limelight/Game.java
-index 23704cf9..bea44ef6 100755
+index 23704cf9..3e2844ab 100755
 --- a/app/src/main/java/com/limelight/Game.java
 +++ b/app/src/main/java/com/limelight/Game.java
 @@ -167,6 +167,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
@@ -8139,16 +8150,17 @@ index 23704cf9..bea44ef6 100755
          port = Game.this.getIntent().getIntExtra(EXTRA_PORT, NvHTTP.DEFAULT_HTTP_PORT);
          httpsPort = Game.this.getIntent().getIntExtra(EXTRA_HTTPS_PORT, 0); // 0 is treated as unknown
          appUUID = Game.this.getIntent().getStringExtra(EXTRA_APP_UUID);
-@@ -727,7 +758,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -727,7 +758,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                  .setResolutionScaleFactor(prefConfig.resolutionScaleFactor)
                  .setApp(app)
                  .setEnableUltraLowLatency(prefConfig.enableUltraLowLatency)
 -                .setBitrate(isMetered ? prefConfig.meteredBitrate: prefConfig.bitrate)
 +                .setBitrate(prefConfig.bitrate)
++                .setAutoQuality(prefConfig.autoQuality) // Moonshine
                  .setEnableSops(prefConfig.enableSops)
                  .enableLocalAudioPlayback(prefConfig.playHostAudio)
                  .setMaxPacketSize(1392)
-@@ -807,8 +838,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -807,8 +839,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          gameMenuCallbacks = new GameMenu(this);
  
          floatingMenuButton = findViewById(R.id.floatingMenuButton);
@@ -8163,7 +8175,7 @@ index 23704cf9..bea44ef6 100755
  
          overlayToggleButton = findViewById(R.id.overlayToggleZoomButton);
          setupOverlayToggleButton();
-@@ -914,6 +950,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -914,6 +951,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          closeExternalDisplayControl();
      }
  
@@ -8178,7 +8190,7 @@ index 23704cf9..bea44ef6 100755
      @SuppressLint("ClickableViewAccessibility")
      private void initFloatingButton() {
          // Touch listener for drag and click
-@@ -921,6 +965,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -921,6 +966,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
              floatingMenuButton.setOnTouchListener((view, event) -> {
                  switch (event.getAction()) {
                      case MotionEvent.ACTION_DOWN:
@@ -8189,7 +8201,7 @@ index 23704cf9..bea44ef6 100755
                          floatingButtonStartX = event.getRawX();
                          floatingButtonStartY = event.getRawY();
                          floatingButtonDX = view.getX() - event.getRawX();
-@@ -1071,17 +1119,25 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -1071,17 +1120,25 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          // Set requested orientation for possible new screen size
          setPreferredOrientationForActivity();
  
@@ -8215,7 +8227,7 @@ index 23704cf9..bea44ef6 100755
          }
  
          // Hide on-screen overlays in PiP mode
-@@ -1101,6 +1157,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -1101,6 +1158,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                      overlayToggleButton.setVisibility(View.GONE);
                  }
  
@@ -8223,7 +8235,7 @@ index 23704cf9..bea44ef6 100755
                  if (virtualController != null) {
                      virtualController.hide();
                  }
-@@ -1137,7 +1194,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -1137,7 +1195,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
                  // Restore overlays to previous state when leaving PiP
  
@@ -8232,7 +8244,7 @@ index 23704cf9..bea44ef6 100755
                      virtualController.show();
                  }
  
-@@ -1578,9 +1635,18 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -1578,9 +1636,18 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
          hideSystemUi(50);
      }
  
@@ -8251,7 +8263,7 @@ index 23704cf9..bea44ef6 100755
  
          instance = null;
  
-@@ -3331,9 +3397,24 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3331,9 +3398,24 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      public void stageComplete(String stage) {
      }
  
@@ -8276,7 +8288,7 @@ index 23704cf9..bea44ef6 100755
              updatePipAutoEnter();
  
              controllerHandler.stop();
-@@ -3349,6 +3430,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3349,6 +3431,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
              new Thread() {
                  public void run() {
                      conn.stop();
@@ -8292,19 +8304,20 @@ index 23704cf9..bea44ef6 100755
                      if (httpConn != null && quitOnStop) {
                          try {
                              sleep(1000);
-@@ -3386,6 +3476,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3386,6 +3477,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                      displayedFailureDialog = true;
                      LimeLog.severe(stage + " failed: " + errorCode);
  
 +                    // Moonshine: a reconnect attempt that failed tries again until the tries run out
-+                    if (com.moonshine.Reconnect.begin(Game.this, getIntent(), 0)) {
++                    // (and so does a first start whose answer never came: 110 is a timeout)
++                    if (com.moonshine.Reconnect.begin(Game.this, getIntent(), 0, errorCode == 110)) {
 +                        return;
 +                    }
 +
                      // If video initialization failed and the surface is still valid, display extra information for the user
                      if (stage.contains("video") && streamView.getHolder().getSurface().isValid()) {
                          Toast.makeText(Game.this, getResources().getText(R.string.video_decoder_init_failed), Toast.LENGTH_LONG).show();
-@@ -3462,6 +3557,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3462,6 +3559,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                      LimeLog.severe("Connection terminated: " + errorCode);
                      stopConnection();
  
@@ -8320,7 +8333,7 @@ index 23704cf9..bea44ef6 100755
                      // Display the error dialog if it was an unexpected termination.
                      // Otherwise, just finish the activity immediately.
                      if (errorCode != MoonBridge.ML_ERROR_GRACEFUL_TERMINATION) {
-@@ -3523,6 +3627,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3523,6 +3629,13 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
      @Override
      public void connectionStatusUpdate(final int connectionStatus) {
@@ -8334,7 +8347,7 @@ index 23704cf9..bea44ef6 100755
          runOnUiThread(new Runnable() {
              @Override
              public void run() {
-@@ -3553,6 +3664,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3553,6 +3666,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
      @Override
      public void connectionStarted() {
@@ -8342,7 +8355,7 @@ index 23704cf9..bea44ef6 100755
          runOnUiThread(new Runnable() {
              @Override
              public void run() {
-@@ -3563,6 +3675,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -3563,6 +3677,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
  
                  connected = true;
                  connecting = false;
@@ -8350,7 +8363,7 @@ index 23704cf9..bea44ef6 100755
                  updatePipAutoEnter();
  
                  // Hide the mouse cursor now after a short delay.
-@@ -4110,6 +4223,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
+@@ -4110,6 +4225,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      }
  
      public void disconnect() {
@@ -9904,7 +9917,7 @@ index f049e0bf..f7c668fd 100755
              return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
          }
 diff --git a/app/src/main/java/com/limelight/ShortcutTrampoline.java b/app/src/main/java/com/limelight/ShortcutTrampoline.java
-index e7cd2cfe..c5b60daf 100755
+index e7cd2cfe..d1caf505 100755
 --- a/app/src/main/java/com/limelight/ShortcutTrampoline.java
 +++ b/app/src/main/java/com/limelight/ShortcutTrampoline.java
 @@ -183,7 +183,7 @@ public class ShortcutTrampoline extends AppCompatActivity {
@@ -9916,6 +9929,14 @@ index e7cd2cfe..c5b60daf 100755
                                                  i.setAction(Intent.ACTION_MAIN);
                                                  i.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK);
                                                  intentStack.add(i);
+@@ -426,6 +426,7 @@ public class ShortcutTrampoline extends AppCompatActivity {
+         }
+ 
+         uuidString = hostUUID;
++        if (uuidString != null) prefConfig.useVirtualDisplay = com.moonshine.PcPrefs.get(this).virtualDisplay(uuidString); // Moonshine: this PC's own switch
+ 
+         // Set the AppView UUID intent
+         setIntent(new Intent(getIntent()).putExtra(AppView.UUID_EXTRA, uuidString));
 diff --git a/app/src/main/java/com/limelight/binding/audio/AndroidAudioRenderer.java b/app/src/main/java/com/limelight/binding/audio/AndroidAudioRenderer.java
 index 53cbf687..e34bd087 100755
 --- a/app/src/main/java/com/limelight/binding/audio/AndroidAudioRenderer.java
@@ -10207,8 +10228,41 @@ index 3137ea3d..8f99b60e 100755
                          retry = context.connListener.stageFailed(appName, 0, e.getErrorCode());
                          if (!retry) {
                              return;
+diff --git a/app/src/main/java/com/limelight/nvstream/StreamConfiguration.java b/app/src/main/java/com/limelight/nvstream/StreamConfiguration.java
+index bd17bc72..5bc51a13 100755
+--- a/app/src/main/java/com/limelight/nvstream/StreamConfiguration.java
++++ b/app/src/main/java/com/limelight/nvstream/StreamConfiguration.java
+@@ -15,6 +15,7 @@ public class StreamConfiguration {
+     private float refreshRate;
+     private float launchRefreshRate;
+     private boolean virtualDisplay;
++    private boolean autoQuality; // Moonshine: the host lowers and raises the bitrate by itself as the connection allows
+     private int resolutionScaleFactor;
+     private int clientRefreshRateX100;
+     private int bitrate;
+@@ -66,6 +67,11 @@ public class StreamConfiguration {
+             return this;
+         }
+ 
++        public StreamConfiguration.Builder setAutoQuality(boolean enable) { // Moonshine
++            config.autoQuality = enable;
++            return this;
++        }
++
+         public StreamConfiguration.Builder setResolutionScaleFactor(int scaleFactor) {
+             config.resolutionScaleFactor = scaleFactor;
+             return this;
+@@ -197,6 +203,8 @@ public class StreamConfiguration {
+ 
+     public boolean getVirtualDisplay() { return virtualDisplay; }
+ 
++    public boolean getAutoQuality() { return autoQuality; } // Moonshine
++
+     public int getResolutionScaleFactor() { return resolutionScaleFactor; }
+     
+     public int getBitrate() {
 diff --git a/app/src/main/java/com/limelight/nvstream/http/NvHTTP.java b/app/src/main/java/com/limelight/nvstream/http/NvHTTP.java
-index 95c396cb..ef4a7c75 100755
+index 95c396cb..bbdc7f24 100755
 --- a/app/src/main/java/com/limelight/nvstream/http/NvHTTP.java
 +++ b/app/src/main/java/com/limelight/nvstream/http/NvHTTP.java
 @@ -398,6 +398,16 @@ public class NvHTTP {
@@ -10240,7 +10294,15 @@ index 95c396cb..ef4a7c75 100755
      String executePairingChallenge() throws HostHttpResponseException, IOException {
          return openHttpConnectionToString(httpClientLongConnectTimeout, getHttpsUrl(true),
                  "pair", "updateState=1&phrase=pairchallenge");
-@@ -919,6 +934,21 @@ public class NvHTTP {
+@@ -885,6 +900,7 @@ public class NvHTTP {
+             "&rikeyid="+context.riKeyId +
+             (!enableHdr ? "" : "&hdrMode=1&clientHdrCapVersion=0&clientHdrCapSupportedFlagsInUint32=0&clientHdrCapMetaDataId=NV_STATIC_METADATA_TYPE_1&clientHdrCapDisplayData=0x0x0x0x0x0x0x0x0x0x0") +
+             "&virtualDisplay=" + (context.streamConfig.getVirtualDisplay() ? 1 : 0) +
++            (context.streamConfig.getAutoQuality() ? "&adaptiveBitrate=1" : "") + // Moonshine
+             "&localAudioPlayMode=" + (context.streamConfig.getPlayLocalAudio() ? 1 : 0) +
+             "&surroundAudioInfo=" + context.streamConfig.getAudioConfiguration().getSurroundAudioInfo() +
+             "&remoteControllersBitmap=" + context.streamConfig.getAttachedGamepadMask() +
+@@ -919,6 +935,21 @@ public class NvHTTP {
          return true;
      }
  
@@ -10710,7 +10772,7 @@ index 00000000..87adaaaa
 +    }
 +}
 diff --git a/app/src/main/java/com/limelight/preferences/PreferenceConfiguration.java b/app/src/main/java/com/limelight/preferences/PreferenceConfiguration.java
-index 5d30c10b..6c9e13b2 100755
+index 5d30c10b..33c7918b 100755
 --- a/app/src/main/java/com/limelight/preferences/PreferenceConfiguration.java
 +++ b/app/src/main/java/com/limelight/preferences/PreferenceConfiguration.java
 @@ -53,7 +53,7 @@ public class PreferenceConfiguration {
@@ -10740,7 +10802,15 @@ index 5d30c10b..6c9e13b2 100755
      private static final boolean DEFAULT_BACK_AS_GUIDE = false;
      private static final boolean DEFAULT_SMART_CLIPBOARD_SYNC = false;
      private static final boolean DEFAULT_SMART_CLIPBOARD_SYNC_TOAST = true;
-@@ -548,6 +548,29 @@ public class PreferenceConfiguration {
+@@ -224,6 +224,7 @@ public class PreferenceConfiguration {
+     public String customResolution;
+     public String customRefreshRate;
+     public int meteredBitrate;
++    public boolean autoQuality; // Moonshine
+     public FormatOption videoFormat;
+     public int framePacingWarpFactor = 0;
+     public int deadzonePercentage;
+@@ -548,6 +549,29 @@ public class PreferenceConfiguration {
          return context.getResources().getConfiguration().smallestScreenWidthDp < 500;
      }
  
@@ -10770,7 +10840,7 @@ index 5d30c10b..6c9e13b2 100755
      public static int getDefaultBitrate(Context context) {
          SharedPreferences prefs = ProfilesManager.getInstance().getOverlayingSharedPreferences(context);
          return getDefaultBitrate(
-@@ -696,6 +719,11 @@ public class PreferenceConfiguration {
+@@ -696,6 +720,11 @@ public class PreferenceConfiguration {
              }
          }
  
@@ -10782,8 +10852,11 @@ index 5d30c10b..6c9e13b2 100755
          String str = prefs.getString(LEGACY_RES_FPS_PREF_STRING, null);
          if (str != null) {
              if (str.equals("360p30")) {
-@@ -846,7 +874,7 @@ public class PreferenceConfiguration {
+@@ -844,9 +873,10 @@ public class PreferenceConfiguration {
+         config.disableWarnings = prefs.getBoolean(DISABLE_TOASTS_PREF_STRING, DEFAULT_DISABLE_TOASTS);
+         config.enforceDisplayMode = prefs.getBoolean(ENFORCE_DISPLAY_MODE_PREF_STRING, DEFAULT_ENFORCE_DISPLAY_MODE);
          config.useVirtualDisplay = prefs.getBoolean(USE_VIRTUAL_DISPLAY_PREF_STRING, DEFAULT_USE_VIRTUAL_DISPLAY);
++        config.autoQuality = prefs.getBoolean("checkbox_auto_quality", true); // Moonshine
          config.enableUltraLowLatency = prefs.getBoolean(ENABLE_ULTRA_LOW_LATENCY_PREF_STRING, DEFAULT_ENABLE_ULTRA_LOW_LATENCY);
          config.enableSops = prefs.getBoolean(SOPS_PREF_STRING, DEFAULT_SOPS);
 -        config.playHostAudio = prefs.getBoolean(HOST_AUDIO_PREF_STRING, DEFAULT_HOST_AUDIO);
@@ -15774,10 +15847,10 @@ index 00000000..17e7ce8f
 +}
 diff --git a/app/src/main/java/com/moonshine/FriendsActivity.java b/app/src/main/java/com/moonshine/FriendsActivity.java
 new file mode 100644
-index 00000000..2d82eaab
+index 00000000..3f2588c6
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/FriendsActivity.java
-@@ -0,0 +1,2148 @@
+@@ -0,0 +1,2174 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -16773,6 +16846,8 @@ index 00000000..2d82eaab
 +            if (noApps) play.setTag("live");
 +            buttons.addView(play);
 +            buttons.addView(gap(6));
++            buttons.addView(virtualDisplayButton(uuid, pcName));
++            buttons.addView(gap(6));
 +            if (!Tv.is(this)) { // a TV has no file picker
 +                View send = Ui.iconButton(this, R.drawable.ic_send, false, 38, v -> pickFiles(pc));
 +                send.setContentDescription("Send a file to " + pcName);
@@ -16782,6 +16857,28 @@ index 00000000..2d82eaab
 +            buttons.addView(more);
 +        }
 +        return r;
++    }
++
++    /** The virtual display switch beside a PC's play button: lit while it's on, and remembered for that PC. */
++    private View virtualDisplayButton(String uuid, String pcName) {
++        PcPrefs p = PcPrefs.get(this);
++        android.widget.ImageView b = Ui.iconButton(this, R.drawable.ic_virtual_display, false, 38, null);
++        b.setOnClickListener(v -> {
++            boolean on = !p.virtualDisplay(uuid);
++            p.setVirtualDisplay(uuid, on);
++            Ui.lit(b, on, 38);
++            b.setContentDescription(virtualDisplayLabel(pcName, on));
++            toast(on ? "Virtual display on. " + pcName + " adds a screen just for your stream."
++                    : "Virtual display off. " + pcName + " streams its real screen.");
++        });
++        boolean on = p.virtualDisplay(uuid);
++        Ui.lit(b, on, 38);
++        b.setContentDescription(virtualDisplayLabel(pcName, on));
++        return b;
++    }
++
++    private static String virtualDisplayLabel(String pcName, boolean on) {
++        return "Virtual display for " + pcName + (on ? ", on" : ", off");
 +    }
 +
 +    /** Reach a friend's (or your own) PC from its row and open its games. */
@@ -17913,7 +18010,9 @@ index 00000000..2d82eaab
 +                }
 +                if (found != null && pc.activeAddress != null) {
 +                    m.setActiveStream(pc.activeAddress.address);
-+                    startActivity(ServerHelper.createStartIntent(this, found, pc, b, false));
++                    boolean virtual = PcPrefs.get(this).virtualDisplay(hostUuid);
++                    if (virtual && pc.vDisplaySupported && !pc.vDisplayDriverReady) toast("The virtual display isn’t ready on " + name + ", so this shows its real screen.");
++                    startActivity(ServerHelper.createStartIntent(this, found, pc, b, virtual));
 +                    return;
 +                }
 +                Intent i = new Intent(this, AppView.class);
@@ -19968,10 +20067,10 @@ index 00000000..f6a0ee63
 +}
 diff --git a/app/src/main/java/com/moonshine/PcPrefs.java b/app/src/main/java/com/moonshine/PcPrefs.java
 new file mode 100644
-index 00000000..98c631a1
+index 00000000..50956ad6
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/PcPrefs.java
-@@ -0,0 +1,258 @@
+@@ -0,0 +1,270 @@
 +package com.moonshine;
 +
 +import android.content.Context;
@@ -20085,6 +20184,18 @@ index 00000000..98c631a1
 +        String s = p.getString("lan:" + uuid, "");
 +        int i = s.lastIndexOf(':');
 +        return i > 0 ? new String[] { s.substring(0, i), s.substring(i + 1) } : null;
++    }
++
++    // ---- virtual display -----------------------------------------------------------------------------
++
++    /** Whether streams from this PC use a virtual display: its own switch, else the one in Settings. */
++    public boolean virtualDisplay(String uuid) {
++        if (p.contains("vd:" + uuid)) return p.getBoolean("vd:" + uuid, false);
++        return PreferenceConfiguration.readPreferences(ctx).useVirtualDisplay;
++    }
++
++    public void setVirtualDisplay(String uuid, boolean on) {
++        p.edit().putBoolean("vd:" + uuid, on).apply();
 +    }
 +
 +    // ---- volume boost --------------------------------------------------------------------------------
@@ -20756,10 +20867,10 @@ index 00000000..b2c7ef5c
 +}
 diff --git a/app/src/main/java/com/moonshine/Reconnect.java b/app/src/main/java/com/moonshine/Reconnect.java
 new file mode 100644
-index 00000000..c9eda15d
+index 00000000..88d90708
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Reconnect.java
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,96 @@
 +package com.moonshine;
 +
 +import android.app.Activity;
@@ -20800,8 +20911,15 @@ index 00000000..c9eda15d
 +     * has been taken over (the caller then shows no error); false to show the usual error.
 +     */
 +    public static boolean begin(Activity game, Intent original, long ranMs) {
++        return begin(game, original, ranMs, false);
++    }
++
++    /** slowStart: the PC took the stream but its answer never came (its first stream after opening can be slow): worth another try. */
++    public static boolean begin(Activity game, Intent original, long ranMs, boolean slowStart) {
 +        PcPrefs p = PcPrefs.get(game);
-+        final int number = next(original.getIntExtra(EXTRA_TRY, 0), ranMs, p.autoReconnect());
++        final int current = original.getIntExtra(EXTRA_TRY, 0);
++        final boolean first = slowStart && current == 0;
++        final int number = first ? (p.autoReconnect() ? 1 : 0) : next(current, ranMs, p.autoReconnect());
 +        if (number == 0) return false;
 +        final Moonshine m = Moonshine.get(game);
 +        final String host = original.getStringExtra("Host");
@@ -20814,7 +20932,7 @@ index 00000000..c9eda15d
 +        wrap.setPadding(Ui.dp(game, 24), Ui.dp(game, 20), Ui.dp(game, 24), Ui.dp(game, 8));
 +        wrap.addView(msg);
 +        final AlertDialog d = new AlertDialog.Builder(game, R.style.MoonshineDialog)
-+                .setTitle("The connection dropped")
++                .setTitle(first ? "The PC didn’t answer in time" : "The connection dropped")
 +                .setView(wrap)
 +                .setCancelable(false)
 +                .setNegativeButton("Stop reconnecting", (x, w) -> {
@@ -22448,10 +22566,10 @@ index 00000000..13e8f5f6
 +}
 diff --git a/app/src/main/java/com/moonshine/Ui.java b/app/src/main/java/com/moonshine/Ui.java
 new file mode 100644
-index 00000000..d7ab91f2
+index 00000000..69544bf5
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/Ui.java
-@@ -0,0 +1,257 @@
+@@ -0,0 +1,262 @@
 +package com.moonshine;
 +
 +import android.app.Dialog;
@@ -22598,9 +22716,14 @@ index 00000000..d7ab91f2
 +    /** A rounded-square icon button in the tonal rose of the "Call" pill. */
 +    public static ImageView tonalButton(Context c, int icon, int sizeDp, View.OnClickListener onClick) {
 +        ImageView iv = iconButton(c, icon, false, sizeDp, onClick);
-+        iv.setColorFilter(ACCENT);
-+        iv.setBackground(ripple(tile(c, TONAL, 0, sizeDp)));
++        lit(iv, true, sizeDp);
 +        return iv;
++    }
++
++    /** Show an icon button as a switch: tonal rose while on, plain while off. */
++    public static void lit(ImageView iv, boolean on, int sizeDp) {
++        iv.setColorFilter(on ? ACCENT : TEXT);
++        iv.setBackground(ripple(tile(iv.getContext(), on ? TONAL : CARD_HIGH, 0, sizeDp)));
 +    }
 +
 +    /** A small tonal pill with a word or two (a connection kind, a count). */
@@ -23416,10 +23539,10 @@ index 00000000..e4d8777e
 +}
 diff --git a/app/src/main/java/com/moonshine/tunnel/Tunnel.java b/app/src/main/java/com/moonshine/tunnel/Tunnel.java
 new file mode 100644
-index 00000000..2393cf00
+index 00000000..6dbcae63
 --- /dev/null
 +++ b/app/src/main/java/com/moonshine/tunnel/Tunnel.java
-@@ -0,0 +1,1160 @@
+@@ -0,0 +1,1162 @@
 +package com.moonshine.tunnel;
 +
 +import java.io.IOException;
@@ -23520,7 +23643,7 @@ index 00000000..2393cf00
 +    static final int WINDOW = 256;
 +    static final int QUEUE_PAUSE = 1024 * 1024;
 +    static final int RECV_AHEAD = 4096;
-+    static final int MAX_TRIES = 12;
++    static final long RESEND_MAX_MS = 1000; // never wait longer than this to resend: the player gives up on an answer after a while
 +    static final int MAX_STREAMS = 256;
 +    static final int MAX_FLOWS = 64;
 +    static final long FLOW_IDLE_MS = 2 * 60 * 1000;
@@ -24299,9 +24422,10 @@ index 00000000..2393cf00
 +        /** Resend what's overdue; false when the other side stopped answering. */
 +        boolean retransmit(long now, double rto) {
 +            int sent = 0;
++            double longest = Math.max(RESEND_MAX_MS, srtt * 2);
 +            for (Seg seg : unacked.values()) {
-+                if (now - seg.sentAt < rto * (1 << Math.min(seg.tries - 1, 3))) continue;
-+                if (seg.tries >= MAX_TRIES) return false;
++                if (now - seg.sentAt < Math.min(rto * (1 << Math.min(seg.tries - 1, 3)), longest)) continue;
++                if (now - seg.firstAt > DEAD_MS) return false;
 +                resend(seg);
 +                if (++sent >= 32) break;
 +            }
@@ -24434,7 +24558,8 @@ index 00000000..2393cf00
 +
 +    static final class Seg {
 +        final byte[] frame;
-+        long sentAt = System.currentTimeMillis();
++        final long firstAt = System.currentTimeMillis();
++        long sentAt = firstAt;
 +        int tries = 1;
 +
 +        Seg(byte[] frame) {
@@ -36289,6 +36414,21 @@ index 00000000..052d7663
 +        android:fillColor="#FFFFFF"
 +        android:pathData="M9,16h6v-6h4l-7,-7 -7,7h4zM5,18h14v2H5z" />
 +</vector>
+diff --git a/app/src/main/res/drawable/ic_virtual_display.xml b/app/src/main/res/drawable/ic_virtual_display.xml
+new file mode 100644
+index 00000000..51b111f7
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_virtual_display.xml
+@@ -0,0 +1,9 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="512dp"
++    android:height="512dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M21,3H3C1.9,3 1,3.9 1,5v12c0,1.1 0.9,2 2,2h5v2h8v-2h5c1.1,0 1.99,-0.9 1.99,-2L23,5C23,3.9 22.1,3 21,3zM21,17H3V5h18V17zM11,7h2v3h3v2h-3v3h-2v-3H8v-2h3z" />
++</vector>
 diff --git a/app/src/main/res/drawable/ic_volume.xml b/app/src/main/res/drawable/ic_volume.xml
 new file mode 100644
 index 00000000..f21aa218
@@ -47685,10 +47825,10 @@ index 00000000..458afdcd
 +    <item name="grid_spinner" type="id" />
 +</resources>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 00667ab0..dd70d76a 100755
+index 00667ab0..480f5e5e 100755
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
-@@ -1,704 +1,689 @@
+@@ -1,704 +1,691 @@
 -<?xml version="1.0" encoding="utf-8"?>
 -<resources>
 -    <!-- Shortcut strings -->
@@ -49079,6 +49219,8 @@ index 00667ab0..dd70d76a 100755
 +    <string name="save">Save</string>
 +
 +    <!-- Moonshine: friends -->
++    <string name="moonshine_auto_quality">Auto-tuned quality</string>
++    <string name="moonshine_auto_quality_desc">Lowers the picture quality a step when your connection struggles, and raises it again after. Never goes above the bitrate you chose.</string>
 +    <string name="moonshine_channel_friends">Friends</string>
 +    <string name="moonshine_channel_friends_desc">Messages from friends and invites to join their games</string>
 +</resources>
@@ -49181,7 +49323,7 @@ index 5fd56e32..05c6692e 100755
  
      <style name="ExternalDisplayControllerTheme" parent="AppTheme">
 diff --git a/app/src/main/res/xml/preferences.xml b/app/src/main/res/xml/preferences.xml
-index 9dae9034..4b1928fe 100755
+index 9dae9034..90c24a0d 100755
 --- a/app/src/main/res/xml/preferences.xml
 +++ b/app/src/main/res/xml/preferences.xml
 @@ -9,7 +9,7 @@
@@ -49202,16 +49344,23 @@ index 9dae9034..4b1928fe 100755
              android:defaultValue="60"
              android:entries="@array/fps_names"
              android:entryValues="@array/fps_values"
-@@ -50,7 +50,7 @@
+@@ -50,7 +50,14 @@
              seekbar:min="0"
              seekbar:step="500" />
  
 -        <ListPreference
++        <CheckBoxPreference
++            android:defaultValue="true"
++            android:key="checkbox_auto_quality"
++            android:summary="@string/moonshine_auto_quality_desc"
++            android:title="@string/moonshine_auto_quality"
++            app:iconSpaceReserved="false" />
++
 +        <com.limelight.preferences.MoonshineListPreference
              android:defaultValue="latency"
              android:entries="@array/video_frame_pacing_names"
              android:entryValues="@array/video_frame_pacing_values"
-@@ -109,7 +109,7 @@
+@@ -109,7 +116,7 @@
              seekbar:min="20"
              seekbar:step="1" />
  
@@ -49220,7 +49369,7 @@ index 9dae9034..4b1928fe 100755
              android:defaultValue="fit"
              android:entries="@array/video_scale_mode_names"
              android:entryValues="@array/video_scale_mode_values"
-@@ -172,7 +172,7 @@
+@@ -172,7 +179,7 @@
      <PreferenceCategory
          android:title="@string/category_audio_settings"
          app:iconSpaceReserved="false">
@@ -49229,7 +49378,7 @@ index 9dae9034..4b1928fe 100755
              android:defaultValue="2"
              android:entries="@array/audio_config_names"
              android:entryValues="@array/audio_config_values"
-@@ -226,7 +226,7 @@
+@@ -226,7 +233,7 @@
              android:summary="@string/summary_checkbox_mouse_emulation"
              android:title="@string/title_checkbox_mouse_emulation"
              app:iconSpaceReserved="false" />
@@ -49238,7 +49387,7 @@ index 9dae9034..4b1928fe 100755
              android:defaultValue="right"
              android:dependency="checkbox_mouse_emulation"
              android:entries="@array/analog_scrolling_names"
-@@ -305,7 +305,7 @@
+@@ -305,7 +312,7 @@
          android:key="category_input_settings"
          android:title="@string/category_input_settings"
          app:iconSpaceReserved="false">
@@ -49247,7 +49396,7 @@ index 9dae9034..4b1928fe 100755
              android:defaultValue="0"
              android:entries="@array/mouse_mode_names"
              android:entryValues="@array/mouse_mode_values"
-@@ -425,7 +425,7 @@
+@@ -425,7 +432,7 @@
              app:iconSpaceReserved="false" />
          <CheckBoxPreference
              android:defaultValue="false"
@@ -49256,7 +49405,7 @@ index 9dae9034..4b1928fe 100755
              android:summary="@string/summary_checkbox_host_audio"
              android:title="@string/title_checkbox_host_audio"
              app:iconSpaceReserved="false" />
-@@ -473,7 +473,7 @@
+@@ -473,7 +480,7 @@
              app:iconSpaceReserved="false" />
          <CheckBoxPreference
              android:dependency="checkbox_enable_quit_dialog"
@@ -49265,7 +49414,7 @@ index 9dae9034..4b1928fe 100755
              android:key="checkbox_enable_floating_button"
              android:summary="@string/summary_floating_button"
              android:title="@string/title_floating_button"
-@@ -516,7 +516,7 @@
+@@ -516,7 +523,7 @@
              android:title="@string/title_onscreen_keyboard_width"
              app:iconSpaceReserved="false"
              seekbar:step="10" />
@@ -49274,7 +49423,7 @@ index 9dae9034..4b1928fe 100755
              android:defaultValue="center"
              android:entries="@array/onscreen_keyboard_align_modes"
              android:entryValues="@array/onscreen_keyboard_align_values"
-@@ -719,7 +719,7 @@
+@@ -719,7 +726,7 @@
              android:title="@string/title_checkbox_vibrate_osc"
              app:iconSpaceReserved="false" />
  
@@ -49283,7 +49432,7 @@ index 9dae9034..4b1928fe 100755
              android:defaultValue="OSC_Keyboard"
              android:dependency="checkbox_enable_keyboard"
              android:entries="@array/keyboard_axi_names"
-@@ -860,7 +860,7 @@
+@@ -860,7 +867,7 @@
              android:summary="@string/summary_full_range"
              android:title="@string/title_full_range"
              app:iconSpaceReserved="false" />
@@ -49292,7 +49441,7 @@ index 9dae9034..4b1928fe 100755
              android:defaultValue="auto"
              android:entries="@array/video_format_names"
              android:entryValues="@array/video_format_values"
-@@ -890,52 +890,16 @@
+@@ -890,52 +897,16 @@
              android:title="@string/title_import_special_button"
              app:iconSpaceReserved="false" />
  

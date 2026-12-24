@@ -226,6 +226,7 @@ class Session {
             height: Math.min(Math.max(Number(m.height) || 720, 240), 2160),
             fps: [30, 60, 90, 120].includes(Number(m.fps)) ? Number(m.fps) : 60,
             bitrate: Math.min(Math.max(Number(m.bitrate) || 10000, 1000), 80000),
+            virtualDisplay: m.virtualDisplay === true && (this.role === 'own' || this.role === 'friend'),
           };
           this.resolveWait('hello', this.hello);
         }
@@ -397,6 +398,7 @@ class Session {
     const q = new URLSearchParams({
       uniqueid: uniq, uuid: crypto.randomUUID(), appuuid: appUuid, mode: `${h.width}x${h.height}x${h.fps}`,
       additionalStates: '1', sops: '0', rikey: riKey, rikeyid: String(riKeyId), localAudioPlayMode: '0',
+      virtualDisplay: h.virtualDisplay ? '1' : '0',
       surroundAudioInfo: '196610', remoteControllersBitmap: '0', gcmap: '0', corever: '1',
     });
     if (client.require_approval) this.status(`Waiting for ${service.username() || 'the PC’s owner'} to let you in…`);

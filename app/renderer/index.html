@@ -36,10 +36,6 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
       <span>Settings</span>
     </button>
-    <button class="tab" data-tab="beta" title="Beta">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2.2h12.4a1.5 1.5 0 0 0 1.3-2.2L14 9V3"/><path d="M7.5 15h9"/></svg>
-      <span>Beta</span>
-    </button>
     <div class="spacer"></div>
     <div id="app-version" class="version-line"></div>
   </nav>
@@ -161,7 +157,6 @@
           <label class="check"><input type="checkbox" name="auto-detach"> Keep streaming if the app exits right away (launchers)</label>
           <label class="check"><input type="checkbox" name="wait-all"> Keep streaming until all the app’s processes exit</label>
           <label class="check"><input type="checkbox" name="terminate-on-pause"> Close the app when the stream is paused</label>
-          <label class="check"><input type="checkbox" name="allow-client-commands"> Run client-specific commands</label>
           <label class="check"><input type="checkbox" name="use-app-identity"> Use the app’s own identity for clients</label>
           <label class="check"><input type="checkbox" name="per-client-app-identity"> Separate identity per client</label>
           <label class="check"><input type="checkbox" name="exclude-global-prep-cmd"> Skip global prep commands</label>
@@ -482,6 +477,7 @@
           </label>
         </div>
         <div class="panel toggles">
+          <label class="check" title="Never goes above the bitrate you chose. Applies to your next stream."><input type="checkbox" name="autoQuality"> Auto-tuned quality: lowers the picture quality a step when your connection struggles, and raises it again after</label>
           <label class="check"><input type="checkbox" name="hdr"> HDR</label>
           <label class="check"><input type="checkbox" name="vsync"> V-Sync</label>
           <label class="check"><input type="checkbox" name="framePacing"> Frame pacing (smoother, adds a little latency)</label>
@@ -565,13 +561,6 @@
       </div>
         </div>
       </div>
-    </section>
-
-    <!-- Beta features -->
-    <section id="tab-beta" class="page">
-      <header><h1>Beta</h1></header>
-      <p class="hint">New features that work but haven’t been tried on many setups yet. Each is off until you turn it on here. If one misbehaves, turn it off and Moonshine goes back to how it was.</p>
-      <div id="beta-list" class="panel beta-list"></div>
     </section>
 
     <!-- Arcade: parties to join or host -->
@@ -735,11 +724,13 @@
     <div id="clients-account" class="hidden">
       <p class="hint">Signed in to your account. Lost one, or gave it away? Sign it out here: it disappears for everyone.</p>
       <div id="account-devices" class="list account-devices"></div>
-      <h3 class="dialog-part">Paired with this PC</h3>
     </div>
-    <p class="hint" id="clients-hint">With “Ask before streaming” on, you get a popup to allow each stream. Remove someone to revoke them completely.</p>
     <div id="clients-pcs"></div>
-    <div id="clients" class="list"></div>
+    <div id="clients-part">
+      <h3 id="clients-others" class="dialog-part">Other devices that can reach this PC</h3>
+      <p class="hint" id="clients-hint"></p>
+      <div id="clients" class="list"></div>
+    </div>
   </div>
 </div>
 <div id="window-dialog" class="overlay hidden">

@@ -717,16 +717,24 @@
     return { dot: 'online', text: 'Free', ok: true };
   }
 
+  // PCs (by id) that make a virtual display for this browser's streams
+  const VIRTUAL_AFTER = '0.9.7.9'; // the last Moonshine whose browser player couldn't ask for one
+  const virtualPcs = () => { try { return JSON.parse(local.get('moonshine-virtual') || '[]'); } catch { return []; } };
+  const setVirtual = (uuid, on) => local.set('moonshine-virtual', JSON.stringify([...virtualPcs().filter((u) => u !== uuid), ...(on ? [uuid] : [])]));
+
   /** One PC in a person's card: just its name (the card already says whose it is). */
   function pcRow(pc, name, own) {
     const status = pcStatus(pc);
     const label = el('div', { className: 'friend-pc-name static', textContent: name });
     label.prepend(el('span', { className: `dot ${status.dot}` }));
-    const row = el('div', { className: 'friend-pc' },
+    const row = el('div', { className: deviceRowClass(!pc.online) },
       el('div', { className: 'friend-pc-text' }, label, el('div', { className: 'friend-pc-status', textContent: status.text })));
     if (status.ok) {
       const play = el('button', { type: 'button', textContent: 'Play', title: `Stream ${name} into this tab` });
-      play.addEventListener('click', () => startPlay({ device: pc.device, label: name }));
+      play.addEventListener('click', () => startPlay({ device: pc.device, label: name, hostUuid: pc.hostUuid }));
+      if (pc.hostUuid && compareVersions(pc.version, VIRTUAL_AFTER) > 0) {
+        row.append(virtualDisplayButton(name, virtualPcs().includes(pc.hostUuid), async (on) => setVirtual(pc.hostUuid, on), toast));
+      }
       row.append(play);
     }
     if (pc.online && pc.hosting && pc.hostUuid) row.append(...tvButtons(`Play ${name}`, { hostUuid: pc.hostUuid, host: name }));
@@ -758,7 +766,7 @@
   function deviceRow(d) {
     const label = el('div', { className: 'friend-pc-name static', textContent: d.name || (d.kind === 'tv' ? 'TV' : 'Phone') });
     label.prepend(el('span', { className: deviceDot(d) }));
-    return el('div', { className: 'friend-pc' },
+    return el('div', { className: deviceRowClass(d.offline) },
       el('div', { className: 'friend-pc-text' }, label, el('div', { className: 'friend-pc-status', textContent: `${d.kind === 'tv' ? 'TV' : 'Phone'} · ${deviceState(d)}` })));
   }
 
@@ -766,7 +774,7 @@
   function webRow(offline, mine) {
     const label = el('div', { className: 'friend-pc-name static', textContent: mine ? 'Other browsers' : 'Web' });
     label.prepend(el('span', { className: deviceDot({ offline }) }));
-    return el('div', { className: 'friend-pc' },
+    return el('div', { className: deviceRowClass(offline) },
       el('div', { className: 'friend-pc-text' }, label, el('div', { className: 'friend-pc-status', textContent: `Browser · ${deviceState({ offline })}` })));
   }
 
@@ -964,7 +972,7 @@
       parts.push(rows.length
         ? el('div', { className: 'friend-pcs' }, ...rows)
         : el('div', { className: 'friend-summary', textContent: 'No devices with Moonshine open yet.' }));
-      const card = el('div', { className: `friend${online || (acc && acc.online) ? '' : ' away'}` }, ...parts);
+      const card = el('div', { className: `friend${cardAway(online || (acc && acc.online), rows) ? ' away' : ''}` }, ...parts);
       if (shownCards.has(c.key)) card.style.animation = 'none';
       shownCards.add(c.key);
       return card;
@@ -1881,7 +1889,7 @@
       this.helloSent = true;
       // The PC is here; asking its owner first can take up to a minute, then the game starts
       this.waitForGame();
-      this.signal({ type: 'hello', ...quality() });
+      this.signal({ type: 'hello', ...quality(), virtualDisplay: Boolean(this.target.hostUuid) && virtualPcs().includes(this.target.hostUuid) });
     }
 
     async fromRoom(text) {

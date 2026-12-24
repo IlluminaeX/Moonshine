@@ -1,11 +1,11 @@
 // Stream settings Moonshine shows in its Settings tab, turned into Moonlight CLI flags.
 const store = require('./store');
-const beta = require('./beta');
 
 const defaults = {
   resolution: '', // '' = Moonlight's default; otherwise "WIDTHxHEIGHT"
   fps: '',
   bitrateMbps: 0, // 0 = automatic for the resolution and frame rate
+  autoQuality: true, // the host lowers and raises this stream's bitrate by itself as the connection allows (read by the player: MOONSHINE_ADAPTIVE_BITRATE)
   displayMode: 'fullscreen',
   videoCodec: 'auto',
   audioConfig: 'stereo',
@@ -39,6 +39,8 @@ function get() {
   // Older versions had an on/off checkbox for the stats
   if (!('overlayMode' in saved) && saved.performanceOverlay) saved.overlayMode = 'full';
   delete saved.performanceOverlay;
+  // It used to be a Beta feature: someone who turned it off there keeps it off
+  if (!('autoQuality' in saved) && (store.get('beta') || {}).adaptiveBitrate === false) saved.autoQuality = false;
   return { ...defaults, ...saved };
 }
 
@@ -112,8 +114,7 @@ function toEnv(s = get()) {
     MOONSHINE_OVERLAY_CORNER: s.overlayCorner,
     MOONSHINE_OVERLAY_OPACITY: String(s.overlayOpacity),
     ...(s.virtualDisplay ? { MOONSHINE_VIRTUAL_DISPLAY: '1' } : {}),
-    // Beta: the host lowers and raises this stream's bitrate by itself as the connection allows
-    ...(beta.isOn('adaptiveBitrate') ? { MOONSHINE_ADAPTIVE_BITRATE: '1' } : {}),
+    ...(s.autoQuality ? { MOONSHINE_ADAPTIVE_BITRATE: '1' } : {}),
   };
 }
 

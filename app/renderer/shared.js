@@ -9,6 +9,7 @@ const ICONS = {
   trash: ['M3 6h18', 'M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2', 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6', 'M10 11v6', 'M14 11v6'],
   send: ['M22 2L11 13', 'M22 2l-7 20-4-9-9-4z'],
   tv: ['M3 5h18v12H3z', 'M8 21h8'],
+  virtual: ['M3 4h18v13H3z', 'M8 21h8', 'M12 7.5v6', 'M9 10.5h6'], // a screen with a plus: one added just for the stream
   gear: ['M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z'],
 };
 const FILLED_ICONS = new Set(['play', 'apps']); // solid glyphs, like the phone's
@@ -34,11 +35,43 @@ function iconButton(name, label, onClick) {
   return b;
 }
 
+/**
+ * The virtual display switch beside a PC's play button: lit while it's on, and remembered for that PC.
+ * `save(on)` stores it; `say` shows a toast.
+ */
+function virtualDisplayButton(name, on, save, say) {
+  const b = iconButton('virtual', '', async () => {
+    b.disabled = true;
+    try {
+      await save(!on);
+      on = !on;
+      show();
+      say(on ? `Virtual display on for ${name}. Press play and it makes an extra screen at your resolution, just for the stream.` : `Virtual display off. ${name} streams its real screen.`);
+    } catch (err) {
+      say(err.message);
+    } finally {
+      b.disabled = false;
+    }
+  });
+  const show = () => {
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+    b.title = `Virtual display: ${on ? 'on' : 'off'}. When on, ${name} makes an extra screen at your resolution, just for the stream, even if its own monitor is smaller or off.`;
+    b.setAttribute('aria-label', `Virtual display for ${name}`);
+  };
+  show();
+  return b;
+}
+
 // ---- Your own devices ------------------------------------------------------------------------
 
 /** What one of your devices, or a friend's phone or TV, is doing. "Standby": reachable, with Moonshine not on screen. */
 const deviceState = (d) => (d.offline ? 'Offline' : d.dnd ? 'Do not disturb' : d.idle ? 'Standby' : 'Online');
 const deviceDot = (d) => `dot ${d.offline ? '' : d.dnd || d.idle ? 'busy' : 'online'}`;
+/** The class of a device's row on a person's card: `off` greys it out. */
+const deviceRowClass = (offline) => `friend-pc${offline ? ' off' : ''}`;
+/** A person's whole card is greyed out only when they are offline and so is every device on it. */
+const cardAway = (online, rows) => !online && rows.every((r) => r.classList.contains('off'));
 const DEVICE_KINDS = { pc: 'PC', phone: 'Phone', tv: 'TV', web: 'Browser' };
 
 /**

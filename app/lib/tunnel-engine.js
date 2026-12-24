@@ -42,7 +42,7 @@ const MSS = 1100; // TCP payload per packet: with headers, well under every path
 const WINDOW = 256; // unacknowledged packets per TCP stream
 const QUEUE_PAUSE = 1024 * 1024; // pause the local socket when this much is waiting to be sent
 const RECV_AHEAD = 4096; // out-of-order packets kept per stream
-const MAX_TRIES = 12;
+const RESEND_MAX_MS = 1000; // never wait longer than this to resend: the player gives up on an answer after 15 s
 const MAX_STREAMS = 256;
 const MAX_FLOWS = 64;
 const FLOW_IDLE_MS = 2 * 60 * 1000;
@@ -206,7 +206,7 @@ class Stream {
     this.socket = null;
     // sending
     this.sendNext = 0;
-    this.unacked = new Map(); // seq -> { frame, sentAt, tries }
+    this.unacked = new Map(); // seq -> { frame, firstAt, sentAt, tries }
     this.queue = []; // [{ payload, flags }] waiting for room in the window
     this.queued = 0;
     this.ackedTo = 0;
@@ -249,7 +249,8 @@ class Stream {
       frame.writeUInt32BE(seq, 3);
       frame[7] = seg.flags;
       seg.payload.copy(frame, 8);
-      this.unacked.set(seq, { frame, sentAt: Date.now(), tries: 1 });
+      const now = Date.now();
+      this.unacked.set(seq, { frame, firstAt: now, sentAt: now, tries: 1 });
       this.t.sendFrame(frame);
     }
     if (this.socket && this.socket.isPaused() && this.queued < QUEUE_PAUSE / 4 && !this.closed) this.socket.resume();
@@ -312,9 +313,10 @@ class Stream {
   /** Resend what's overdue; false when the other side stopped answering. */
   retransmit(now, rto) {
     let sent = 0;
+    const longest = Math.max(RESEND_MAX_MS, this.t.srtt * 2);
     for (const seg of this.unacked.values()) {
-      if (now - seg.sentAt < rto * 2 ** Math.min(seg.tries - 1, 3)) continue;
-      if (seg.tries >= MAX_TRIES) return false;
+      if (now - seg.sentAt < Math.min(rto * 2 ** Math.min(seg.tries - 1, 3), longest)) continue;
+      if (now - seg.firstAt > DEAD_MS) return false;
       this.resend(seg);
       if (++sent >= 32) break;
     }
