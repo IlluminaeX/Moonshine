@@ -1,6 +1,6 @@
 # Moonshine
 
-Stream games from your PC to your friends, or from theirs to you, in one Windows app (plus an Android phone and TV app). You sign in with Discord or a username and password, add friends by username, and click Connect. No port forwarding, no VPN, no PIN typing.
+Stream games from your PC to your friends, or from theirs to you, in one Windows app (plus an Android phone and TV app). You sign in with Discord, Google or a username and password, add friends by username, and click Connect. No port forwarding, no VPN, no PIN typing.
 
 Under the hood the host is a build of [Apollo](https://github.com/ClassicOldSong/Apollo) and the player is [Moonlight](https://github.com/moonlight-stream/moonlight-qt). Both live inside Moonshine, so there are no extra windows, tray icons or web pages.
 
